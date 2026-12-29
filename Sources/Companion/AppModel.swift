@@ -16,6 +16,9 @@ final class AppModel {
     /// the settings overlay preview closes at this time (nil: not running).
     var overlayPreviewEndsAt: Date?
 
+    let tftReference = TFTReference()
+    @ObservationIgnored var openTFT: (() -> Void)?
+
     /// opens the settings window (set by app delegate). the popover is hosted by appkit, outside any swiftui
     /// scene, so the open settings environment action is only the fallback (the popover preview).
     @ObservationIgnored var openSettings: (() -> Void)?
