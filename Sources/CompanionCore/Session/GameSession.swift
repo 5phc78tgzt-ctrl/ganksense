@@ -99,14 +99,16 @@ final class GameSession {
     func makeRecord(finalSnapshot last: LiveGameSnapshot, goal: Goal?, catalog: ItemCatalog?) -> GameRecord {
         let duration = last.gameData?.gameTime ?? lastGameTime
         let isVoid = duration < Coordinator.voidThreshold
-        let goalResult: GoalProgress? = isVoid ? nil : goalLatched ?? goal.map {
-            GoalTracker.evaluate($0, snapshot: last, catalog: catalog, final: true, before: goalBefore)
+        let goalResult: GoalProgress? = isVoid ? nil : goalLatched ?? goal.flatMap {
+            let result = GoalTracker.evaluate($0, snapshot: last, catalog: catalog, final: true, before: goalBefore)
+            // Missing final metrics neither break nor extend the goal streak.
+            return result.state == .pending ? nil : result
         }
         let sortedDeaths = deaths.values.sorted { ($0.time, $0.id) < ($1.time, $1.id) }
         var record = GameRecord(id: id, date: startDate, champion: champion, role: role, win: win,
                           goalResult: goalResult, deaths: sortedDeaths, durationSec: duration, isVoid: isVoid,
                           context: GameContext(snapshot: last, spikes: spikeLog))
-        if let me = last.me, me.hasCreepScore {
+        if let me = last.me, me.hasCreepScore, me.hasDeaths, me.hasTakedowns {
             let scores = me.scores
             record.score = Scoreline(kills: scores.kills, deaths: scores.deaths,
                                      assists: scores.assists, cs: scores.creepScore)

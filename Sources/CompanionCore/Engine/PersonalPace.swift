@@ -12,10 +12,7 @@ public struct FarmCheckpoint: Codable, Equatable, Sendable {
     }
 
     static func gold(_ snapshot: LiveGameSnapshot, _ me: Player, _ catalog: ItemCatalog?) -> Int? {
-        guard snapshot.activePlayer?.currentGold != nil, let catalog,
-              me.items.allSatisfy({ catalog.item($0.itemID) != nil || $0.price != nil }) else { return nil }
-        let value = GoalTracker.totalGold(snapshot, me: me, catalog: catalog)
-        guard (0...1_000_000).contains(value) else { return nil }
+        guard let catalog, let value = GoalTracker.totalGold(snapshot, me: me, catalog: catalog) else { return nil }
         return Int(value.rounded())
     }
 }

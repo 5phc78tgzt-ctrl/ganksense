@@ -90,6 +90,22 @@ private actor PaceFixture: ClientSource, PaceSource {
         #expect(PaceTimeline.review(remake, history: records) == nil)
     }
 
+    @Test @MainActor func missingInventoryCanRecoverAndPartialScoreDoesNotCreateKDA() throws {
+        let session = GameSession(id: "test", startDate: game().date, champion: "Jinx",
+                                  role: .adc, rosterKey: "test", gameTime: 0)
+        let partial = try decodeSnapshot(json: """
+        {"gameData":{"mapNumber":11,"gameMode":"CLASSIC","gameTime":600},
+          "activePlayer":{"riotId":"local#1","currentGold":508},
+          "allPlayers":[{"championName":"Jinx","riotId":"local#1","team":"ORDER","scores":{"creepScore":67}}]}
+        """)
+        session.ingest(partial, gameTime: 600, catalog: goldCatalog())
+        #expect(session.paceMinutes[10] == PaceSample(cs: 67))
+        let recovered = try snapshot(601)
+        session.ingest(recovered, gameTime: 601, catalog: goldCatalog())
+        #expect(session.paceMinutes[10] == PaceSample(cs: 67, gold: 3508, vision: 5))
+        #expect(session.makeRecord(finalSnapshot: recovered, goal: nil, catalog: nil).score == nil)
+    }
+
     @Test @MainActor func snapshotsStayLocalSurviveStorageAndOnlyFillMissingFields() async throws {
         let session = GameSession(id: "test", startDate: game().date, champion: "Jinx",
                                   role: .adc, rosterKey: "test", gameTime: 0)
