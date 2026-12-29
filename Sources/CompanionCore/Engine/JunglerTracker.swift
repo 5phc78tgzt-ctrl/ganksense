@@ -67,6 +67,8 @@ public struct JunglerStatus: Sendable, Hashable {
 /// game just uses a new instance.
 public struct JunglerTracker: Sendable {
     public static let maxAge: Double = 90
+    /// after the laning phase the victim's assigned lane says nothing about where a kill happened.
+    static let laningEnd: Double = 840
     static let objectiveEvents: [String: JunglerStatus.Place] = [
         "DragonKill": .dragon, "BaronKill": .baron, "HeraldKill": .topSide, "HordeKill": .topSide,
     ]
@@ -81,19 +83,18 @@ public struct JunglerTracker: Sendable {
             return JunglerStatus(champion: name, state: .dead(seconds: max(secs, 5)))
         }
         let now = snapshot.gameData?.gameTime ?? 0
-        let enemyTeam = jungler.team
 
         var best: (time: Double, place: JunglerStatus.Place)?
         for e in snapshot.events {
             guard e.time <= now + 1, now - e.time <= Self.maxAge else { continue }
+            // only an event the jungler took part in: a teammate's dragon says nothing about them.
+            guard jungler.isSameAs(e.killer) || e.assisters.contains(where: { jungler.isSameAs($0) }) else { continue }
             var place: JunglerStatus.Place?
             if e.name == "ChampionKill" {
-                guard jungler.isSameAs(e.killer) || e.assisters.contains(where: { jungler.isSameAs($0) }) else { continue }
-                place = Self.lane(of: snapshot.allPlayers.first { $0.isSameAs(e.victim) }) ?? .fighting
-            } else if let p = Self.objectiveEvents[e.name] {
-                guard let killer = snapshot.allPlayers.first(where: { $0.isSameAs(e.killer) }),
-                      killer.team == enemyTeam else { continue }
-                place = p
+                let victim = snapshot.allPlayers.first { $0.isSameAs(e.victim) }
+                place = (e.time < Self.laningEnd ? Self.lane(of: victim) : nil) ?? .fighting
+            } else {
+                place = Self.objectiveEvents[e.name]
             }
             if let place, best.map({ e.time >= $0.time }) ?? true { best = (e.time, place) }
         }
