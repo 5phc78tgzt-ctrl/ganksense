@@ -1,0 +1,51 @@
+import Testing
+@testable import CompanionCore
+
+@Test func actionsTakePriorityOverACatchAllTimer() throws {
+    func step(_ phase: String, _ actions: String) throws -> DraftStep {
+        let session = """
+        {"localPlayerCellId":1,"myTeam":[{"cellId":1,"championId":103,"assignedPosition":"middle"}],
+         "timer":{"phase":"\(phase)"},"actions":\(actions)}
+        """
+        return try #require(LCUClient.decodeChampSelect(DraftFixtures.data(session))).step
+    }
+    #expect(try step("BAN_PICK", #"[[{"type":"ban","isInProgress":true}],[{"type":"pick"}]]"#) == .ban)
+    #expect(try step("BAN_PICK", #"[[{"type":"ban","completed":true}],[{"type":"pick"}]]"#) == .pick)
+    #expect(try step("BAN_PICK", #"[[{"type":"pick","actorCellId":1,"completed":true}],[{"type":"pick"}]]"#) == .finish)
+    #expect(try step("FINALIZATION", #"[[{"type":"pick"}]]"#) == .finish)
+}
+
+@Test func localPoolPrefersRoleAndFiltersUnavailableChampions() throws {
+    let (_, catalog) = try #require(Coordinator.bundledCatalogs())
+    let info = ChampSelectInfo(championKey: nil, role: .mid, unavailable: [22], allies: [238], isDraft: true)
+    var games = ["Jinx", "Jinx", "Ahri", "Ashe", "Zed", "Lux"].map { id in
+        GameRecord(id: id, date: .now, champion: id, role: id == "Ahri" ? .mid : .adc, win: true, goalResult: nil,
+                   deaths: [], durationSec: 1100, isVoid: id == "Lux")
+    }
+    games[2].context = GameContext(participants: [
+        .init(champion: "Ahri", isMe: true, isAlly: true, position: "MIDDLE"),
+        .init(champion: "Annie", isAlly: false, position: "MIDDLE")
+    ])
+    let picks = PickIdea.pool(games, info: info, catalog: catalog, opponent: "Annie")
+    #expect(picks.map(\.name) == ["Ahri", "Jinx"])
+    #expect(picks.first?.record.matchup.games == 1)
+    #expect(picks.first?.damage == "Mixed damage")
+    #expect(picks.last?.record.champion.games == 2)
+    #expect(PickIdea.pool([], info: info, catalog: catalog, opponent: nil).isEmpty)
+}
+
+@Test func sampleLabelsDoNotTurnFewGamesIntoAVerdict() {
+    let low = DraftSample.rate(0.9, games: 110, patch: "16.21")
+    #expect(low.contains("few games") && !low.contains("%") && low.contains("110 games"))
+    let high = DraftSample.rate(0.531, games: 500, patch: "16.21")
+    #expect(high.contains("53.1%") && high.contains("500 games") && high.contains("OP.GG 16.21"))
+    #expect(DraftSample.personal(.init(wins: 1, games: 2)).contains("few games"))
+}
+
+@Test func banSuggestionsRespectHoversAndShowThreeDifferentAvailableOptions() {
+    let info = ChampSelectInfo(championKey: 10, role: .mid, unavailable: [12], allies: [11, 13], isDraft: true)
+    let counters = [10, 11, 12, 13, 14, 14, 15, 16, 17].map {
+        CounterPick(championKey: $0, name: String($0), winRate: 0.53, play: 425)
+    }
+    #expect(DraftStep.bans(counters, info: info).map(\.championKey) == [14, 15, 16])
+}

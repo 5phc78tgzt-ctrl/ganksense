@@ -27,6 +27,7 @@ public struct ChampSelectInfo: Sendable, Equatable {
     /// ranked or normal draft: an assigned role and no aram bench.
     public var isDraft: Bool
     public var gameID: Int?
+    public var step = DraftStep.finish
     public var mapID = 11
     public var bench: [Int] = []
     public var isARAM: Bool { mapID == 12 }

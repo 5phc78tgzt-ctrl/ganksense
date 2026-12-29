@@ -77,6 +77,27 @@ public final class Coordinator {
     /// champ select rune page, spells, ban ideas and the lane matchup tip (kept through the game).
     public let advisor = ChampSelectAdvisor()
     public let lobby = LobbyPreparation()
+    public private(set) var currentRunes: CurrentRunes?
+
+    public var pickIdeas: [PickIdea] {
+        guard let info = champSelectInfo, info.step == .pick, let catalog = championCatalog else { return [] }
+        let enemy = info.enemyLaner.flatMap { catalog.champion(key: $0)?.name } ?? advisor.enemyName
+        return PickIdea.pool(records, info: info, catalog: catalog, opponent: enemy)
+    }
+
+    public var loadingPlan: String? {
+        guard let info = champSelectInfo else { return nil }
+        var parts: [String] = []
+        if !info.isARAM, let goal = settings.effectiveGoal() {
+            let percent = goal.preset == .killParticipation
+            let target = percent ? goal.target * 100 : goal.target
+            parts.append("\(goal.title) \(goal.preset.lowerIsBetter ? "≤" : "≥") \(target.formatted())\(percent ? "%" : "")")
+        }
+        if let item = prefetchedBase?.starter.first ?? prefetchedBase?.core.first,
+           let name = itemCatalog?.item(item)?.name { parts.append("Start with \(name)") }
+        if let tip = advisor.matchup?.tip { parts.append(tip) }
+        return parts.isEmpty ? nil : parts.joined(separator: "  ·  ")
+    }
     public private(set) var assumedRole: Role?
     public private(set) var roleChosen = false
     public private(set) var benchRecords: [BenchRecord] = []
@@ -430,6 +451,7 @@ private extension Coordinator {
     func goToSleep() {
         if session != nil { finalize() }
         clearSelection()
+        spellGuard = SpellGuard()
         lobby.update([])
         advisor.reset()
         scout.reset()
@@ -476,6 +498,7 @@ private extension Coordinator {
     }
 
     func clearSelection() {
+        currentRunes = nil
         roleTask?.cancel()
         roleTask = nil
         assumedRole = nil
@@ -494,7 +517,9 @@ private extension Coordinator {
             advisor.reset()
             return
         }
-        if info.gameID != champSelectInfo?.gameID { spellGuard = SpellGuard() }
+        if let previous = champSelectInfo?.gameID, let next = info.gameID, previous != next {
+            spellGuard = SpellGuard()
+        }
         spellGuard.observe(info.spells)
         if champSelectInfo?.championKey != info.championKey || champSelectInfo?.role != info.role ||
             champSelectInfo?.mapID != info.mapID || champSelectInfo?.gameID != info.gameID {
@@ -610,6 +635,13 @@ private extension Coordinator {
         let info = try? await client.champSelect()
         guard !Task.isCancelled else { return }
         handleChampSelect(info)
+        if settings.useOPGG, info?.step == .finish, let source = client as? CurrentRunesSource {
+            let page = await source.currentRunes()
+            guard !Task.isCancelled, settings.useOPGG else { return }
+            if currentRunes != page { currentRunes = page }
+        } else if currentRunes != nil {
+            currentRunes = nil
+        }
     }
 
     func liveTick() async {

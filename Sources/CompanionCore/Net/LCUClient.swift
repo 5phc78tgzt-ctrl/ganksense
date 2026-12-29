@@ -206,6 +206,9 @@ public final class LCUClient: ClientSource, RunePageWriter, ScoutSource, Matchma
 
     private struct CSSession: Decodable {
         var gameId: Int?
+        struct Timer: Decodable { let phase: String? }
+        var timer: Timer?
+        var actions: [[DraftStep.Action]]?
         var localPlayerCellId: Int?
         var myTeam: [Member]?
         var theirTeam: [Member]?
@@ -256,6 +259,9 @@ public final class LCUClient: ClientSource, RunePageWriter, ScoutSource, Matchma
                                enemyPicks: hasEnemyPositions ? [] : enemyLocked, unavailable: gone, allies: allies,
                                isDraft: role != nil && s.benchEnabled != true)
         info.bench = (s.benchChampionIds ?? []).filter { $0 > 0 }
+        if info.isDraft {
+            info.step = .resolve(phase: s.timer?.phase, actions: s.actions ?? [], cell: cell, picked: picked > 0)
+        }
         info.gameID = s.gameId
         info.mapID = s.benchEnabled == true ? 12 : 11
         info.spells = SpellPair(me.spell1Id, me.spell2Id)

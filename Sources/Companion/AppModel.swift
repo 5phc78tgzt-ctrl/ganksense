@@ -145,6 +145,17 @@ final class AppModel {
         return record.champion.games > 0 ? record : nil
     }
 
+    var draftStep: DraftStep {
+        champSelectPreview ? .finish : coordinator.champSelectInfo?.step ?? .finish
+    }
+
+    var draftPatch: String? { shownBuild?.patch ?? coordinator.itemCatalog?.version }
+
+    var draftBans: [CounterPick] {
+        guard let info = coordinator.champSelectInfo else { return [] }
+        return DraftStep.bans(coordinator.advisor.advice?.counters ?? [], info: info)
+    }
+
     var shownApplyState: RuneApplyStatus.State? {
         guard let status = runeApply, status.page == shownRunes, status.champion == coordinator.advisor.myChampionID,
               status.gameID == coordinator.champSelectInfo?.gameID else { return nil }
