@@ -21,6 +21,8 @@ public final class ChampSelectAdvisor {
     public private(set) var matchup: MatchupTip?
     /// banned or locked champions, filtered out of the ban ideas.
     public private(set) var unavailable: Set<Int> = []
+    /// champions my teammates hold or plan to play: never a ban idea.
+    public private(set) var allies: Set<Int> = []
     /// data dragon id and display name of the champion I hold now (hover or lock), before any advice arrives.
     public private(set) var myChampionID: String?
     /// display name of my lane opponent once revealed.
@@ -35,7 +37,7 @@ public final class ChampSelectAdvisor {
     /// up to five champions that beat mine in my role and can still be banned.
     public var banIdeas: [CounterPick] {
         guard let counters = advice?.counters else { return [] }
-        return Array(counters.filter { !unavailable.contains($0.championKey) }.prefix(Self.maxBanIdeas))
+        return Array(counters.filter { !unavailable.contains($0.championKey) && !allies.contains($0.championKey) }.prefix(Self.maxBanIdeas))
     }
 
     static let maxBanIdeas = 5
@@ -60,6 +62,7 @@ public final class ChampSelectAdvisor {
             return
         }
         if unavailable != info.unavailable { unavailable = info.unavailable }
+        if allies != Set(info.allies) { allies = Set(info.allies) }
         guard let mine = info.championKey.flatMap({ catalog.champion(key: $0) }) else {
             if myChampionID != nil { myChampionID = nil }
             if teamWarnings != [] { teamWarnings = [] }
@@ -125,6 +128,7 @@ public final class ChampSelectAdvisor {
         if keepMatchup {
             clearAdvice()
             unavailable = []
+            allies = []
         } else {
             reset()
         }
@@ -139,6 +143,7 @@ public final class ChampSelectAdvisor {
         clearAdvice()
         clearMatchup()
         if !unavailable.isEmpty { unavailable = [] }
+        if !allies.isEmpty { allies = [] }
     }
 
     /// ends `showpreview`: back to live champ select data.
