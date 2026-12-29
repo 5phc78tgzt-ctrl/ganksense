@@ -6,7 +6,7 @@ final class GameSession {
     let id: String
     let startDate: Date
     let champion: String
-    let role: Role?
+    private(set) var role: Role?
     let rosterKey: String
     var lastGameTime: Double
     var lastSnapshot: LiveGameSnapshot?
@@ -22,6 +22,7 @@ final class GameSession {
     var spikeLog: [GameContext.Spike] = []
     var jungler = JunglerTracker()
     var base: BaseBuild?
+    var baseIsARAM: Bool?
     var baseFetch: Task<Void, Never>?
     var augmentsRequested = false
     var augmentFetch: Task<Void, Never>?
@@ -46,6 +47,7 @@ final class GameSession {
     /// takes a ready summoner's rift snapshot of this game: deaths are keyed by event id, so replays never double-count.
     func ingest(_ s: LiveGameSnapshot, gameTime: Double) {
         suspended = false
+        if let position = s.me?.position, let confirmed = Role(livePosition: position) { role = confirmed }
         lastSnapshot = s
         lastGameTime = gameTime
         for death in DeathRecorder.deaths(in: s) where deaths[death.id] == nil {

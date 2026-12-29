@@ -107,15 +107,33 @@ public final class ChampSelectAdvisor {
         fetchMatchup(mine: mine, enemy: enemy, role: role, source: source)
     }
 
-    /// in game: the opponent in my live position, once per game. champ select may have fetched it already.
+    private func clearOpponent() {
+        clearMatchup()
+        if enemyName != nil { enemyName = nil }
+        if enemyID != nil { enemyID = nil }
+        if enemyInferred { enemyInferred = false }
+    }
+
+    /// Keep a tip only for a unique live opponent. A swap can briefly leave either position empty.
     func inGame(_ snapshot: LiveGameSnapshot, env: Env) {
-        guard !previewing, matchupKey == nil, env.enabled, snapshot.isSummonersRift, let source = env.source,
+        guard !previewing else { return }
+        guard env.enabled, snapshot.isSummonersRift, let source = env.source,
               let catalog = env.catalog, let me = snapshot.me,
               let role = me.position.flatMap({ Role(livePosition: $0) }),
-              let mine = Self.champion(of: me, in: catalog),
-              let enemy = snapshot.enemies.first(where: { $0.position.flatMap { Role(livePosition: $0) } == role })
-                .flatMap({ Self.champion(of: $0, in: catalog) })
-        else { return }
+              let mine = Self.champion(of: me, in: catalog) else {
+            clearOpponent()
+            return
+        }
+        if self.role != role { self.role = role }
+        if myChampionID != mine.id { myChampionID = mine.id }
+        let opponents = snapshot.enemies.filter { $0.position.flatMap { Role(livePosition: $0) } == role }
+        guard opponents.count == 1, let enemy = Self.champion(of: opponents[0], in: catalog) else {
+            clearOpponent()
+            return
+        }
+        // A live lane assignment supersedes a draft guess or swap. fetchMatchup deduplicates the pair.
+        if enemyID != enemy.id { enemyID = enemy.id; enemyName = enemy.name }
+        if enemyInferred { enemyInferred = false }
         fetchMatchup(mine: mine, enemy: enemy, role: role, source: source)
     }
 
@@ -171,6 +189,7 @@ public final class ChampSelectAdvisor {
         clearMatchup()
         matchupKey = key
         matchupTask = Task { [weak self] in
+            guard !Task.isCancelled else { return }
             let result = await source.matchupTip(championID: mine.id, championName: mine.name, opponentID: enemy.id,
                                                  opponentName: enemy.name, role: role)
             guard !Task.isCancelled, let self, self.matchupKey == key else { return }
