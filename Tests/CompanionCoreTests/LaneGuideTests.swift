@@ -20,7 +20,7 @@ private func laneGame() throws -> LiveGameSnapshot {
         return try #require(result)
     }
     let initial = try guide()
-    #expect(initial.stance == "Look for pressure")
+    #expect(initial.stance == "Play balanced")
     #expect(initial.wards.first?.contains("Dragon") == true)
     notes.mark(.bot, now: 410)
     let danger = try guide()
@@ -210,4 +210,32 @@ private func laneGame() throws -> LiveGameSnapshot {
     #expect(status.mapCue?.contains("Top side") == true)
     status.ageSeconds = 90
     #expect(status.mapCue == nil)
+}
+
+@Test func stanceIgnoresSmallSwingsAndLateLaneGaps() throws {
+    var game = try laneGame()
+    var marks = LaneNotebook()
+    func read(_ t: Double, _ health: Double) -> String? {
+        game.gameData?.gameTime = t
+        game.activePlayer?.championStats?.currentHealth = health
+        return marks.guide(game,lead:nil,jungler:nil,objective:nil,support:true)?.stance
+    }
+    #expect(read(410,900) == "Play balanced")
+    #expect(read(420,900) == "Look for pressure")
+    #expect(read(426,700) == "Look for pressure")
+    #expect(read(427,360) == "Play safe")
+    #expect(read(434,450) == "Play safe")
+    #expect(read(440,500) == "Play balanced")
+    game.allPlayers[1].level = 10
+    #expect(read(845,900) == "Play balanced")
+}
+
+@Test func hidingRoleFocusDuringDeathDoesNotEnlargeTheHud() throws {
+    var game = try laneGame()
+    var notes = LaneNotebook()
+    let alive = notes.guide(game, lead: nil, jungler: nil, objective: nil, support: true)
+    game.allPlayers[0].isDead = true
+    let dead = notes.guide(game, lead: nil, jungler: nil, objective: nil, support: true)
+    #expect(alive?.focus != nil && dead?.focus == nil)
+    #expect(alive?.overlayHeight == dead?.overlayHeight)
 }

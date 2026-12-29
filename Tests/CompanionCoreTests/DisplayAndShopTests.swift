@@ -305,3 +305,78 @@ private let external = GameDisplay.Screen(id: 2, bounds: CGRect(x: -2560, y: -35
     #expect(!game.localPlayerDead)
     #expect(!timers.readings(game, settings: Settings()).contains(where: { $0.label == "Red held" }))
 }
+
+@Test func shortcutChoicesPersistAndRejectExtraModifiers() throws {
+    #expect(decodeSettings("{}")?.hudMenuShortcut == .commandOptionComma)
+    #expect(decodeSettings(#"{"hudMenuShortcut":"unknown"}"#)?.hudMenuShortcut == .commandOptionComma)
+    #expect(Set(HUDMenuShortcut.allCases.map(\.label)).count == HUDMenuShortcut.allCases.count)
+    for shortcut in HUDMenuShortcut.allCases {
+        var settings = Settings()
+        settings.hudMenuShortcut = shortcut
+        #expect(decodeSettings(jsonString(settings))?.hudMenuShortcut == shortcut)
+        let control = shortcut == .controlOptionG
+        #expect(shortcut.matches(command: !control, option: true, control: control, shift: false))
+        #expect(!shortcut.matches(command: !control, option: false, control: control, shift: false))
+        #expect(!shortcut.matches(command: !control, option: true, control: control, shift: true))
+        #expect(!shortcut.matches(command: true, option: true, control: true, shift: false))
+    }
+}
+
+@Test func systemShortcutFiresOnceAndIgnoresOldEventsOnRefocus() {
+    var key = HUDMenuPress()
+    func receive(id: UInt32, down: Bool, foreground: Bool) -> Bool {
+        key.receive(id: id, down: down, foreground: foreground)
+    }
+    key.reset()
+    let old = key.registration
+    #expect(receive(id: old, down: true, foreground: true))
+    #expect(!receive(id: old, down: true, foreground: true))
+    #expect(!receive(id: old, down: false, foreground: true))
+    #expect(receive(id: old, down: true, foreground: true))
+    key.reset()
+    let new = key.registration
+    #expect(!receive(id: old, down: true, foreground: true))
+    #expect(!receive(id: new, down: true, foreground: false))
+    #expect(!receive(id: new, down: false, foreground: false))
+    #expect(receive(id: new, down: true, foreground: true))
+    #expect(!receive(id: old, down: false, foreground: true))
+    #expect(!receive(id: new, down: true, foreground: true))
+}
+
+@Test func resetOverlayRestoresAllOverlayFieldsOnly() {
+    var expected = Settings(goalTargets: ["csat10": 86], useOPGG: false, launchAtLogin: true, fullscreenTipShown: true)
+    expected.checkForUpdates = false
+    expected.notifyMatchFound = false
+    expected.autoAccept = true
+    var edited = expected
+    edited.gameDisplay = "external"
+    edited.companionDisplay = "auto"
+    edited.persistentCards = [.goal, .pace, .coaching, .shopping]
+    edited.riftOrder = [.goal]
+    edited.aramOrder = [.damage]
+    edited.riftRails = ["goal": .opposite]
+    edited.aramRails = ["damage": .main]
+    edited.overlayScale = 1.5
+    edited.overlayCorner = .leftUpper
+    edited.overlayPreset = .everything
+    edited.overlayEnabled = false
+    edited.quickHUD = false
+    edited.hudMenuShortcut = .controlOptionG
+    edited.laneShortcuts = true
+    edited.showWhileHoldingTab = false
+    edited.showJunglerLine = false
+    edited.showShopOverlay = false
+    edited.wardAllRoles = true
+    edited.clickToPin = false
+    edited.highlightLaneEvents = false
+    edited.showGoldLead = false
+    edited.showObjectiveTimers = false
+    edited.buffShortcuts = true
+    edited.pickupSeconds = 120
+    edited.heldSeconds = 150
+    edited.campSeconds = 240
+    edited.bannerStyle = .slim
+    edited.resetOverlay()
+    #expect(edited == expected)
+    #expect(decodeSettings(jsonString(edited)) == expected)
+}

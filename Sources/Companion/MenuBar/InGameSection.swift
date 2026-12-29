@@ -136,12 +136,12 @@ private struct SuggestionSummary: View {
 struct PopoverItemIcon: View {
     let url: URL?
     /// shared with the overlay's icons: disk + memory cache, so reopening the popover never re-downloads.
-    @State private var image: NSImage?
+    @State private var loaded: (url: URL, image: NSImage)?
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 4, style: .continuous)
         Group {
-            if let image = url.flatMap(ItemIconStore.cached) ?? image {
+            if let image = url.flatMap(ItemIconStore.cached) ?? (loaded?.url == url ? loaded?.image : nil) {
                 Image(nsImage: image).resizable().interpolation(.high)
             } else {
                 shape.fill(.quaternary)
@@ -150,8 +150,8 @@ struct PopoverItemIcon: View {
         .frame(width: 28, height: 28)
         .clipShape(shape)
         .task(id: url) {
-            guard let url else { image = nil; return }
-            image = await ItemIconStore.load(url)
+            guard let url else { loaded = nil; return }
+            if let image = await ItemIconStore.loadWithRetry(url), !Task.isCancelled { loaded = (url, image) }
         }
         .accessibilityHidden(true)
     }

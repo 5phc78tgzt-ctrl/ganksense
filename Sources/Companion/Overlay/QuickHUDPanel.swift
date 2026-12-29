@@ -22,13 +22,7 @@ final class QuickHUDPanel {
         let panel = InGameSettingsPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                                         backing: .buffered, defer: true)
         panel.title = "GankSense in-game settings"
-        panel.isReleasedWhenClosed = false
-        panel.collectionBehavior = [.canJoinAllSpaces, .canJoinAllApplications, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-        panel.level = NSWindow.Level(rawValue: min(Int(CGShieldingWindowLevel()) + 1,
-                                                   Int(CGWindowLevelForKey(.maximumWindow))))
-        panel.becomesKeyOnlyIfNeeded = true
-        panel.hidesOnDeactivate = false
-        panel.animationBehavior = .none
+        panel.configureGamePanel(interactive: true)
         panel.backgroundColor = NSColor(LeagueTheme.navyDeep)
         panel.isMovable = false
         let host = NSHostingView(rootView: InGameSettings(model: model, action: action))
@@ -37,7 +31,6 @@ final class QuickHUDPanel {
         panel.contentView = host
         window = panel
         place(in: area)
-        panel.orderFrontRegardless()
     }
 
     func place(in area: CGRect) {
@@ -46,7 +39,8 @@ final class QuickHUDPanel {
         let height = min(730, max(1, area.height - 32))
         let frame = CGRect(x: area.midX - width / 2, y: area.midY - height / 2, width: width, height: height)
         if window.frame != frame { window.setFrame(frame, display: true) }
-        if !window.isOnActiveSpace || !window.occlusionState.contains(.visible) { keepAboveCards() }
+        // A full-screen game can cover a panel while AppKit still reports it as visible.
+        keepAboveCards()
     }
 
     func keepAboveCards() { window?.orderFrontRegardless() }
@@ -60,7 +54,7 @@ final class QuickHUDPanel {
     }
 }
 
-private final class InGameSettingsPanel: NSPanel {
+private final class InGameSettingsPanel: GamePanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 }
@@ -77,7 +71,7 @@ private struct InGameSettings: View {
                     Text("GANKSENSE").leagueLabel(color: LeagueTheme.gold, size: 13)
                     Text("In-game settings").font(.headline)
                     Spacer()
-                    Button("Close  ⌥⌘,") { action(.menu) }
+                    Button("Close  \(model.coordinator.settings.hudMenuShortcut.label)") { action(.menu) }
                 }
                 HStack(spacing: 6) {
                     Button("Restore HUD") { action(.restore) }
@@ -87,6 +81,19 @@ private struct InGameSettings: View {
                     Spacer()
                     Text(model.coordinator.settings.overlayEnabled ? "HUD on" : "HUD off")
                         .foregroundStyle(LeagueTheme.gold)
+                }
+                if let game = model.coordinator.snapshot, game.isSummonersRift || game.isPracticeTool,
+                   model.coordinator.settings.showJunglerLine, model.coordinator.jungleIndicator?.isDead != true {
+                    HStack {
+                        Text("Enemy jungler last seen").font(.callout)
+                        Spacer()
+                        ForEach([LaneMark.top, .mid, .bot], id: \.self) { mark in
+                            Button(mark.rawValue) {
+                                model.coordinator.markLane(mark)
+                                action(.menu)
+                            }
+                        }
+                    }
                 }
                 Text("⌥⌘1 Restore   ·   ⌥⌘2 Toggle HUD   ·   ⌥⌘3 Toggle Tab   ·   ⌥⌘4 Shop")
                     .font(.caption).foregroundStyle(LeagueTheme.text)

@@ -332,22 +332,20 @@ private struct RuneGlyph: View {
     let url: URL?
     let size: CGFloat
     let ring: Color
-    @State private var image: NSImage?
+    @State private var loaded: (url: URL, image: NSImage)?
 
     var body: some View {
         ZStack {
             Circle().fill(LeagueTheme.navyDeep)
-            if let image = url.flatMap(ItemIconStore.cached) ?? image {
+            if let image = url.flatMap(ItemIconStore.cached) ?? (loaded?.url == url ? loaded?.image : nil) {
                 Image(nsImage: image).resizable().interpolation(.high).padding(size * 0.06)
             }
         }
         .frame(width: size, height: size)
         .overlay(Circle().strokeBorder(ring, lineWidth: 1))
         .task(id: url) {
-            guard let url else { image = nil; return }
-            if let hit = ItemIconStore.cached(url) { image = hit; return }
-            image = nil
-            image = await ItemIconStore.load(url)
+            guard let url else { loaded = nil; return }
+            if let image = await ItemIconStore.loadWithRetry(url), !Task.isCancelled { loaded = (url, image) }
         }
         .accessibilityHidden(true)
     }

@@ -83,6 +83,12 @@ final class DeathReviewWindow: NSObject, NSWindowDelegate {
 
 
     private func present(_ record: GameRecord, animated: Bool) {
+        if closing {
+            panel?.orderOut(nil)
+            panel = nil
+            retained = nil
+            closing = false
+        }
         shownID = record.id
         let available = (targetScreen?.visibleFrame.height ?? 900) * 0.85
         let host = NSHostingController(rootView: DeathReviewView(
@@ -166,7 +172,9 @@ final class DeathReviewWindow: NSObject, NSWindowDelegate {
     private func close(animated: Bool) {
         guard let w = panel, !closing else { return }
         closing = true
+        let closingID = shownID
         let finish: @MainActor () -> Void = { [weak self] in
+            guard self?.panel === w else { return }
             w.orderOut(nil)
             self?.panel = nil
             self?.retained = nil
@@ -174,7 +182,9 @@ final class DeathReviewWindow: NSObject, NSWindowDelegate {
             self?.mode = .live
             self?.closing = false
             AppLog.app.notice("Death review closed")
-            self?.observe()
+            if let self, let next = self.coordinator.pendingReview, next.id != closingID {
+                self.present(next, animated: true)
+            }
         }
         if animated {
             NSAnimationContext.runAnimationGroup({ [fadeDuration] ctx in

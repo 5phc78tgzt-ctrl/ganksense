@@ -178,7 +178,9 @@ private actor PaceFixture: ClientSource, TFTSource, PaceSource {
         }
         #expect(await client.calls == 2)
         #expect(c.paceTimeline?.series.first?.projected.last?.value == 80)
-        live.set(.notReady)
+        var lost = try snapshot()
+        lost.activePlayer = nil
+        live.set(.snap(lost))
         for _ in 0..<100 where c.paceTimeline != nil { try? await Task.sleep(for: .milliseconds(2)) }
         #expect(c.paceTimeline == nil)
         live.set(.snap(try snapshot(611)))

@@ -53,6 +53,7 @@ enum GameScreen {
             return GameDisplay.Window(pid: pid, owner: info[kCGWindowOwnerName as String] as? String ?? "", bounds: frame, index: index)
         }
         let game = GameDisplay.window(candidates, processes: processes, screens: screens)
+        order.bounds = game?.bounds
         order.game = game?.index
         return game
     }
@@ -94,6 +95,13 @@ enum GameScreen {
             ?? screens.first(where: { $0.id != UInt32(companion) })?.id
             ?? primary
         var result = area(of: display)
+        if let bounds = order.bounds,
+           let window = GameDisplay.playArea(window: bounds, screen: result.frame,
+                   primaryHeight: NSScreen.screens.first?.frame.height ?? CGDisplayBounds(CGMainDisplayID()).height),
+           window != result.frame {
+            let clipped = window.intersection(result.visible)
+            if !clipped.isEmpty { result = Area(frame: window, visible: clipped, display: display) }
+        }
         result.order = order
         return result
     }
@@ -163,5 +171,27 @@ enum PreviewData {
         return GameRecord(id: "preview-\(champion)", date: Date(), champion: champion, role: .adc, win: win,
                           goalResult: p.goalProgress, deaths: deaths,
                           durationSec: max(p.snapshot.gameData?.gameTime ?? 0, 1_712), isVoid: false, context: context)
+    }
+}
+
+/// Shared Space and ordering policy for all nonactivating in-game windows.
+@MainActor
+class GamePanel: NSPanel {
+    static var foregroundLevel: NSWindow.Level {
+        .init(rawValue: min(Int(CGShieldingWindowLevel()) + 1, Int(CGWindowLevelForKey(.maximumWindow))))
+    }
+
+    func configureGamePanel(interactive: Bool = false) {
+        level = GamePanel.foregroundLevel
+        collectionBehavior = [.canJoinAllSpaces, .canJoinAllApplications, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        ignoresMouseEvents = !interactive
+        hasShadow = false
+        isOpaque = false
+        backgroundColor = .clear
+        hidesOnDeactivate = false
+        isReleasedWhenClosed = false
+        isMovable = false
+        animationBehavior = .none
+        becomesKeyOnlyIfNeeded = true
     }
 }

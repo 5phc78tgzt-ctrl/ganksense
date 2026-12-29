@@ -20,6 +20,11 @@ struct OverlayDiagnosticsView: View {
                 .padding(.vertical, 7)
                 RowDivider()
             }
+            LabeledContent("Last scoreboard key") {
+                if let time = model.lastTab { Text(time, style: .time) }
+                else { Text("No press detected") }
+            }.padding(.vertical, 8)
+            RowDivider()
             DisclosureGroup("Recent changes") {
                 ForEach(diagnostics.changes) { change in
                     Text(change.line)

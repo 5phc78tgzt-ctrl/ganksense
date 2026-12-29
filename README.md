@@ -42,7 +42,7 @@ Open the **display icon** in the menu bar popover for a resizable companion wind
 
 Pinned cards stay visible while League has focus. Both sides use one size. Death, **P** and **Tab** bring up additional cards. Automatic layout keeps the jungler on the right.
 
-- **In-game settings** open and close with **Option + Command + comma**. Use **Restore HUD** to bring back the pinned cards without leaving the match. The [shortcut guide](docs/companion-comparison.md) covers keyboard controls and the manual shopping view.
+- **In-game settings** open and close with **Option + Command + comma**. Change the menu shortcut and the physical scoreboard, shop and mark keys in Overlay settings. Use **Restore HUD** to bring back the pinned cards without leaving the match. The [shortcut guide](docs/companion-comparison.md) covers keyboard controls and the manual shopping view.
 
 - **Always visible** under **Settings → Overlay → Arrange overlay** lets you pin cards independently of Tab. The suggested pins are play style and vision, the next item and the enemy jungle line. The line stays visible even when the location is unknown. Click one visible card to keep it until you click again or its data disappears. Clicks pass through to League. Disable **Click cards to pin** to stop checking the left mouse button.
 - **[Play style and vision](docs/role-overlays.md)** considers your role, health, levels, item lead and respawns. Support gets ward timing, Control Ward buying and placement tips, and an ally to protect or a possible trade target. Check the actual map and cooldowns. Low health with Zhonya’s Hourglass in inventory can show its slot. Only you can activate it.
@@ -134,7 +134,7 @@ ganksense only uses Riot's official local APIs and public static data. It does n
 
 ganksense needs no macOS permissions. It does not ask for Input Monitoring, Screen Recording or Accessibility. It may ask to send notifications, which is optional.
 
-- During a supported game with League in front, the HUD and companion share a Tab and modifier check when enabled. When enabled, card pinning checks the pointer and left button over the HUD, and lane shortcuts check Option plus 5–7, S, H or 0. The shop shortcut checks P, Escape and Enter to handle toggling, dismissal and chat. Optional buff shortcuts also check the number keys 1–4 while Option is held. In-game settings check Option + Command + comma and, while open, the same modifiers plus 1–4. No keystrokes are stored or sent to the game.
+- During a supported game with League in front, the HUD and companion share a Tab and modifier check when enabled. When enabled, card pinning observes left clicks over the HUD only while the scoreboard key is held, and lane shortcuts check Option plus 5–7, S, H or 0. The shop shortcut checks P, Escape and Enter to handle toggling, dismissal and chat. Optional buff shortcuts also check the number keys 1–4 while Option is held. In-game settings check Option + Command + comma and, while open, the same modifiers plus 1–4. Status shows when the scoreboard key was last detected in this session. No typed text is stored or sent to the game.
 - To place the overlay and the champ select banner, it checks window bounds and stacking order for League and GankSense. It uses no screen images or window titles.
 
 ## Legal

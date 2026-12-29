@@ -428,6 +428,7 @@ private struct OverlaySettings: View {
     }
 
     @State private var arranging = false
+    @State private var confirmReset = false
     let model: AppModel
     var arrangeInGame: (() -> Void)? = nil
 
@@ -444,8 +445,25 @@ private struct OverlaySettings: View {
             }
             RowDivider()
             SettingRow(title: "In-game quick settings",
-                       hint: "Press Option + Command + comma in League to change HUD cards without switching apps. Use the same keys to close.") {
+                       hint: "During a live League game, press all three keys to open or close settings.") {
                 SettingSwitch(isOn: model.setting(\.quickHUD))
+            }
+            RowDivider()
+            HUDKeysEditor(model: model)
+            RowDivider()
+            let shortcut = model.coordinator.settings.hudMenuShortcut
+            SettingRow(title: "Settings shortcut", hint: shortcut.instruction) {
+                Picker("Settings shortcut", selection: model.setting(\.hudMenuShortcut)) {
+                    ForEach(HUDMenuShortcut.allCases, id: \.self) { key in
+                        Text(key.label).tag(key)
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 108)
+            }
+            if model.coordinator.settings.quickHUD && model.unavailableHUDShortcut == shortcut {
+                Text("macOS could not register this shortcut during play. Key polling is active. Try a different shortcut.")
+                    .font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
             }
             RowDivider()
             SettingRow(title: "Restore game HUD",
@@ -456,6 +474,21 @@ private struct OverlaySettings: View {
                     model.coordinator.updateSettings(settings)
                     if model.canPreviewOverlays { model.previewLayout?(false, .tab) }
                 }
+            }
+            RowDivider()
+            SettingRow(title: "Reset overlay",
+                       hint: "Restore all Overlay defaults, including both maps, pins, displays, size, shortcuts, timers and draft banner. Keeps goals and history.") {
+                Button(confirmReset ? "Cancel" : "Reset overlay…") { confirmReset.toggle() }
+            }
+            if confirmReset {
+                Button("Reset all overlay settings", role: .destructive) {
+                    confirmReset = false
+                    var settings = model.coordinator.settings
+                    settings.resetOverlay()
+                    model.clearOverlayPin?()
+                    model.coordinator.updateSettings(settings)
+                }
+                .buttonStyle(.bordered)
             }
             RowDivider()
             SettingRow(title: "Keep goal visible in lane") {
@@ -484,7 +517,7 @@ private struct OverlaySettings: View {
                 RowDivider()
             }
             SettingRow(title: "Click cards to pin",
-                       hint: "Click one HUD card to keep it visible this game. Click again to unpin. League still receives clicks. On Tab, click Red or Blue to start a pickup timer.") {
+                       hint: "Hold the scoreboard key and click one HUD card to keep it visible this game. Click again to unpin. League still receives clicks. On Tab, click Red or Blue to start a pickup timer.") {
                 SettingSwitch(isOn: model.setting(\.clickToPin))
             }
             RowDivider()
@@ -499,7 +532,7 @@ private struct OverlaySettings: View {
             }
             RowDivider()
             SettingRow(title: "Show shopping tips on P",
-                       hint: "In League, P toggles the shopping cards for up to 20 seconds. Escape hides them. Enter pauses the shortcut for chat. Mouse clicks and remapped keys cannot be detected.") {
+                       hint: "In League, P toggles the shopping cards for up to 20 seconds. Escape hides them. Enter in shop search leaves the card open. Mouse-only openings cannot be detected. Match the shortcut to League above.") {
                 SettingSwitch(isOn: model.setting(\.showShopOverlay))
             }
             RowDivider()
@@ -755,7 +788,7 @@ struct CardOrder: View {
                 Text("Rift").tag(false)
                 Text("ARAM").tag(true)
             }.pickerStyle(.segmented)
-            Text("Pin a card to keep it visible without Tab on supported maps. Drag to reorder. Automatic keeps Jungler on the right and balances the other cards.")
+            Text("Pin a card to keep it visible without Tab on supported maps. Drag to reorder. Automatic keeps each card on one side. Next item and Jungler default to the right.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             ScrollView {
                 VStack(spacing: 5) {
@@ -811,7 +844,8 @@ struct CardOrder: View {
             Text(card.title).lineLimit(1).minimumScaleFactor(0.8)
             Spacer(minLength: 4)
             Picker("Position of \(card.title)", selection: placement(for: card)) {
-                Text("Automatic").tag(OverlayRail.automatic)
+                Text(card.automaticRail(anchor: model.coordinator.settings.overlayCorner) == .main
+                     ? "Auto · Main" : "Auto · Other").tag(OverlayRail.automatic)
                 Text("Main").tag(OverlayRail.main)
                 Text("Opposite").tag(OverlayRail.opposite)
             }
@@ -833,5 +867,36 @@ struct CardOrder: View {
             move(item, to: index)
             return true
         }
+    }
+}
+
+private struct HUDKeysEditor: View {
+    let model: AppModel
+
+    private func selection(_ key: HUDKeys.Binding) -> Binding<Int> {
+        Binding(get: { model.coordinator.settings.shortcutKeys[key.name] ?? key.code }, set: { value in
+            var settings = model.coordinator.settings
+            settings.shortcutKeys[key.name] = value
+            model.coordinator.updateSettings(settings)
+        })
+    }
+
+    var body: some View {
+        DisclosureGroup("Scoreboard, shop and Option shortcuts") {
+            Text("Match the physical keys to League. Option + 1–7 can also self-cast an item. League still receives the keys.")
+                .font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+            ForEach(HUDKeys.all.indices, id: \.self) { i in
+                let key = HUDKeys.all[i]
+                Picker((i < 2 ? "" : "⌥ ") + key.name, selection: selection(key)) {
+                    ForEach(HUDKeys.keys.indices, id: \.self) { j in
+                        Text(HUDKeys.keys[j].name).tag(HUDKeys.keys[j].code)
+                    }
+                }
+            }
+            let codes = HUDKeys.all.map { model.coordinator.settings.shortcutKeys[$0.name] ?? $0.code }
+            if codes[0] == codes[1] || Set(codes.dropFirst(2)).count < codes.count - 2 {
+                Text("Some shortcuts overlap. Assign a different key to each action.").foregroundStyle(.orange)
+            }
+        }.padding(.vertical, 8)
     }
 }

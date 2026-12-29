@@ -136,3 +136,62 @@ import Testing
                               width: 260, padding: 14, scoreboard: false, timer: false)
     #expect(custom.opposite.cards == [.jungler] && custom.opposite.frame.maxX < 960)
 }
+
+@Test func switchingMomentsPreservesSidesScaleAndOrigins() throws {
+    let displays = [CGRect(x: -2560, y: -350, width: 2560, height: 1440),
+                    CGRect(x: 0, y: 120, width: 1366, height: 768)]
+    for screen in displays {
+        for preset in OverlayPreset.allCases {
+            for aram in [false, true] {
+                let all = OverlayModule.cards(forARAM: aram, order: [])
+                let pins = OverlayModule.recommended.intersection(all)
+                let reference = OverlayModule.layoutReference(preset: preset, pinned: pins, available: Set(all))
+                #expect(reference.isSubset(of: Set(all)))
+                for anchor in OverlayAnchor.allCases {
+                    var prior: OverlayRails?
+                    for moment in [OverlayMoment.alive, .tab, .shop, .dead, .shop, .alive] {
+                        let needed = moment.modules(preset).union(pins)
+                        let cards = all.filter { needed.contains($0) }
+                        let rails = OverlayRails(cards: cards, placements: [:], anchor: anchor, visible: screen,
+                                                 requestedScale: 1.4, width: 260, padding: 14,
+                                                 scoreboard: moment == .tab || moment == .shop, timer: false,
+                                                 reference: reference)
+                        #expect(rails.main.scale == rails.opposite.scale)
+                        #expect(Set(rails.main.cards + rails.opposite.cards) == Set(cards))
+                        #expect(!rails.main.frame.intersects(rails.opposite.frame))
+                        let right = anchor == .leftUpper ? rails.opposite : rails.main
+                        #expect(right.cards.contains(.nextBuy) && right.frame.minX >= screen.midX)
+                        if !aram { #expect(right.cards.contains(.jungler)) }
+                        if let prior {
+                            #expect(prior.main.scale == rails.main.scale)
+                            for (old, new) in [(prior.main, rails.main), (prior.opposite, rails.opposite)] {
+                                #expect(old.anchor == new.anchor)
+                                #expect(Set(old.cards).intersection(cards).isSubset(of: new.cards))
+                                if !old.cards.isEmpty && !new.cards.isEmpty {
+                                    #expect(abs(old.frame.maxY - new.frame.maxY) < 0.001)
+                                    #expect(old.frame.minX == new.frame.minX)
+                                }
+                            }
+                        }
+                        for stack in [rails.main, rails.opposite] {
+                            #expect(stack.frame.isEmpty == stack.cards.isEmpty)
+                            if !stack.frame.isEmpty { #expect(screen.insetBy(dx: -0.001, dy: -0.001).contains(stack.frame)) }
+                        }
+                        prior = rails
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Test func referenceRespectsOverridesWithoutCreatingEmptyWindows() {
+    let ref: Set<OverlayModule> = [.nextBuy, .shopping, .jungler, .goal]
+    let rails = OverlayRails(cards: [.nextBuy], placements: ["nextBuy": .opposite], anchor: .rightUpper,
+                             visible: .init(x: 0, y: 0, width: 1600, height: 900), requestedScale: 1,
+                             width: 260, padding: 14, scoreboard: true, timer: false, reference: ref)
+    #expect(rails.main.frame.isEmpty)
+    #expect(rails.opposite.cards == [.nextBuy])
+    #expect(rails.opposite.frame.maxX < 800)
+    #expect(rails.opposite.frame.height == 238 * rails.opposite.scale)
+}

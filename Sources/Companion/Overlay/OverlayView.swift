@@ -12,7 +12,7 @@ struct OverlayContent: Equatable {
     /// enemy physical share 0…1; nil hides the damage module.
     var adShare: Double?
     var spike: SpikeAlert?
-    /// quiet enemy-jungler line; coarse by construction (age buckets, 5 s steps) so it rarely changes.
+    /// Enemy jungler activity and map evidence can have different timestamps.
     var jungler: JunglerStatus?
     var guide: LaneGuide?
     var plan: TeamBuildPlan?
@@ -98,22 +98,24 @@ final class OverlayState {
     /// should not shrink the opposite side to fit rows that are absent.
     var cardHeights: [OverlayModule: CGFloat] {
         var sizes = [OverlayModule: CGFloat]()
-        if let guide = content.guide {
-            var h = 78 + (guide.roleLine == nil ? 0 : 18) + (guide.focus == nil ? 0 : 36)
-            h += guide.notes.count * 20
-            if !guide.wards.isEmpty {
-                h += 28 + guide.wards.count * 20 + (guide.controlWard == nil ? 0 : 36)
-            }
-            sizes[.vision] = CGFloat(h)
-        }
+        sizes[.vision] = content.guide?.overlayHeight
         if let plan = content.plan { sizes[.defense] = CGFloat(58 + 20 * plan.equipment.count) }
-        sizes[.jungler] = content.jungler?.mapCue == nil ? 44 : 64
+        // Reserve the jungler cue line even between sightings.
+        sizes[.jungler] = 64
         sizes[.gold] = (content.goldLead == nil ? 0 : 76) + (content.comparison == nil ? 0 : 54)
         sizes[.shopping] = CGFloat(26 + 19 * ((content.shopping.first?.hasPrefix("Buy now:") == true ? 2 : 0) + content.shopping.count + (content.source == nil ? 0 : 1)))
-        let controls = moment == .tab && content.pickupDuration != nil ? 40 : 0
+        let controls = content.pickupDuration != nil ? 40 : 0
         let rows = content.timers.isEmpty ? 0 : 40 + 20 * content.timers.count
         sizes[.timers] = CGFloat(controls + rows)
         return sizes
+    }
+
+    var layoutReference: Set<OverlayModule> {
+        var availableCards = Set(OverlayModule.allCases.filter { available($0) })
+        if content.pickupDuration != nil { availableCards.insert(.timers) }
+        var pins = pinned
+        if let temporaryPin { pins.insert(temporaryPin) }
+        return OverlayModule.layoutReference(preset: preset, pinned: pins, available: availableCards)
     }
 
     var visibleCards: [OverlayModule] {

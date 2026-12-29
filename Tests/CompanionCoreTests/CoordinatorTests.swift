@@ -152,8 +152,16 @@ private func realSleep(ms: Int) async {
         noClock.gameData = try decodeSnapshot(json: #"{"gameData":{"gameMode":"CLASSIC","mapNumber":11}}"#).gameData
         var shortRoster = game
         shortRoster.allPlayers.removeLast()
-        for pause in [ScriptedLive.Item.notReady, .snap(missing), .snap(noClock), .snap(shortRoster)] {
+        // One missed poll retains the trusted frame. An ambiguous player still clears it immediately.
+        for pause in [ScriptedLive.Item.notReady, .snap(shortRoster), .snap(noClock)] {
             live.set(pause)
+            try #require(await eventually { c.pollGap != nil })
+            #expect(c.snapshot == game && c.itemQueue == [pick])
+            live.set(.snap(game))
+            try #require(await eventually { c.pollGap == nil && c.liveStatus == .connected })
+        }
+        do {
+            live.set(.snap(missing))
             try #require(await eventually { c.waitingForPlayer })
             #expect(c.gameClockRunning && c.records.isEmpty)
             #expect(c.itemQueue.isEmpty && c.itemOptions.isEmpty)
@@ -405,7 +413,9 @@ private func realSleep(ms: Int) async {
         live.set(.snap(aram))
         c.leagueProcessChanged(clientRunning: false, gameRunning: true)
         try #require(await eventually { provider.requests == 2 })
-        live.set(.notReady)
+        var unknown = aram
+        unknown.activePlayer = nil
+        live.set(.snap(unknown))
         try #require(await eventually { c.waitingForPlayer })
         let before = live.calls
         provider.released = true

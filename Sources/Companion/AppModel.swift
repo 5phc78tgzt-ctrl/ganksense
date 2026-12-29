@@ -13,6 +13,8 @@ final class AppModel {
     /// shows the overlay with demo data for a few seconds (settings › overlay). set by the overlay controller;
     /// nil until one exists, which disables the button.
     let overlayDiagnostics = OverlayDiagnostics()
+    var unavailableHUDShortcut: HUDMenuShortcut?
+    @ObservationIgnored var clearOverlayPin: (() -> Void)?
     @ObservationIgnored var previewTFTPin: (() -> Void)?
     var showOverlayPreview: (() -> Void)?
     var previewLayout: ((Bool, OverlayMoment) -> Void)?
@@ -28,6 +30,8 @@ final class AppModel {
 
     /// A filtered foreground-game hold shared by the HUD and both companion windows.
     var companionTabHeld = false
+    var lastTab: Date?
+    var popoverOpen = false
     var manualCompanionOpen = false
     @ObservationIgnored var openCompanion: (() -> Void)?
     @ObservationIgnored var openHistory: (() -> Void)?
@@ -271,7 +275,11 @@ final class AppModel {
                 // written by 0.2.1 and older while the patch wasn't known yet; never read again.
                 try? FileManager.default.removeItem(at: caches.appendingPathComponent("opgg/unknown", isDirectory: true))
             }
-            let lcu = LCUConnection()
+            let lcu = LCUConnection {
+                await Task.detached(priority: .utility) {
+                    LCUCredentials.discover().map { LCUClient(credentials: $0) }
+                }.value
+            }
             let patchRef = PatchRef()
             let watcher = LeagueProcessWatcher()
             self.lcu = lcu

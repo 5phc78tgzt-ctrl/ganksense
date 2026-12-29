@@ -60,3 +60,11 @@ The shop selects a combination of unowned recipe parts within one gold budget. A
 A full Grievous Wounds item requires a completed core item first. A component can appear as an optional purchase against an equipped healer or one with a kill. Allied coverage reduces its priority. Armor and MR stacking calls for percentage penetration or a reduction effect. Defensive boot overrides are reserved for tanks and fighters.
 
 On Summoner’s Rift, [the Live Client can omit a bot laner’s quest boots](https://github.com/RiotGames/developer-relations/issues/1238). The app carries an observed upgraded pair into the item estimates if it disappears without a corresponding gold increase. This is a local estimate. A simultaneous purchase and sale can obscure the refund. Boots that never appeared in the feed cannot be recovered.
+
+## Visibility and shortcuts
+
+A missed poll dims the current cards for up to three seconds after the last good sample. Timers use the frozen game clock. Missing player identity, loss of foreground and opening the menu bar popover hide the HUD. Windowed play uses the visible intersection with the game window.
+
+In Settings → Overlay choose the scoreboard and shop keys that League uses. The mark shortcuts require Option. Avoid Option and a number if League uses that combination for self-casting. Hold the scoreboard key to click a temporary pin. The game still receives the click. Enter in a shop search leaves shopping open. The chat guard expires after 12 seconds or a death or respawn. Status shows the last observed scoreboard press. Reset overlay restores layouts and shortcuts without changing history or privacy.
+
+A recent objective event and a manual mark are location evidence. A fight involving another champion gives no reliable coordinate. The age beside the last location keeps increasing even after a later fight.

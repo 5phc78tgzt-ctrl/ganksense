@@ -1,11 +1,14 @@
 /// when the in-game overlay is visible. hidden by default; shown while any reason holds.
 public enum OverlayVisibility {
     /// A stalled feed keeps session data for recovery. Never draw the last snapshot as live.
-    package enum Feed: Equatable { case inactive, stalled, live }
+    package enum Feed: Equatable { case inactive, stalled, frozen, live }
 
-    package static func feed(phase: AppPhase, status: ConnectionState, snapshot: LiveGameSnapshot?) -> Feed {
+    package static func feed(phase: AppPhase, status: ConnectionState, snapshot: LiveGameSnapshot?, gap: Double? = nil) -> Feed {
         guard phase == .inGame else { return .inactive }
-        guard status == .connected else { return .stalled }
+        if status != .connected {
+            if let gap, (0..<3).contains(gap), TabGate.isActiveSnapshot(snapshot) { return .frozen }
+            return .stalled
+        }
         return TabGate.isActiveSnapshot(snapshot) ? .live : .inactive
     }
 

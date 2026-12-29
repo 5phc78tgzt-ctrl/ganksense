@@ -434,6 +434,7 @@ final class StatusItemController: NSObject {
     }
 
     func show() {
+        model.popoverOpen = true
         let panel = panel ?? makePanel()
         position(panel)
         // a non-activating panel becomes key without activating the app (no focus steal from the game or client,
@@ -447,6 +448,7 @@ final class StatusItemController: NSObject {
     func close() {
         guard let panel, panel.isVisible else { return }
         panel.orderOut(nil)
+        model.popoverOpen = false
         statusItem.button?.highlight(false)
         if let outsideClickMonitor { NSEvent.removeMonitor(outsideClickMonitor) }
         outsideClickMonitor = nil
@@ -457,7 +459,13 @@ final class StatusItemController: NSObject {
         host.sizingOptions = [.preferredContentSize]
         let glass = NSGlassEffectView()
         glass.cornerRadius = 18
-        glass.contentView = host.view
+        let scroll = NSScrollView()
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.scrollerStyle = .overlay
+        scroll.documentView = host.view
+        glass.contentView = scroll
 
         let panel = PopoverPanel(contentRect: NSRect(x: 0, y: 0, width: Self.width, height: 300),
                                  styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -502,12 +510,15 @@ final class StatusItemController: NSObject {
     private func position(_ panel: NSPanel) {
         guard let host else { return }
         let fit = host.sizeThatFits(in: NSSize(width: Self.width, height: Self.maxPanelHeight))
-        let size = NSSize(width: Self.width, height: max(ceil(fit.height), Self.minPanelHeight))
+        let height = max(ceil(fit.height), Self.minPanelHeight)
+        host.view.setFrameSize(NSSize(width: Self.width, height: height))
 
         guard let button = statusItem.button, let buttonWindow = button.window else { return }
         let anchor = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
         let screen = buttonWindow.screen ?? NSScreen.main
         let visible = screen?.visibleFrame ?? anchor
+        let available = min(anchor.minY, visible.maxY) - Self.gap - visible.minY - Self.screenMargin
+        let size = NSSize(width: Self.width, height: min(height, max(1, available)))
         var x = anchor.midX - size.width / 2
         x = min(max(x, visible.minX + Self.screenMargin), visible.maxX - Self.screenMargin - size.width)
         let top = min(anchor.minY, visible.maxY) - Self.gap

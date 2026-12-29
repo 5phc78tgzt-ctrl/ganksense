@@ -43,8 +43,16 @@ final class ScoutCardController {
     }
 
     /// re-places the card on the game's current screen and re-orders it front, which pulls it into the active space.
+    private var allowed: Bool {
+        guard !preview else { return true }
+        let app = NSWorkspace.shared.frontmostApplication
+        let kind = LeagueProcess.identify(bundleID: app?.bundleIdentifier, executable: app?.executableURL?.lastPathComponent)
+        return !model.popoverOpen && (kind == .client || kind == .game)
+    }
+
     private func refront() {
         guard shown else { return }
+        guard allowed else { panel.orderOut(nil); return }
         place()
         panel.orderFrontRegardless()
     }
@@ -94,7 +102,7 @@ final class ScoutCardController {
         guard !shown else { return }
         shown = true
         panel.alphaValue = 0
-        panel.orderFrontRegardless()
+        if allowed { panel.orderFrontRegardless() }
         // the game window and its fullscreen space only appear a few seconds in: keep re-fronting until the card hides.
         refrontTask?.cancel()
         refrontTask = Task { [weak self] in
@@ -286,21 +294,11 @@ private struct FlagChip: View {
     }
 }
 
-private final class ScoutPanel: NSPanel {
+private final class ScoutPanel: GamePanel {
     init() {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 600, height: 260),
                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
-        level = NSWindow.Level(rawValue: Int(CGShieldingWindowLevel()))
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-        ignoresMouseEvents = true
-        hasShadow = false
-        isOpaque = false
-        backgroundColor = .clear
-        hidesOnDeactivate = false
-        isReleasedWhenClosed = false
-        isMovable = false
-        animationBehavior = .none
-        becomesKeyOnlyIfNeeded = true
+        configureGamePanel()
     }
 
     override var canBecomeKey: Bool { false }

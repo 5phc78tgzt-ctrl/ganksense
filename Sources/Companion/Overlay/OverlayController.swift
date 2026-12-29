@@ -39,7 +39,7 @@ final class OverlayController {
     }
     private var tabHeld = false
     private var previousShop = false
-    private var click = CardClick()
+    private var frozen = false
     private var lastGoalState: GoalState?
 
     private var shown = false
@@ -59,11 +59,18 @@ final class OverlayController {
         tab.onChange = { [weak self] held in
             guard let self else { return }
             self.tabHeld = held
+            if held { self.model.lastTab = .now }
             self.model.companionTabHeld = held
             AppLog.app.notice("Tab \(held ? "held" : "released", privacy: .public)")
             self.refreshActive()
         }
         tab.onQuickCommand = { [weak self] in self?.quickCommand($0) }
+        tab.onShortcutRegistration = { [weak self] key, success in
+            self?.model.unavailableHUDShortcut = success ? nil : key
+        }
+        model.clearOverlayPin = { [weak self] in
+            self?.state.temporaryPin = nil
+        }
         tab.quickOpen = { [weak self] in self?.quickHUD.isOpen ?? false }
         tab.onMark = { [weak self] crest, action in self?.coordinator.markBuff(crest, action) }
         tab.onPointer = { [weak self] in self?.samplePointer() }
@@ -147,15 +154,32 @@ final class OverlayController {
         // Read this even while idle so a new session also cancels a preview started between polls.
         let canPreview = model.canPreviewOverlays
         if preview == .timed, !canPreview { endTimedPreview() }
-        let feed = OverlayVisibility.feed(phase: c.phase, status: c.liveStatus, snapshot: c.snapshot)
-        let running = feed == .live
+        let feed = OverlayVisibility.feed(phase: c.phase, status: c.liveStatus, snapshot: c.snapshot, gap: c.pollGap)
+        if feed == .frozen, shown, settings.overlayEnabled, !model.popoverOpen, preview == .off {
+            tab.syncFrontmost()
+            if tab.gameFrontmost {
+                frozen = true
+                tab.paused = true
+                for window in [panel, otherPanel] where window.isVisible { window.alphaValue = 0.55 }
+                model.overlayDiagnostics.record(.game, "Live data delayed · Timers paused")
+                return
+            }
+        }
+        if frozen {
+            tab.paused = false
+            frozen = false
+            for window in [panel, otherPanel] where window.isVisible { window.alphaValue = 1 }
+        }
+        tab.bindings = settings.shortcutKeys
+        if let snapshot = c.snapshot { tab.updateDeath(snapshot.localPlayerDead) }
+        let running = feed == .live && !model.popoverOpen
         let liveVisible = running && settings.overlayEnabled
         let stalled = preview == .off && settings.overlayEnabled && feed == .stalled
         // A game can switch to fullscreen without a fresh workspace activation notification.
         if running { tab.syncFrontmost() }
         let background = liveVisible && OverlayVisibility.isBackgroundGame(
             gameFrontmost: tab.gameFrontmost, preview: preview != .off, demo: model.isDemo)
-        if background || stalled, shown {
+        if background || stalled || model.popoverOpen || feed == .frozen, shown {
             // Order out before stopping Tab. Releasing it can synchronously refresh the remaining alert rows.
             hide()
             set(\.active, false)
@@ -169,14 +193,13 @@ final class OverlayController {
         let lane = liveVisible && settings.laneShortcuts && c.snapshot?.isHowlingAbyss == false
         let quick = settings.quickHUD && !c.tft.active
         if !quick || !running || !tab.gameFrontmost || preview != .off { quickHUD.close() }
-        if !pointer || !tab.gameFrontmost { click = CardClick() }
         tab.setActive(preview == .off && running && TabGate.isActive(
             phase: c.phase, hasActiveSnapshot: TabGate.isActiveSnapshot(c.snapshot),
             gameFrontmost: tab.gameFrontmost, enabled: tabEnabled || buffs || shopEnabled || lane || pointer || quick),
-            tab: tabEnabled, buffs: buffs, shopEnabled: shopEnabled, lane: lane, pointer: pointer, quick: quick)
+            tab: tabEnabled, buffs: buffs, shopEnabled: shopEnabled, lane: lane, pointer: pointer, quick: quick, shortcut: settings.hudMenuShortcut)
 
         if quickHUD.isOpen, let area = targetArea() { quickHUD.place(in: area.visible) }
-        if stalled {
+        if stalled || model.popoverOpen || feed == .frozen {
             // Let existing alert deadlines expire without replaying them on recovery.
             model.overlayDiagnostics.record(.game, c.waitingForPlayer ?
                 "Waiting for a unique player identity" : "Waiting for live game data")
@@ -264,14 +287,13 @@ final class OverlayController {
     }
 
     private func quickCommand(_ command: QuickHUDShortcut.Command) {
-        guard tab.gameFrontmost, coordinator.settings.quickHUD, preview == .off,
+        guard tab.gameFrontmost, coordinator.settings.quickHUD, !coordinator.tft.active, preview == .off,
               OverlayVisibility.feed(phase: coordinator.phase, status: coordinator.liveStatus,
                                      snapshot: coordinator.snapshot) == .live else {
             quickHUD.close()
             return
         }
         if command == .menu {
-            click = CardClick()
             if quickHUD.isOpen { quickHUD.close() }
             else if let area = targetArea() { quickHUD.open(in: area.visible) }
             return
@@ -302,17 +324,14 @@ final class OverlayController {
     /// Only observe the button while the game is foreground and the HUD is visible.
     /// The nonactivating panels continue to pass all clicks through to League.
     private func samplePointer() {
-        guard shown, state.active, preview == .off else { click = CardClick(); return }
-        handlePointer(NSEvent.mouseLocation, pressed: NSEvent.pressedMouseButtons & 1 != 0)
-    }
-
-    private func handlePointer(_ mouse: CGPoint, pressed: Bool) {
-        if !pressed { _ = click.sample(pressed: false, over: nil); return }
+        guard shown, state.active, preview == .off, !frozen, tabHeld, state.moment == .tab,
+              coordinator.settings.clickToPin, tab.gameFrontmost else { return }
+        let mouse = NSEvent.mouseLocation
         for (window, cards) in [(panel, state.rails.main.cards), (otherPanel, state.rails.opposite.cards)]
         where window.isVisible && window.isOnActiveSpace && window.frame.contains(mouse) {
             let point = CGPoint(x: mouse.x - window.frame.minX, y: window.frame.maxY - mouse.y)
             let hit = cards.first { state.bounds[$0]?.contains(point) == true }
-            guard let card = click.sample(pressed: true, over: hit) else { return }
+            guard let card = hit else { return }
             if card == .timers, state.moment == .tab, state.content.pickupDuration != nil,
                let crest = Crest.allCases.first(where: { state.buffBounds[$0]?.contains(point) == true }) {
                 let dropped = state.content.timers.contains { $0.pickup && $0.label.hasPrefix(crest.rawValue) }
@@ -323,7 +342,6 @@ final class OverlayController {
             refreshActive()
             return
         }
-        _ = click.sample(pressed: true, over: nil)
     }
 
     /// The new Space can become active before the window server reports the final game bounds.
@@ -351,7 +369,7 @@ final class OverlayController {
     }
 
     private func keepHUDInFront() {
-        guard shown, state.active, preview == .off, tab.gameFrontmost else { return }
+        guard shown, state.active, !frozen, preview == .off, tab.gameFrontmost else { return }
         let stacks = [(panel, state.rails.main), (otherPanel, state.rails.opposite)]
         for (window, stack) in stacks where !stack.cards.isEmpty {
             if !window.isVisible || !window.isOnActiveSpace || window.alphaValue < 0.99 {
@@ -380,7 +398,7 @@ final class OverlayController {
                                 width: LeagueTheme.moduleWidth, padding: OverlayLayout.shadowPadding,
                                 scoreboard: state.moment == .tab || state.moment == .shop || tab.shopOpen,
                                 timer: state.previewEndsAt != nil,
-                                exactScale: exactScale, heights: state.cardHeights)
+                                exactScale: exactScale, heights: state.cardHeights, reference: state.layoutReference)
         set(\.rails, rails)
         let changedDisplay = targetDisplay != area.display
         targetDisplay = area.display
@@ -412,7 +430,7 @@ final class OverlayController {
         // during a foreground game. The panels never take focus or mouse events.
         let shield = Int(CGShieldingWindowLevel())
         let overGame = preview == .off && tab.gameFrontmost
-        let level = overGame ? min(shield + 1, Int(CGWindowLevelForKey(.maximumWindow))) : shield
+        let level = overGame ? GamePanel.foregroundLevel.rawValue : shield
         let levelChanged = window.level.rawValue != level
         if levelChanged { window.level = NSWindow.Level(rawValue: level) }
         guard OverlayVisibility.needsFront(transition: raise || levelChanged || lost, moved: moved,
@@ -465,7 +483,6 @@ final class OverlayController {
     private func resetEdges() {
         lastGoalState = nil
         state.temporaryPin = nil
-        click = CardClick()
         lastLaneEvent = nil
         lastNextID = nil; lastSpikeID = nil; lastJunglerKey = nil
         alertTasks.values.forEach { $0.cancel() }
@@ -485,7 +502,7 @@ final class OverlayController {
 
     /// Update the layout, window order and content together, including while cards stay pinned.
     private func refreshActive() {
-        guard shown else { return }
+        guard shown, !frozen else { return }
         defer {
             let cards = state.visibleCards
             let populated = [(panel, state.rails.main), (otherPanel, state.rails.opposite)].filter { !$0.1.cards.isEmpty }
@@ -637,7 +654,7 @@ final class OverlayController {
     static func alignment(_ corner: OverlayAnchor) -> Alignment {
         switch corner {
         case .rightUpper: .topTrailing
-        case .rightMiddle: .trailing
+        case .rightMiddle: .topTrailing
         case .leftUpper: .topLeading
         case .topCenter: .top
         }
@@ -725,21 +742,11 @@ final class OverlayController {
 }
 
 /// borderless, non-activating, click-through hud panel above the game.
-private final class OverlayPanel: NSPanel {
+private final class OverlayPanel: GamePanel {
     init(state: OverlayState, opposite: Bool) {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 300, height: 400),
                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
-        // Follow another application's full-screen Space, including Stage Manager.
-        collectionBehavior = [.canJoinAllSpaces, .canJoinAllApplications, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-        ignoresMouseEvents = true
-        hasShadow = false
-        isOpaque = false
-        backgroundColor = .clear
-        hidesOnDeactivate = false
-        isReleasedWhenClosed = false
-        isMovable = false
-        animationBehavior = .none
-        becomesKeyOnlyIfNeeded = true
+        configureGamePanel()
         let host = NSHostingView(rootView: OverlayView(state: state, opposite: opposite))
         host.sizingOptions = []
         host.safeAreaRegions = []

@@ -33,6 +33,11 @@ package struct LaneNotebook {
     private var sighting: (lane: LaneMark, time: Double)?
     private var missing: Double?
     private var ward: Double?
+    private var lowHealth = false
+    private var highHealth = false
+    private var levelGap = 0
+    private var levelSince = 0.0
+    private var lastStance: (name: String, reason: String, cautious: Bool, since: Double)?
 
     package init() {}
 
@@ -46,18 +51,27 @@ package struct LaneNotebook {
         }
     }
 
-    /// Keep a labelled row even before the first event. A fresh player mark takes
-    /// precedence over earlier activity, never over a death or a newer event.
+    mutating func clearSightings(through death: Double) {
+        if let sighting, sighting.time <= death { self.sighting = nil }
+    }
+
+    /// Keep activity and map evidence independent. A newer kill without a
+    /// location cannot move or erase the player's manual sighting.
     package func indicator(_ game: LiveGameSnapshot, event: JunglerStatus?) -> JunglerStatus? {
         guard game.isSummonersRift || game.isPracticeTool, game.me != nil,
               let now = game.gameData?.gameTime, (0.01...86400).contains(now) else { return nil }
         let enemy = JunglerTracker.enemyJungler(in: game)
         let name = enemy?.championName ?? ""
         if let seen = sighting, enemy?.isDead != true, event?.isDead != true,
-           seen.time >= (event?.eventTime ?? 0), (0..<90).contains(now - seen.time) {
+           seen.time >= (event?.locationTime ?? 0), (0..<90).contains(now - seen.time) {
             var line = JunglerStatus(champion: name, state: .marked(seen.lane.rawValue))
             line.eventTime = seen.time
-            line.ageSeconds = Int(now - seen.time)
+            let age = Int(now - seen.time)
+            line.ageSeconds = age
+            if var activity = event, (activity.eventTime ?? 0) > seen.time, let caption = line.locationCaption {
+                activity.priorLocation = .init(caption: caption, time: seen.time, age: age)
+                return activity
+            }
             return line
         }
         return event ?? JunglerStatus(champion: name, state: .noReport)
@@ -79,7 +93,8 @@ package struct LaneNotebook {
         var danger = jungler?.laneEvent != nil
         if let seen = sighting {
             let age = now - seen.time
-            if age < 0 || age >= 90 || jungler?.isDead == true || (jungler?.eventTime ?? 0) > seen.time {
+            if age < 0 || age >= 90 || jungler?.isDead == true ||
+                JunglerTracker.enemyJungler(in: game)?.isDead == true || (jungler?.locationTime ?? 0) > seen.time {
                 sighting = nil
             } else {
                 let near = lane == seen.lane && age < 10
@@ -113,29 +128,41 @@ package struct LaneNotebook {
         let fewer = allies.count == 5 && enemies.count == 5 &&
             allies.filter { !$0.isDead }.count < enemies.filter { !$0.isDead }.count
         // Bot quest boots can be absent from the live inventory. Prefer CS and levels there.
-        let laneGold = role == .adc ? 0 : (lead?.lane ?? 0)
-        let level = (1...30).contains(me.level) && (1...30).contains(opponent?.level ?? 0)
+        let laneGold = role == .adc || now >= 840 ? 0 : (lead?.lane ?? 0)
+        let difference = (1...30).contains(me.level) && (1...30).contains(opponent?.level ?? 0)
             ? me.level - (opponent?.level ?? me.level) : 0
-        let stance: String
-        let reason: String
+        // Display heuristics for League lanes. A transient one-level lead is often just one wave.
+        if difference != levelGap || now < levelSince { levelGap = difference; levelSince = now }
+        let level = now < 840 && (abs(difference) >= 2 || now - levelSince >= 10) ? difference : 0
+        lowHealth = hp.map { $0 < (lowHealth ? 0.48 : 0.38) } ?? false
+        highHealth = hp.map { $0 >= (highHealth ? 0.68 : 0.78) } ?? false
+        var stance: String
+        var reason: String
         var cautious = true
         if game.localPlayerDead {
             stance = "Reset"; reason = "Plan the next safe route after respawn"
         } else if danger {
             stance = "Play safe"; reason = "Check your flank before pushing"
-        } else if let hp, hp < 0.4 {
+        } else if lowHealth {
             stance = "Play safe"; reason = "Low health · Give up exposed trades"
         } else if fewer || laneGold <= -650 || level < 0 {
             stance = "Play safe"
             reason = fewer ? "Fewer allies alive · Wait for help" :
                 (level < 0 ? "Down a level · Avoid extended trades" : "Behind in lane item value")
-        } else if now < 840, let hp, hp >= 0.75, opponent != nil, laneGold >= 650 || level > 0 {
+        } else if now < 840, highHealth, opponent != nil, laneGold >= 650 || level > 0 {
             stance = "Look for pressure"
             reason = "Lane advantage · Trade only with vision and backup"
             cautious = false
         } else {
             stance = "Play balanced"; reason = "Check the wave and vision before trading"
             cautious = false
+        }
+        if let last = lastStance, (0..<5).contains(now - last.since), !danger, !lowHealth,
+           !fewer, !game.localPlayerDead, last.name != "Reset", last.name != stance,
+           stance != "Play safe", now < 840 {
+            (stance, reason, cautious) = (last.name, last.reason, last.cautious)
+        } else if lastStance?.name != stance || now < (lastStance?.since ?? 0) {
+            lastStance = (stance, reason, cautious, now)
         }
         let wards: [String]
         if !support { wards = [] }

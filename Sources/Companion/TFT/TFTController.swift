@@ -269,20 +269,11 @@ final class TFTController {
     }
 }
 
-private final class TFTPinPanel: NSPanel {
+private final class TFTPinPanel: GamePanel {
     init() {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 254, height: 156),
                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
-        level = NSWindow.Level(rawValue: Int(CGShieldingWindowLevel()))
-        collectionBehavior = [.canJoinAllSpaces, .canJoinAllApplications, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-        ignoresMouseEvents = true
-        hasShadow = false
-        isOpaque = false
-        backgroundColor = .clear
-        hidesOnDeactivate = false
-        isReleasedWhenClosed = false
-        isMovable = false
-        animationBehavior = .none
+        configureGamePanel()
     }
 
     override var canBecomeKey: Bool { false }

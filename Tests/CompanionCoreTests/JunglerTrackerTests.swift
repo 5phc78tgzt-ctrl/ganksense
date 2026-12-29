@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import CompanionCore
 
@@ -85,4 +86,84 @@ private func snapshot(_ event: GameEvent, now: Double) -> LiveGameSnapshot {
     #expect(tracker.update(game, includeHistory: true) == nil)
     game.events.reverse()
     #expect(tracker.update(game, includeHistory: true) == nil)
+}
+
+@Test func latestFightDoesNotRelocateTheJunglerOrRefreshAnObjective() throws {
+    let dragon = GameEvent(id: 1, name: "DragonKill", time: 355, killer: "Adc", assisters: ["Jungler"])
+    let kill = GameEvent(id: 2, name: "ChampionKill", time: 399, killer: "Jungler", victim: "Me")
+    var game = snapshot(kill, now: 400)
+    for events in [[kill, dragon], [dragon, kill]] {
+        var tracker = JunglerTracker()
+        game.events = events
+        let reading = tracker.update(game, includeHistory: true)
+        let status = try #require(reading)
+        #expect(status.eventTime == 399 && status.locationTime == 355)
+        #expect(status.mapCue?.contains("Dragon · 45s ago") == true)
+        #expect(!status.headline.contains("bot"))
+        var partial = game
+        partial.events = [kill]
+        partial.gameData?.gameTime = 444
+        #expect(tracker.update(partial, includeHistory: true)?.mapCue?.contains("89s ago") == true)
+        partial.gameData?.gameTime = 445
+        #expect(tracker.update(partial, includeHistory: true)?.mapCue == nil)
+    }
+}
+
+@Test func newestMapEvidenceWinsIndependentlyOfActivity() throws {
+    var tracker = JunglerTracker()
+    var notebook = LaneNotebook()
+    var game = snapshot(.init(id: 1, name: "DragonKill", time: 360, killer: "Jungler"), now: 400)
+    game.events.append(.init(id: 3, name: "ChampionKill", time: 399, killer: "Jungler", victim: "Me"))
+    notebook.mark(.top, now: 390)
+    let activity = tracker.update(game, includeHistory: true)
+    _ = notebook.guide(game, lead: nil, jungler: activity, objective: nil, support: false)
+    let marked = try #require(notebook.indicator(game, event: activity))
+    #expect(marked.locationTime == 390 && marked.eventTime == 399)
+    #expect(marked.mapCue?.contains("Top · your mark · 10s ago") == true)
+    game.events.append(.init(id: 2, name: "HeraldKill", time: 395, killer: "Jungler"))
+    let newer = tracker.update(game, includeHistory: true)
+    #expect(notebook.indicator(game, event: newer)?.locationTime == 395)
+    game.allPlayers[2].isDead = true
+    #expect(tracker.update(game, includeHistory: true)?.isDead == true)
+    notebook.clearSightings(through: tracker.lastDeath)
+    game.allPlayers[2].isDead = false
+    for now in [398.0, 420] {
+        game.gameData?.gameTime = now
+        let absent = tracker.update(game, includeHistory: true)
+        #expect(absent == nil)
+        #expect(notebook.indicator(game, event: absent)?.state == .noReport)
+    }
+    game.events.append(.init(id: 4, name: "DragonKill", time: 415, killer: "Jungler"))
+    #expect(tracker.update(game, includeHistory: true)?.locationTime == 415)
+}
+
+@Test func missingEventsDoNotReplayAlertsAndFutureEventsStayHidden() {
+    var tracker = JunglerTracker()
+    var game = snapshot(.init(id: 1, name: "DragonKill", time: 409, killer: "Jungler"), now: 410)
+    #expect(tracker.update(game, includeHistory: true)?.laneEvent == 409)
+    game.events = []
+    game.gameData?.gameTime = 411
+    let cached = tracker.update(game, includeHistory: true)
+    #expect(cached?.ageSeconds == 2 && cached?.laneEvent == nil)
+    game.gameData?.gameTime = 408
+    #expect(tracker.update(game, includeHistory: true) == nil)
+    game.allPlayers[2].championName = "Vi"
+    game.gameData?.gameTime = 412
+    #expect(tracker.update(game, includeHistory: true) == nil)
+}
+
+@Test func localizedSmiteCanIdentifyOneUnknownRoleButNeverOverridesAssignments() throws {
+    let json = #"{"championName":"Vi","team":"CHAOS","summonerName":"Jungler","position":"","summonerSpells":{"summonerSpellTwo":{"displayName":"Zerschmettern","rawDisplayName":"GeneratedTip_SummonerSpell_SummonerSmite_DisplayName"}}}"#
+    var game = snapshot(.init(id: 1, name: "HeraldKill", time: 399, killer: "Jungler"), now: 400)
+    game.allPlayers[2] = try JSONDecoder().decode(Player.self, from: Data(json.utf8))
+    #expect(JunglerTracker.enemyJungler(in: game)?.championName == "Vi")
+    #expect(game.allPlayers[2].summonerSpellNames == ["Zerschmettern"])
+    game.allPlayers[1].position = nil
+    game.allPlayers[1].summonerSpellNames = ["Smite"]
+    #expect(JunglerTracker.enemyJungler(in: game) == nil)
+    game.allPlayers[1].position = " JUNGLE "
+    #expect(JunglerTracker.enemyJungler(in: game)?.championName == "Jinx")
+    game.allPlayers[1].position = "BOTTOM"
+    game.allPlayers[2].position = "TOP"
+    #expect(JunglerTracker.enemyJungler(in: game) == nil)
 }

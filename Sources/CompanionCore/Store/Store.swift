@@ -23,6 +23,8 @@ public struct Settings: Codable, Sendable, Equatable {
     public var gameDisplay = ""
     public var showShopOverlay = true
     public var quickHUD = true
+    public var shortcutKeys: [String: Int] = [:]
+    public var hudMenuShortcut: HUDMenuShortcut = .commandOptionComma
     public var laneShortcuts = false
     public var clickToPin = true
     public var wardAllRoles = false
@@ -33,6 +35,40 @@ public struct Settings: Codable, Sendable, Equatable {
         showWhileHoldingTab = true
         showJunglerLine = true
         persistentCards.formUnion(OverlayModule.recommended)
+    }
+
+    /// Only preferences available under Overlay. Goals, history, account and
+    /// privacy choices, practice targets and TFT plans are independent.
+    package mutating func resetOverlay() {
+        let defaults = Settings()
+        overlayEnabled = defaults.overlayEnabled
+        shortcutKeys = [:]
+        quickHUD = defaults.quickHUD
+        hudMenuShortcut = defaults.hudMenuShortcut
+        gameDisplay = defaults.gameDisplay
+        companionDisplay = defaults.companionDisplay
+        overlayCorner = defaults.overlayCorner
+        overlayScale = defaults.overlayScale
+        overlayPreset = defaults.overlayPreset
+        riftOrder = defaults.riftOrder
+        aramOrder = defaults.aramOrder
+        riftRails = defaults.riftRails
+        aramRails = defaults.aramRails
+        persistentCards = defaults.persistentCards
+        showJunglerLine = defaults.showJunglerLine
+        highlightLaneEvents = defaults.highlightLaneEvents
+        clickToPin = defaults.clickToPin
+        laneShortcuts = defaults.laneShortcuts
+        wardAllRoles = defaults.wardAllRoles
+        showShopOverlay = defaults.showShopOverlay
+        showWhileHoldingTab = defaults.showWhileHoldingTab
+        showGoldLead = defaults.showGoldLead
+        showObjectiveTimers = defaults.showObjectiveTimers
+        buffShortcuts = defaults.buffShortcuts
+        pickupSeconds = defaults.pickupSeconds
+        heldSeconds = defaults.heldSeconds
+        campSeconds = defaults.campSeconds
+        bannerStyle = defaults.bannerStyle
     }
 
     package mutating func togglePin(_ module: OverlayModule) {
@@ -154,9 +190,9 @@ public struct Settings: Codable, Sendable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case schemaVersion
+        case schemaVersion, shortcutKeys
         case pinnedCards, laneShortcuts, clickToPin, wardAllRoles
-        case gameDisplay, quickHUD, showShopOverlay, overlayPreset, riftOrder, aramOrder, companionDisplay
+        case gameDisplay, quickHUD, hudMenuShortcut, showShopOverlay, overlayPreset, riftOrder, aramOrder, companionDisplay
         case highlightLaneEvents, showObjectiveTimers, buffShortcuts, pickupSeconds, heldSeconds, campSeconds
         case flashSlot
         case pinGoal, pinPace, pinTips, practiceRates, riftRails, aramRails
@@ -179,7 +215,9 @@ public struct Settings: Codable, Sendable, Equatable {
         laneShortcuts = (try? c.decode(Bool.self, forKey: .laneShortcuts)) ?? false
         clickToPin = (try? c.decode(Bool.self, forKey: .clickToPin)) ?? true
         wardAllRoles = (try? c.decode(Bool.self, forKey: .wardAllRoles)) ?? false
+        shortcutKeys = ((try? c.decode([String: Int].self, forKey: .shortcutKeys)) ?? [:]).filter { (0...127).contains($0.value) }
         quickHUD = (try? c.decode(Bool.self, forKey: .quickHUD)) ?? true
+        hudMenuShortcut = (try? c.decode(HUDMenuShortcut.self, forKey: .hudMenuShortcut)) ?? d.hudMenuShortcut
         showShopOverlay = (try? c.decode(Bool.self, forKey: .showShopOverlay)) ?? d.showShopOverlay
         gameDisplay = (try? c.decode(String.self, forKey: .gameDisplay)) ?? ""
         overlayPreset = (try? c.decode(OverlayPreset.self, forKey: .overlayPreset)) ?? .standard

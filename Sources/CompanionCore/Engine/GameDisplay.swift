@@ -27,6 +27,7 @@ package struct GameDisplay {
         package enum Position { case unknown, missing, behind, above }
 
         package var game: Int?
+        package var bounds: CGRect?
         package var own: [Int: Int] = [:]
         package init() {}
 
@@ -93,5 +94,14 @@ package struct GameDisplay {
         if remaining.count == 1 { return remaining.first }
         if let pointer, remaining.contains(pointer) { return pointer }
         return nil
+    }
+}
+
+extension GameDisplay {
+    package static func playArea(window: CGRect, screen: CGRect, primaryHeight: CGFloat) -> CGRect? {
+        let area = CGRect(x: window.minX, y: primaryHeight - window.maxY,
+                          width: window.width, height: window.height).intersection(screen)
+        guard area.width >= 320, area.height >= 240 else { return nil }
+        return area
     }
 }

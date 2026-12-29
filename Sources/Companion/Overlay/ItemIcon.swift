@@ -55,6 +55,15 @@ enum ItemIconStore {
 
     static func cached(_ url: URL) -> NSImage? { images[url] }
 
+    static func loadWithRetry(_ url: URL) async -> NSImage? {
+        for delay in [0, 2, 8, 30] {
+            if delay > 0 { do { try await Task.sleep(for: .seconds(delay)) } catch { return nil } }
+            guard !Task.isCancelled else { return nil }
+            if let image = await load(url), !Task.isCancelled { return image }
+        }
+        return nil
+    }
+
     static func load(_ url: URL) async -> NSImage? {
         if let image = images[url] { return image }
         guard let data = await ItemIconCache.shared.data(for: url), let image = NSImage(data: data) else { return nil }
@@ -114,9 +123,7 @@ struct ItemIcon: View {
         .overlay(shape.strokeBorder(frameColor, lineWidth: 1))
         .task(id: url) {
             guard let url else { loaded = nil; return }
-            guard let image = await ItemIconStore.load(url), !Task.isCancelled else { return }
-            // Inventory slots are reused when an item changes. Never paint the previous URL.
-            loaded = (url, image)
+            if let image = await ItemIconStore.loadWithRetry(url), !Task.isCancelled { loaded = (url, image) }
         }
         .accessibilityHidden(true)
     }
