@@ -108,10 +108,12 @@ public enum DeathAnalyzer {
         let ordered = deaths.sorted { ($0.time, $0.id) < ($1.time, $1.id) }
         let hasLog = context != nil
         let ctx = context ?? GameContext()
+        // counted up to each death: a later one cannot be the reason for an earlier one.
         var byKiller: [String: Int] = [:]
-        for d in ordered { if let k = killerKey(d.killer, ctx) { byKiller[k, default: 0] += 1 } }
         return ordered.enumerated().map { i, d in
-            analyzeOne(d, previous: i > 0 ? ordered[i - 1] : nil, ctx: ctx, hasLog: hasLog, killerCounts: byKiller)
+            if let k = killerKey(d.killer, ctx) { byKiller[k, default: 0] += 1 }
+            return analyzeOne(d, previous: i > 0 ? ordered[i - 1] : nil, ctx: ctx, hasLog: hasLog,
+                              killerCounts: byKiller)
         }
     }
 
@@ -139,8 +141,12 @@ public enum DeathAnalyzer {
 
     private static func scene(for d: DeathEvent, ctx: GameContext, hasLog: Bool) -> Scene {
         func participant(_ name: String?) -> GameContext.Participant? { ctx.participants.first { $0.matches(name) } }
-        let killerP = participant(d.killer)
-        let assistersP = d.assisters.map { (name: $0, p: participant($0)) }
+        // whoever killed me is an enemy, also when both teams have the same champion.
+        func enemy(_ name: String?) -> GameContext.Participant? {
+            ctx.participants.first { !$0.isAlly && $0.matches(name) } ?? participant(name)
+        }
+        let killerP = enemy(d.killer)
+        let assistersP = d.assisters.map { (name: $0, p: enemy($0)) }
         let involvedEnemies: [GameContext.Participant] =
             ([killerP] + assistersP.map(\.p)).compactMap { $0 }.filter { !$0.isAlly }
         let killerLabel = killerP?.champion ?? d.killer.flatMap { neutralKind($0) == nil ? $0 : nil }
@@ -188,7 +194,7 @@ public enum DeathAnalyzer {
     private static func neutralCandidates(_ s: Scene) -> [Candidate] {
         switch s.neutralKiller {
         case .turret?: [Candidate(cause: .turret, score: 0.75, evidence: "killed by a turret")]
-        case .minions?: [Candidate(cause: .minions, score: 0.35, evidence: "killed by minions")]
+        case .minions?: [Candidate(cause: .minions, score: 0.5, evidence: "killed by minions")]
         case .monster?: [Candidate(cause: .objectiveFight, score: 0.8, evidence: "killed by a neutral monster")]
         case nil: []
         }
@@ -238,8 +244,20 @@ public enum DeathAnalyzer {
     }
 
     private static func matchupCandidates(_ s: Scene, killerCounts: [String: Int]) -> [Candidate] {
-        guard let key = killerKey(s.death.killer, s.ctx), let n = killerCounts[key], n >= 3 else { return [] }
+        guard let key = killerKey(s.death.killer, s.ctx), let n = killerCounts[key], n >= 3,
+              !fromAnotherLane(s) else { return [] }
         return [Candidate(cause: .matchup, score: 0.7, evidence: "\(n) of your deaths were to \(s.killerLabel)")]
+    }
+
+    /// true only when both positions are known and differ: they are often empty outside draft.
+    private static func fromAnotherLane(_ s: Scene) -> Bool {
+        guard let mine = lane(s.ctx.participants.first(where: \.isMe)), let theirs = lane(s.killer) else { return false }
+        return mine != theirs
+    }
+
+    private static func lane(_ p: GameContext.Participant?) -> String? {
+        guard let position = p?.position?.uppercased(), !position.isEmpty else { return nil }
+        return position == "UTILITY" ? "BOTTOM" : position
     }
 
     private static func spikeCandidates(_ s: Scene) -> [Candidate] {
