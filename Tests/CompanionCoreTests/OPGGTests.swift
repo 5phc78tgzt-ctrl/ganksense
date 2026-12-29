@@ -40,4 +40,36 @@ struct OPGGClientTests {
         _ = await client.baseBuild(championID: "Jinx", role: .adc)
         #expect(OPGGStubProtocol.requestCount() == 2)
     }
+
+    @Test func aCachedBuildIsRefreshedAfterADayAndKeptWhenThatFails() async throws {
+        OPGGStubProtocol.reset(.respond(status: 200, body: OPGGFixtures.jinxResponse))
+        let client = OPGGClient(session: OPGGTestSupport.makeSession(), cacheDir: cacheDir, patch: "16.23.1")
+        let build = try #require(await client.baseBuild(championID: "Jinx", role: .adc))
+        #expect(await client.baseBuild(championID: "Jinx", role: .adc) == build)
+        #expect(OPGGStubProtocol.requestCount() == 1)
+
+        OPGGTestSupport.age(cacheDir, hours: 25)
+        #expect(await client.baseBuild(championID: "Jinx", role: .adc) == build)
+        #expect(OPGGStubProtocol.requestCount() == 2)
+
+        OPGGTestSupport.age(cacheDir, hours: 25)
+        OPGGStubProtocol.reset(.respond(status: 500, body: ""))
+        #expect(await client.baseBuild(championID: "Jinx", role: .adc) == build)
+        #expect(OPGGStubProtocol.requestCount() == 1)
+    }
+
+    @Test func nothingIsCachedWhileThePatchIsUnknown() async {
+        OPGGStubProtocol.reset(.respond(status: 200, body: OPGGFixtures.jinxResponse))
+        let client = OPGGClient(session: OPGGTestSupport.makeSession(), cacheDir: cacheDir, patch: "unknown")
+        #expect(await client.baseBuild(championID: "Jinx", role: .adc) != nil)
+        #expect(await client.baseBuild(championID: "Jinx", role: .adc) != nil)
+        #expect(OPGGStubProtocol.requestCount() == 2)
+        #expect(OPGGTestSupport.contents(cacheDir).isEmpty)
+    }
+
+    @Test func pruningKeepsTheNewestTwoPatches() {
+        OPGGTestSupport.makeFolders(cacheDir, ["16.9.1", "16.10.1", "16.24.1", "notes"])
+        PatchCache.prune(cacheDir)
+        #expect(OPGGTestSupport.contents(cacheDir) == ["16.10.1", "16.24.1", "notes"])
+    }
 }
