@@ -192,6 +192,14 @@ public final class LCUClient: ClientSource, RunePageWriter, ScoutSource, Matchma
         var theirTeam: [Member]?
         var benchEnabled: Bool?
         var bans: Bans?
+        var actions: [[Action]]?
+        struct Action: Decodable {
+            let type: String?
+            let actorCellId: Int?
+            let championId: Int?
+            let completed: Bool?
+            let isInProgress: Bool?
+        }
         struct Member: Decodable {
             var cellId: Int?
             var championId: Int?
@@ -208,9 +216,15 @@ public final class LCUClient: ClientSource, RunePageWriter, ScoutSource, Matchma
         guard let s = try? JSONDecoder().decode(CSSession.self, from: data),
               let cell = s.localPlayerCellId,
               let me = s.myTeam?.first(where: { $0.cellId == cell }) else { return nil }
-        let picked = me.championId ?? 0
-        let intent = me.championPickIntent ?? 0
-        let key = picked != 0 ? picked : (intent != 0 ? intent : nil)
+        // Some clients use -1 for no pick or put a hover only on the active pick action.
+        let activePicks = (s.actions ?? []).joined().filter {
+            $0.type?.lowercased() == "pick" && $0.isInProgress == true && $0.completed != true
+        }
+        func championOrHover(_ member: CSSession.Member) -> Int? {
+            let action = member.cellId.flatMap { id in activePicks.first { $0.actorCellId == id }?.championId }
+            return [member.championId, action, member.championPickIntent].compactMap { $0 }.first { $0 > 0 }
+        }
+        let key = championOrHover(me)
         let role = me.assignedPosition.flatMap { Role(lcuPosition: $0) }
         // the lane opponent: the enemy pick in my position, once revealed.
         let laner = role.flatMap { role in
@@ -226,10 +240,7 @@ public final class LCUClient: ClientSource, RunePageWriter, ScoutSource, Matchma
         for member in (s.myTeam ?? []) + (s.theirTeam ?? []) {
             if let id = member.championId, id > 0 { gone.insert(id) }
         }
-        let allies = (s.myTeam ?? []).filter { $0.cellId != cell }.compactMap { m -> Int? in
-            let id = (m.championId ?? 0) != 0 ? m.championId : m.championPickIntent
-            return (id ?? 0) > 0 ? id : nil
-        }
+        let allies = (s.myTeam ?? []).filter { $0.cellId != cell }.compactMap(championOrHover)
         return ChampSelectInfo(championKey: key, role: role, enemyLaner: laner,
                                enemyPicks: hasEnemyPositions ? [] : enemyLocked, unavailable: gone, allies: allies,
                                isDraft: role != nil && s.benchEnabled != true)
