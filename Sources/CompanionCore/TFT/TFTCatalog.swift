@@ -42,6 +42,13 @@ public struct TFTCatalog: Equatable, Codable, Sendable {
     // Keep source metadata separate from the localized version label and local fetch time.
     var sourceSet: Int?
     var sourceModified: Date?
+    var iconPaths: [String: String]?
+
+    /// Revalidate the cached public paths and bound the batch independently of the feed.
+    package var itemArtwork: [String: URL] {
+        guard let iconPaths, iconPaths.count <= 210 else { return [:] }
+        return iconPaths.compactMapValues { TFTItemArt.url(for: $0) }
+    }
 
     private struct Snapshot: Decodable {
         let version: String
@@ -151,10 +158,18 @@ public struct TFTCatalog: Equatable, Codable, Sendable {
             sourceModified = formatter.date(from: modified)
             if let date = sourceModified { version += " · " + date.ISO8601Format().prefix(10) }
         }
+        let relevantNames = Set(items.map { TFTItemArt.key($0.name) } + TFTComponent.allCases.map { TFTItemArt.key($0.name) })
+        var icons = [String: String]()
+        for id in Set(itemIDs).sorted() {
+            guard let row = index[id], let name = label(row["name"]), let path = row["icon"] as? String,
+                  TFTItemArt.url(for: path) != nil else { continue }
+            let key = TFTItemArt.key(name)
+            if relevantNames.contains(key), icons[key] == nil { icons[key] = path }
+        }
         return TFTCatalog(version: version, units: units.sorted { $0.name < $1.name },
                           items: items.sorted { ($0.name, $0.id) < ($1.name, $1.id) }, traits: validTraits.sorted(),
                           augments: augments.sorted { $0.name < $1.name },
-                          sourceSet: latest, sourceModified: sourceModified)
+                          sourceSet: latest, sourceModified: sourceModified, iconPaths: icons.isEmpty ? nil : icons)
     }
 
     private static func number(_ raw: Any?) -> Int? {

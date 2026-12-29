@@ -53,6 +53,18 @@ struct TFTCatalogView: View {
                 Toggle("Daily until quit", isOn: Binding(get: { reference.daily }, set: { reference.setDaily($0) }))
                     .toggleStyle(.switch).controlSize(.small)
             }
+            if let catalog = reference.catalog, !catalog.itemArtwork.isEmpty {
+                HStack {
+                    Button("Load item art") { reference.artwork.load(catalog) }
+                        .disabled(reference.refreshing || reference.artwork.loading)
+                    if reference.artwork.loading { ProgressView().controlSize(.small) }
+                    if reference.artwork.attempted || reference.artwork.loading {
+                        Text("\(reference.artwork.images.count) of \(catalog.itemArtwork.count) images · Offline symbols fill gaps")
+                    } else {
+                        Text("Fetch the full set of item images from CommunityDragon until quit.")
+                    }
+                }.font(.caption)
+            }
             if reference.refreshFailed {
                 Label("Refresh failed. Using the last available data, which may be out of date.", systemImage: "exclamationmark.triangle")
             }
@@ -115,6 +127,7 @@ struct TFTCatalogView: View {
                 List(items) { item in
                     let recipe = item.ingredients.joined(separator: " + ")
                     HStack(spacing: 12) {
+                        TFTItemIcon(name: item.name, size: 32)
                         entry(item.name, recipe)
                         if !recipe.isEmpty, let pin = TFTReferenceNote.pinText("\(item.name) = \(recipe)") {
                             Button { reference.setPin(pin, source: .catalog) } label: { Image(systemName: "pin") }

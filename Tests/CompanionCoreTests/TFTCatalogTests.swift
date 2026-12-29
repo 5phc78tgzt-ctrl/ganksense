@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import CompanionCore
 
@@ -53,6 +54,15 @@ import Testing
           {"number":\#(number),"mutator":"TFTSetRevival"}],
          "items":[\#(entries),{"apiName":"old","name":"From another set"}\#(other)\#(extra)]}
         """#
+    }
+
+    @Test func itemArtFollowsCatalogNamesAcrossPatches() throws {
+        let json = fixture().replacingOccurrences(of: #""name":"New 0""#,
+            with: #""name":"New 0","icon":"ASSETS/Maps/TFT/new_item.tex""#)
+        let catalog = try TFTCatalog.decode(tftPayload(json))
+        #expect(catalog.itemArtwork.count == 1)
+        #expect(catalog.itemArtwork["new0"]?.lastPathComponent == "new_item.png")
+        #expect(catalog.itemArtwork["deathblade"] == nil)
     }
 
     @Test func freshRosterAndRecipesStayWithinOneSet() throws {

@@ -179,7 +179,8 @@ struct TFTPlannerView: View {
                 reference.plan.components.append(component)
             } label: {
                 HStack(spacing: 4) {
-                    Text(component.rawValue)
+                    TFTItemIcon(name: component.name, size: 17)
+                    Text(component.rawValue).lineLimit(1).minimumScaleFactor(0.75)
                     Spacer()
                     Text("\(amount)").monospacedDigit().fontWeight(.semibold)
                 }
@@ -255,6 +256,9 @@ struct TFTPlannerView: View {
 
     private func option(_ line: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
+            if let name = TFTItemArt.item(in: line, catalog: reference.catalog) {
+                TFTItemIcon(name: name, size: 23)
+            }
             Text(verbatim: line)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)

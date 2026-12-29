@@ -46,6 +46,7 @@ struct TFTCraftingGrid: View {
                 ForEach(TFTRecipeBook.special) { recipe in
                     Button { selectedID = recipe.id } label: {
                         VStack(spacing: 3) {
+                            TFTItemIcon(name: recipe.name, size: 20)
                             Text(recipe.name).fontWeight(.medium)
                             Text(recipe.ingredients).font(.caption).foregroundStyle(.secondary)
                         }
@@ -69,8 +70,10 @@ struct TFTCraftingGrid: View {
     }
 
     private func heading(_ component: TFTComponent) -> some View {
-        Text(component.rawValue)
-            .font(.system(size: 11, weight: .semibold))
+        VStack(spacing: 1) {
+            TFTItemIcon(name: component.name, size: 19)
+            Text(component.rawValue).font(.system(size: 10, weight: .semibold))
+        }
             .frame(maxWidth: .infinity)
             .help(component.name)
             .accessibilityHidden(true)
@@ -78,11 +81,12 @@ struct TFTCraftingGrid: View {
 
     private func cell(_ recipe: TFTRecipe, row: Int, column: Int) -> some View {
         Button { selectedID = recipe.id } label: {
-            Text(recipe.cell)
-                .font(.system(size: 11, weight: .medium))
-                .lineLimit(1)
-                .minimumScaleFactor(0.85)
-                .frame(maxWidth: .infinity, minHeight: 24, maxHeight: 38)
+            VStack(spacing: 1) {
+                TFTItemIcon(name: recipe.name, size: 20)
+                Text(recipe.cell).font(.system(size: 10, weight: .medium))
+                    .lineLimit(1).minimumScaleFactor(0.8)
+            }
+                .frame(maxWidth: .infinity, minHeight: 36, maxHeight: 40)
                 .background(tile(recipe))
                 .contentShape(Rectangle())
         }

@@ -6,6 +6,7 @@ import SwiftUI
 @MainActor @Observable
 final class TFTReference {
     var plan = TFTPlan()
+    let artwork = TFTArtwork()
     // Slot numbers follow the entries in the Board field. Replacing a name keeps its location.
     var formation = Array(0..<28)
 
@@ -45,7 +46,10 @@ final class TFTReference {
             guard let self, !Task.isCancelled else { return }
             let previous = self.catalog
             self.refreshFailed = !self.data.update(result)
-            if self.catalog != previous && self.pinSource != .library { self.clear() }
+            if self.catalog != previous {
+                self.artwork.clear()
+                if self.pinSource != .library { self.clear() }
+            }
             self.refreshing = false
             self.request = nil
         }
@@ -68,6 +72,7 @@ final class TFTReference {
 
     func stop() {
         setDaily(false)
+        artwork.clear()
         request?.cancel()
         request = nil
         refreshing = false
@@ -242,8 +247,13 @@ private struct TFTPinCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            Label(reference.pinSource != .library ? "TFT   •   SNAPSHOT" : "TFT   •   PINNED", systemImage: "pin.fill")
-                .font(.caption.bold()).tracking(1).foregroundStyle(Color.mint)
+            HStack(spacing: 8) {
+                if let item = TFTItemArt.item(in: reference.pin, catalog: reference.catalog) {
+                    TFTItemIcon(name: item, size: 22).environment(\.tftArtwork, reference.artwork)
+                }
+                Label(reference.pinSource != .library ? "TFT   •   SNAPSHOT" : "TFT   •   PINNED", systemImage: "pin.fill")
+                    .font(.caption.bold()).tracking(1).foregroundStyle(Color.mint)
+            }
             Text(verbatim: reference.pin)
                 .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(.white)
@@ -311,6 +321,7 @@ struct TFTWorkspace: View {
                 TFTResultView(result: state.lastResult)
                     .tabItem { Label("Last finish", systemImage: "flag.checkered") }
             }
+            .environment(\.tftArtwork, reference.artwork)
         }
         .padding(.vertical, 12)
         .frame(minWidth: 590, minHeight: 680)

@@ -32,7 +32,7 @@ struct TFTLibraryView: View {
             Group {
                 switch page {
                 case .recipes: recipeList
-                case .grid: TFTCraftingGrid(selectedID: $selectedID)
+                case .grid: ScrollView { TFTCraftingGrid(selectedID: $selectedID) }
                 case .note: personalNote
                 }
             }
@@ -112,9 +112,13 @@ struct TFTLibraryView: View {
             } else {
                 List(results, selection: $selectedID) { recipe in
                     HStack(spacing: 12) {
+                        TFTItemIcon(name: recipe.name, size: 28)
                         Text(recipe.name).fontWeight(.medium)
                         Spacer()
-                        Text(recipe.ingredients).foregroundStyle(.secondary)
+                        TFTItemIcon(name: recipe.first.name, size: 19)
+                        Image(systemName: "plus").font(.caption2).accessibilityHidden(true)
+                        TFTItemIcon(name: recipe.second.name, size: 19)
+                        Text(recipe.ingredients).foregroundStyle(.secondary).frame(width: 106, alignment: .leading)
                     }
                     .padding(.vertical, 4)
                     .contentShape(Rectangle())
@@ -168,6 +172,9 @@ struct TFTLibraryView: View {
 
     private var footer: some View {
         HStack(spacing: 12) {
+            if page != .note, let selected {
+                TFTItemIcon(name: selected.name, size: 38)
+            }
             VStack(alignment: .leading, spacing: 4) {
                 if page == .note {
                     Text("Personal reference").fontWeight(.semibold)

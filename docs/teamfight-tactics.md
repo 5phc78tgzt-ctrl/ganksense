@@ -24,6 +24,12 @@ Type names separated by commas or add them from **Set data**. Enter repeats for 
 
 **Library** always uses its offline snapshot. Search an item or a pair such as `Bow + Tear`, or use the crafting grid. It covers 36 standard recipes and three Tactician items for Set 19, patch 19.2. Set-specific emblems are excluded.
 
+### Item icons
+
+The planner, recipes, crafting grid, catalog and pinned recipes include offline symbols. Use the item name and the two component names to confirm a recipe.
+
+To load artwork for a refreshed set, open **Set data → Refresh**. When the feed contains image paths, choose **Load item art**. This optional request downloads all available item and component images for the set from CommunityDragon. The choice of images is independent of your board, shop, searches and pins. Images stay in memory until the catalog changes, you clear the cache or you quit. Missing images keep their offline symbols.
+
 ## Show a reference while playing
 
 1. Click the pin beside a plan line or catalog recipe. In **Library**, select **Pin recipe** or enter a short personal note and choose **Pin note**.
