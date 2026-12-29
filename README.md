@@ -110,3 +110,19 @@ ganksense needs no macOS permissions. It does not ask for Input Monitoring, Scre
 ## Legal
 
 ganksense isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. League of Legends and Riot Games are trademarks or registered trademarks of Riot Games, Inc.
+
+## Building and downloading macOS packages
+
+Run `./scripts/package.sh` followed by `./scripts/dmg.sh` on an Apple Silicon Mac with Xcode 26.
+The disk image and the existing installer ZIP contain the same ad hoc signed app.
+They are not notarized. Gatekeeper may block opening a browser download.
+
+In GitHub Actions, open a successful **macOS packages** run and download
+**ganksense-macos-arm64** under Artifacts. Extract it and run
+`shasum -a 256 -c ganksense.dmg.sha256 ganksense.zip.sha256` in the extracted directory.
+Only tagged builds have a release URL embedded in the installer.
+
+Push a tag matching the version in `Resources/Info.plist` (for example `v0.2.1` or
+`v0.2.1-preview.1`) to stage a draft GitHub release after the macOS tests and packaging
+succeed. Check the files before publishing. Branch, manual and pull request builds only
+upload artifacts. This workflow does not update the website or its version feed.
