@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 app=dist/ganksense.app
 codesign --verify --deep --strict "$app"
-lipo -verify_arch arm64 "$app/Contents/MacOS/ganksense"
+lipo "$app/Contents/MacOS/ganksense" -verify_arch arm64
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
 ditto "$app" "$stage/ganksense.app"
