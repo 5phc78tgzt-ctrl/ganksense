@@ -14,6 +14,11 @@ struct PopoverView: View {
         GlassEffectContainer(spacing: 10) {
             VStack(alignment: .leading, spacing: 10) {
                 header
+                ForEach(StorageIssue.allCases.filter { coordinator.storageIssues.contains($0) }, id: \.self) { issue in
+                    Label(issue.rawValue, systemImage: "exclamationmark.triangle")
+                        .font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if let version = model.availableUpdate, coordinator.phase != .inGame {
                     GlassSection { UpdateRow(model: model, version: version) }
                 }

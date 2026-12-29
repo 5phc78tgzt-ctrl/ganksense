@@ -239,7 +239,8 @@ private struct GeneralSettings: View {
     @State private var loginEnabled = LoginItem.isEnabled
     @State private var loginFailed = false
     @State private var confirmDelete = false
-    @State private var deleted = false
+    @State private var deleting = false
+    @State private var deletionStatus: String?
     @State private var copiedUpdate = false
 
     var body: some View {
@@ -321,14 +322,20 @@ private struct GeneralSettings: View {
             }
             RowDivider()
             SettingRow(title: "Game history",
-                       hint: deleted ? "Deleted." : "Settings are kept.") {
+                       hint: deletionStatus ?? "Settings are kept.") {
                 Button("Delete all data…", role: .destructive) { confirmDelete = true }
+                    .disabled(deleting)
             }
         }
         .alert("Delete all data?", isPresented: $confirmDelete) {
             Button("Delete", role: .destructive) {
-                model.deleteAllData()
-                deleted = true
+                deleting = true
+                deletionStatus = "Deleting…"
+                Task {
+                    let success = await model.deleteAllData()
+                    deletionStatus = success ? "Deleted." : "Couldn’t delete all history and caches. Try again."
+                    deleting = false
+                }
             }
             Button("Cancel", role: .cancel) {}
         } message: {

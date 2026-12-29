@@ -43,6 +43,7 @@ public final class Coordinator {
     public private(set) var goldLead: GoldLead?
     public private(set) var tilt: TiltStatus?
     public private(set) var settings = Settings()
+    public private(set) var storageIssues: Set<StorageIssue> = []
     /// consecutive most recent non-void games whose goal was achieved (games without a goal are skipped).
     public private(set) var goalStreak = 0
     /// wins/losses of the most recent play session from local records (games < 45 min apart); nil if none.
@@ -290,7 +291,7 @@ public final class Coordinator {
     var hasActiveLoops: Bool { clientTask != nil || liveTask != nil }
 
     /// waits for queued store writes.
-    func flushPersistence() async {
+    public func flushPersistence() async {
         await persistTask?.value
     }
 
@@ -311,12 +312,15 @@ public final class Coordinator {
 
 private extension Coordinator {
     func bootstrap() async {
-        let loaded = await store.loadSettings()
+        var loaded = await store.loadSettings()
+        // A missing file uses the usual first-run defaults. A failed read must not undo opt-out.
+        if await store.issues.contains(.settingsRead) { loaded.useOPGG = false }
         if !settingsTouched {
             settings = loaded
             if settings.goal == nil, let goal = defaultGoal { settings.goal = goal }
         }
         records = await store.records()
+        storageIssues = await store.issues
         if engine == nil, let (items, champions) = await dataDragon?.loadCached() ?? Self.bundledCatalogs() {
             await installCatalogs(items: items, champions: champions)
         }
@@ -868,9 +872,10 @@ private extension Coordinator {
     func persist(_ operation: @escaping @Sendable (Store) async -> Void) {
         let store = self.store
         let previous = persistTask
-        persistTask = Task {
+        persistTask = Task { [weak self] in
             await previous?.value
             await operation(store)
+            self?.storageIssues = await store.issues
         }
     }
 }
