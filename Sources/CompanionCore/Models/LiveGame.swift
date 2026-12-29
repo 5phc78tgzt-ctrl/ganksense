@@ -142,6 +142,7 @@ public struct Player: Decodable, Sendable, Equatable {
     public var scores: Scores
     /// The live API can briefly omit scores during reconnects. A missing CS is different from zero.
     var hasCreepScore = true
+    var hasWardScore = true
     public var summonerName: String?
     public var riotId: String?
     public var riotIdGameName: String?
@@ -195,6 +196,7 @@ public struct Player: Decodable, Sendable, Equatable {
         runes = c.lenient(Runes.self, .runes)
         scores = c.lenient(Scores.self, .scores) ?? Scores()
         let rawScores = try? c.nestedContainer(keyedBy: Scores.CodingKeys.self, forKey: .scores)
+        hasWardScore = rawScores?.lenient(Double.self, .wardScore) != nil
         hasCreepScore = rawScores?.lenient(Int.self, .creepScore) != nil
         summonerName = c.lenient(String.self, .summonerName)
         riotId = c.lenient(String.self, .riotId)

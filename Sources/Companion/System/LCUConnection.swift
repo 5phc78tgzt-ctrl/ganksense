@@ -148,3 +148,15 @@ extension LCUConnection: HistorySource {
         return await c.historyPage(offset: offset, catalog: catalog)
     }
 }
+
+extension LCUConnection: PaceSource {
+    func paceQueue() async -> Int? {
+        guard let c = try? connected() else { return nil }
+        return await c.paceQueue()
+    }
+
+    func nextTierPace(role: Role, queue: Int, tier: String?) async -> TierPace? {
+        guard let c = try? connected() else { return nil }
+        return await c.nextTierPace(role: role, queue: queue, tier: tier)
+    }
+}

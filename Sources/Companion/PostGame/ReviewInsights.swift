@@ -8,6 +8,23 @@ struct ReviewInsights: View {
 
     var body: some View {
         let history = coordinator?.records ?? []
+        let pace = PaceTimeline.review(record, history: history)
+        let suggestions = ReviewFocus.suggestions(for: record, timeline: pace)
+        if !suggestions.isEmpty {
+            VStack(alignment: .leading, spacing: 9) {
+                Text("Practice priorities").leagueLabel()
+                ForEach(Array(suggestions.enumerated()), id: \.offset) { _, focus in
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(DeathReviewView.clock(focus.seconds) + " · " + focus.observation)
+                            .font(LeagueTheme.body(13, .semibold)).foregroundStyle(LeagueTheme.gold)
+                        Text(focus.goal)
+                            .font(LeagueTheme.body(13)).foregroundStyle(LeagueTheme.text)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        if let pace { PaceChart(timeline: pace) }
         let findings = GameReview.findings(for: record, history: history)
         if !findings.isEmpty {
             VStack(alignment: .leading, spacing: 7) {
@@ -16,6 +33,33 @@ struct ReviewInsights: View {
                     Text(line)
                         .font(LeagueTheme.body(13))
                         .foregroundStyle(LeagueTheme.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        if let report = Performance.review(record, history: history) {
+            VStack(alignment: .leading, spacing: 7) {
+                Text("Pace per minute").leagueLabel()
+                Text(report.reference).font(LeagueTheme.body(12)).foregroundStyle(LeagueTheme.gold)
+                Grid(alignment: .trailing, horizontalSpacing: 18, verticalSpacing: 4) {
+                    GridRow {
+                        Text("Metric").gridColumnAlignment(.leading)
+                        Text("You")
+                        Text("Reference")
+                        Text("Gap / 10 min")
+                    }.foregroundStyle(LeagueTheme.muted)
+                    ForEach(report.rows, id: \.name) { row in
+                        GridRow {
+                            Text(row.name)
+                            Text(row.current)
+                            Text(row.target ?? "—")
+                            Text(row.gap ?? "—")
+                        }
+                    }
+                }
+                .font(LeagueTheme.body(13, .medium)).monospacedDigit()
+                if let tip = report.tip {
+                    Text(tip).font(LeagueTheme.body(13)).foregroundStyle(LeagueTheme.teal)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }

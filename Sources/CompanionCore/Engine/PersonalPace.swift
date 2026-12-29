@@ -51,23 +51,14 @@ public enum PersonalPace {
         return Baseline(average: readings.reduce(0, +) / Double(readings.count), scope: scope, count: readings.count)
     }
 
-    private static func reading(_ record: GameRecord, time: Double, gold: Bool) -> Double? {
-        guard let checkpoints = record.checkpoints, time >= 300, time <= 1200 else { return nil }
-        func value(_ minute: Int) -> Double? {
-            guard let sample = checkpoints[minute] else { return nil }
-            return gold ? sample.gold.map(Double.init) : Double(sample.cs)
-        }
-        let lower = Int(time / 300) * 5
-        guard let a = value(lower) else { return nil }
-        let fraction = (time - Double(lower * 60)) / 300
-        if fraction == 0 { return a }
-        guard let b = value(lower + 5) else { return nil }
-        return a + (b - a) * fraction
+    static func reading(_ record: GameRecord, time: Double, gold: Bool) -> Double? {
+        guard (300...1200).contains(time) else { return nil }
+        return (gold ? PaceMetric.gold : .cs).reading(record, seconds: time)
     }
 
     static func line(snapshot: LiveGameSnapshot, champion: String, role: Role?, records: [GameRecord],
                      catalog: ItemCatalog?, gold: Bool) -> String? {
-        guard snapshot.isRecordable, let me = snapshot.me, me.isDead, me.hasCreepScore,
+        guard snapshot.isRecordable, let me = snapshot.me, me.isDead, gold || me.hasCreepScore,
               let seconds = snapshot.gameData?.gameTime.rounded(.down),
               let typical = baseline(records, champion: champion, role: role, value: {
                   reading($0, time: seconds, gold: gold)

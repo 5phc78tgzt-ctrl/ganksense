@@ -5,7 +5,7 @@ import CompanionCore
 /// A normal, user-opened window. It never follows the automatic post-game panel into the foreground.
 struct HistoryView: View {
     private enum Section: String, CaseIterable {
-        case overview = "Overview", games = "Games", champions = "Champions", progress = "Progress"
+        case overview = "Overview", games = "Games", champions = "Champions", progress = "Progress", pace = "Pace"
     }
 
     let model: AppModel
@@ -25,7 +25,7 @@ struct HistoryView: View {
             .labelsHidden()
             .frame(maxWidth: 520)
 
-            if records.isEmpty {
+            if records.isEmpty && section != .pace {
                 ContentUnavailableView("No games yet", systemImage: "clock",
                                        description: Text("Play a Summoner’s Rift match or import games from the League client."))
             } else {
@@ -34,6 +34,7 @@ struct HistoryView: View {
                 case .games: games
                 case .champions: champions
                 case .progress: progress
+                case .pace: LivePaceView(coordinator: coordinator)
                 }
             }
 

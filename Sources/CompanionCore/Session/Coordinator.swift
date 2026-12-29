@@ -35,6 +35,10 @@ public final class Coordinator {
     public private(set) var threat: ThreatProfile?
     /// live goal badge; after the game, the final (latched) result until the next game starts.
     public private(set) var goalProgress: GoalProgress?
+    @ObservationIgnored private var paceReady = false
+    public private(set) var livePace: LivePace?
+    public private(set) var paceTimeline: PaceTimeline?
+    public private(set) var liveComparison: String?
     /// at most one alert; each shows for spike alert duration (4 s), further alerts queue.
     public private(set) var spikeAlerts: [SpikeAlert] = []
     /// informational enemy-jungler line (coarse, changes rarely); nil when unknown, stale or disabled.
@@ -202,6 +206,7 @@ public final class Coordinator {
         bootTask = nil
         session?.baseFetch?.cancel()
         session?.augmentFetch?.cancel()
+        session?.paceFetch?.cancel()
     }
 
     public func leagueProcessChanged(clientRunning: Bool, gameRunning: Bool) {
@@ -250,7 +255,8 @@ public final class Coordinator {
         persist { store in await store.save(s) }
         if old.tilt != s.tilt { evaluateTilt() }
         if old.showJunglerLine != s.showJunglerLine, !s.showJunglerLine { jungler = nil }
-        if old.showGoldLead != s.showGoldLead, let game = session, snapshot != nil { recompute(game) }
+        if old.practiceRates != s.practiceRates || old.showGoldLead != s.showGoldLead,
+           let game = session, snapshot != nil { recompute(game) }
         if old.goal != s.goal || old.goalTargets != s.goalTargets || old.goalMinutes != s.goalMinutes, let game = session {
             game.goalLatched = nil
             game.goalBefore = nil
@@ -279,6 +285,10 @@ public final class Coordinator {
         reviewLoader.cancel()
         cancelImport()
         records = []
+        if let game = session, let snapshot, paceReady {
+            game.paceTimelineDirty = true
+            updatePace(game, snapshot)
+        }
         reviewCandidateID = nil
         pendingReview = nil
         persist { store in await store.purgeHistory() }
@@ -413,6 +423,7 @@ private extension Coordinator {
         // crash or quit mid-game: keep the game, hide the overlay, wait for reconnect or the client.
         game.suspended = true
         snapshot = nil
+        clearPace()
     }
 
     /// starts and stops the loops for the current process and client state, then derives the phase.
@@ -553,6 +564,10 @@ private extension Coordinator {
         }
         guard !Task.isCancelled else { return }
         handlePhase(p)
+        // The game can start before client discovery completes.
+        if let game = session, let snapshot, game.paceFetch == nil, client is PaceSource, paceReady {
+            updatePace(game, snapshot)
+        }
         await handleMatchmaking(p, client: client)
         guard !Task.isCancelled else { return }
         guard p == .champSelect, let info = try? await client.champSelect(), !Task.isCancelled else { return }
@@ -581,12 +596,14 @@ private extension Coordinator {
 private extension Coordinator {
     func handleNotReady() {
         notRunningStreak = 0
+        clearPace()
         guard !liveResponding else { return }
         liveResponding = true
         reconcile()
     }
 
     func handleNotRunning() {
+        clearPace()
         guard let game = session, game.lastSnapshot != nil, !game.suspended else {
             if liveResponding {
                 liveResponding = false
@@ -621,10 +638,14 @@ private extension Coordinator {
         let gameTime = s.gameData?.gameTime ?? 0
         guard let game = trackedSession(for: s, me: me, gameTime: gameTime) else { return }
         game.ingest(s, gameTime: gameTime, catalog: itemCatalog)
+        let resuming = !paceReady
+        paceReady = true
         liveResponding = true
         if s != snapshot {
             snapshot = s
             recompute(game)
+        } else if resuming || game.paceTimelineDirty {
+            updatePace(game, s)
         }
         reconcile()
     }
@@ -683,8 +704,64 @@ private extension Coordinator {
               sleep: sleep)
     }
 
+    func clearPace() {
+        guard paceReady else { return }
+        paceReady = false
+        livePace = nil
+        paceTimeline = nil
+        liveComparison = nil
+    }
+
+    func updatePace(_ game: GameSession, _ s: LiveGameSnapshot) {
+        guard paceReady else { return }
+        let role = s.me?.position.flatMap(Role.init(livePosition:))
+        if game.paceRole != role {
+            game.paceFetch?.cancel()
+            game.paceFetch = nil
+            game.tierPace = nil
+            game.paceRole = role
+            game.paceTimelineDirty = true
+        }
+        if s.isSummonersRift, let role, let source = client as? PaceSource, game.paceFetch == nil {
+            game.paceFetch = Task { [weak self, weak game, sleep] in
+                for delay in [0, 10, 30] {
+                    if delay > 0 {
+                        do { try await sleep(.seconds(delay)) } catch { return }
+                    }
+                    guard !Task.isCancelled, let self, let game, self.session === game else { return }
+                    guard let queue = await source.paceQueue() else { continue }
+                    guard !Task.isCancelled, self.session === game else { return }
+                    if game.paceQueue != queue {
+                        game.paceQueue = queue
+                        game.paceTimelineDirty = true
+                        if let current = self.snapshot { self.updatePace(game, current) }
+                    }
+                    guard queue == 420 || queue == 440 else { return }
+                    let result = await source.nextTierPace(role: role, queue: queue, tier: nil)
+                    guard !Task.isCancelled, self.session === game, game.paceRole == role else { return }
+                    if let result {
+                        game.tierPace = result
+                        if let current = self.snapshot { self.updatePace(game, current) }
+                        return
+                    }
+                }
+            }
+        }
+        let comparison = Performance.live(s, target: game.tierPace)
+        if liveComparison != comparison { liveComparison = comparison }
+        let pace = LivePace.make(s, queue: game.paceQueue, tier: game.tierPace, catalog: itemCatalog,
+                                 records: records, rates: settings.practiceRates)
+        if livePace != pace { livePace = pace }
+        if game.paceTimelineDirty || (paceTimeline == nil && !game.paceMinutes.isEmpty) {
+            paceTimeline = PaceTimeline.make(minutes: game.paceMinutes, role: role, queue: game.paceQueue,
+                                             tier: game.tierPace, history: records)
+            game.paceTimelineDirty = false
+        }
+    }
+
     func recompute(_ game: GameSession) {
         guard let s = snapshot else { return }
+        updatePace(game, s)
         advisor.inGame(s, env: adviceEnv)
         if let engine { updateBuildOutputs(game, snapshot: s, engine: engine) }
         // independent of the engine; assign only on change so an unchanged line never invalidates observers.
@@ -807,6 +884,7 @@ private extension Coordinator {
         advisor.reset()
         scout.clearData()
         snapshot = nil
+        clearPace()
         suggestion = nil
         threat = nil
         jungler = nil
@@ -826,6 +904,7 @@ private extension Coordinator {
     func finalize() {
         guard let game = session else { return }
         session = nil
+        game.paceFetch?.cancel()
         game.baseFetch?.cancel()
         game.augmentFetch?.cancel()
         guard let last = game.lastSnapshot else { return }

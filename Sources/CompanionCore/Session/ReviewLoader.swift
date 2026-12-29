@@ -19,6 +19,7 @@ final class ReviewLoader {
             var game: ClientResult?
             var updated = record
             var hasTimeline = false
+            var requestedPace = false
             for delay in [0, 2, 4, 8, 16, 30] {
                 if delay > 0 {
                     do { try await sleep(.seconds(delay)) } catch { return }
@@ -27,9 +28,12 @@ final class ReviewLoader {
                 if game == nil {
                     game = await client.result(for: record, championKey: championKey)
                     guard let game, !Task.isCancelled else { continue }
-                    updated.queueID = game.queue
+                    updated.queueID = game.queue ?? record.queueID
                     updated.score = game.score ?? record.score
                     updated.role = game.role ?? record.role
+                    if updated.tierPace?.role != updated.role || updated.tierPace?.queue != updated.queueID {
+                        updated.tierPace = nil
+                    }
                     updated.win = game.win ?? record.win
                     updated.confirmedByClient = game.score != nil
                     publish(updated)
@@ -44,11 +48,28 @@ final class ReviewLoader {
                 if !hasTimeline, let details = await client.timeline(for: game), !Task.isCancelled {
                     hasTimeline = true
                     updated.timeline = details.timeline
+                    if let score = details.score {
+                        if updated.confirmedByClient != true {
+                            updated.score = score
+                            updated.confirmedByClient = true
+                        }
+                        if updated.score?.goldEarned == nil { updated.score?.goldEarned = score.goldEarned }
+                        if updated.score?.ccSeconds == nil { updated.score?.ccSeconds = score.ccSeconds }
+                        if updated.score?.vision == nil { updated.score?.vision = score.vision }
+                    }
                     var checkpoints = updated.checkpoints ?? [:]
                     for (minute, cs) in details.cs {
                         checkpoints[minute] = FarmCheckpoint(cs: cs, gold: checkpoints[minute]?.gold)
                     }
                     if !checkpoints.isEmpty { updated.checkpoints = checkpoints }
+                    publish(updated)
+                }
+                if ranked, let queue = game.queue, let tier = updated.rank?.tier,
+                   let role = updated.role, let source = client as? PaceSource, !requestedPace,
+                   updated.tierPace?.tier != TierPace.above(tier) {
+                    requestedPace = true
+                    updated.tierPace = await source.nextTierPace(role: role, queue: queue, tier: tier)
+                    guard !Task.isCancelled else { return }
                     publish(updated)
                 }
                 if hasTimeline && (!ranked || (updated.rank?.change != nil && updated.rank?.points != nil)) { return }

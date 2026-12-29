@@ -18,6 +18,7 @@ public struct Settings: Codable, Sendable, Equatable {
     public var goalTargets: [String: Double]
     /// minute per time-based goal preset, keyed like `goalTargets`; missing = the preset's default minute.
     public var goalMinutes: [String: Int]
+    public var practiceRates = [String: PracticeRates]()
     public var tilt: TiltSettings
     public var overlayEnabled: Bool
     public var overlayCorner: OverlayAnchor
@@ -96,7 +97,7 @@ public struct Settings: Codable, Sendable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case goal, goalTargets, goalMinutes, tilt, overlayEnabled, overlayCorner, overlayScale, useOPGG
         case launchAtLogin, fullscreenTipShown, showJunglerLine, showWhileHoldingTab, showGoldLead, bannerStyle
-        case autoAccept, notifyMatchFound, checkForUpdates
+        case autoAccept, notifyMatchFound, checkForUpdates, practiceRates
     }
 
     /// every key optional: a missing or unreadable value falls back to its default instead of failing the whole file.
@@ -106,6 +107,7 @@ public struct Settings: Codable, Sendable, Equatable {
         goal = (try? c.decodeIfPresent(Goal.self, forKey: .goal)) ?? nil
         goalTargets = (try? c.decodeIfPresent([String: Double].self, forKey: .goalTargets)) ?? d.goalTargets
         goalMinutes = (try? c.decodeIfPresent([String: Int].self, forKey: .goalMinutes)) ?? d.goalMinutes
+        practiceRates = (try? c.decode([String: PracticeRates].self, forKey: .practiceRates)) ?? [:]
         tilt = (try? c.decodeIfPresent(TiltSettings.self, forKey: .tilt)) ?? d.tilt
         overlayEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .overlayEnabled)) ?? d.overlayEnabled
         overlayCorner = (try? c.decodeIfPresent(OverlayAnchor.self, forKey: .overlayCorner)) ?? d.overlayCorner
@@ -145,6 +147,9 @@ public struct GameRecord: Codable, Sendable, Identifiable, Equatable {
     public var context: GameContext?
     /// Own observations keyed by minute. No entry means the local client missed that checkpoint.
     public var checkpoints: [Int: FarmCheckpoint]?
+    /// Local scoreboard samples keyed by whole minute. Missing on older records.
+    public var paceMinutes: [Int: PaceSample]?
+    public var tierPace: TierPace?
     public var score: Scoreline?
     public var queueID: Int?
     public var rank: RankedResult?
