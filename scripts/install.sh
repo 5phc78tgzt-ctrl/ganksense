@@ -76,16 +76,30 @@ fail() {
   exit 1
 }
 
-app_pids() { pgrep -f "/$APP_NAME\.app/Contents/MacOS/$APP_NAME\$" || true; }
+running() { pgrep -u "$UID" -f '/ganksense\.app/Contents/MacOS/ganksense( |$)' >/dev/null; }
 
 quit_running() {
-  [ -n "$(app_pids)" ] || return 0
-  step "Quitting the running $APP_NAME"
-  osascript -e "tell application id \"$BUNDLE_ID\" to quit" >/dev/null 2>&1 || true
-  for _ in 1 2 3 4 5 6 7 8 9 10; do [ -n "$(app_pids)" ] || { ok; return 0; }; sleep 0.3; done
-  # shellcheck disable=SC2046
-  kill $(app_pids) 2>/dev/null || true
-  ok
+  if running; then
+    step "Quitting the running $APP_NAME"
+    osascript -e "tell application id \"$BUNDLE_ID\" to quit" >/dev/null 2>&1 || true
+    for _ in {1..20}; do running || { ok; return 0; }; sleep 0.3; done
+    fail "Quit $APP_NAME and run the installer again."
+  fi
+}
+
+is_ganksense() {
+  [ -d "$1" ] && [ ! -L "$1" ] &&
+    [ "$(plutil -extract CFBundleIdentifier raw -o - "$1/Contents/Info.plist")" = "$BUNDLE_ID" ]
+}
+
+cleanup() {
+  if [ -n "$tmp" ]; then rm -rf -- "$tmp"; fi
+  if [ -n "$stage" ] && [ -d "$stage" ]; then
+    if [ -d "$stage/previous" ] && [ ! -e "$dest" ]; then
+      mv "$stage/previous" "$dest" || { printf 'Recover previous app from %s\n' "$stage" >&2; return 1; }
+    fi
+    rm -rf -- "$stage"
+  fi
 }
 
 main() {
@@ -100,10 +114,11 @@ main() {
   [ "$(uname -m)" = "arm64" ] || fail "$APP_NAME currently supports Apple Silicon Macs only."
   ok "macOS $os · Apple Silicon"
 
-  local tmp
-  tmp="$(mktemp -d -t ganksense-install)"
-  # shellcheck disable=SC2064
-  trap "rm -rf '$tmp'" EXIT
+  tmp=""
+  stage=""
+  dest=""
+  trap cleanup EXIT
+  tmp="$(mktemp -d "${TMPDIR:-/tmp}/$BUNDLE_ID-install.XXXXXXXX")"
   local zip="$tmp/$APP_NAME.zip" expected="${GANKSENSE_SHA256:-$RELEASE_SHA256}"
 
   if [ -n "${GANKSENSE_ZIP:-}" ]; then
@@ -130,32 +145,33 @@ main() {
   step "Checking the app's signature"
   ditto -x -k "$zip" "$tmp/out" || fail "Couldn't unpack the zip."
   local new_app="$tmp/out/$APP_NAME.app"
-  [ -d "$new_app" ] || fail "The zip doesn't contain $APP_NAME.app."
-  codesign --verify --deep --strict "$new_app" 2>/dev/null || fail "The app's signature is broken. Not installing."
-  [ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$new_app/Contents/Info.plist" 2>/dev/null)" = "$BUNDLE_ID" ] \
-    || fail "The zip doesn't contain the expected app. Not installing."
+  is_ganksense "$new_app" || fail "Wrong application in archive."
+  codesign --verify --deep --strict "$new_app" || fail "Invalid signature."
   ok
 
-  local dest_dir
-  if [ -n "${GANKSENSE_DIR:-}" ]; then
-    dest_dir="$GANKSENSE_DIR"
-  elif [ -w /Applications ]; then
-    dest_dir="/Applications"
-  else
-    dest_dir="$HOME/Applications"
+  local dir="$GANKSENSE_DIR"
+  if [ -z "$dir" ]; then
+    if [ -e "$HOME/Applications/$APP_NAME.app" ] && [ -e "/Applications/$APP_NAME.app" ]; then
+      fail "Two copies found. Set GANKSENSE_DIR to the Applications folder you want to update."
+    fi
+    if [ -e "$HOME/Applications/$APP_NAME.app" ]; then dir="$HOME/Applications"
+    elif [ -e "/Applications/$APP_NAME.app" ] || [ -w /Applications ]; then dir="/Applications"
+    else dir="$HOME/Applications"
+    fi
   fi
-  mkdir -p "$dest_dir"
-  local dest="$dest_dir/$APP_NAME.app"
-
+  [[ "$dir" = /* && "$dir" != / ]] || fail "Use an absolute Applications directory."
+  mkdir -p "$dir"
+  dest="$dir/$APP_NAME.app"
+  if [ -e "$dest" ] || [ -L "$dest" ]; then
+    is_ganksense "$dest" || fail "Refusing to overwrite an unrelated app or symlink at $dest."
+  fi
+  stage="$(mktemp -d "$dir/.$BUNDLE_ID.XXXXXXXX")"
+  ditto "$new_app" "$stage/new.app"
+  codesign --verify --deep --strict "$stage/new.app"
   quit_running
-
   step "Installing"
-  # copy next to the installed app first, then swap, so a failed copy leaves the previous install in place.
-  rm -rf "${dest:?}.new"
-  ditto "$new_app" "$dest.new"
-  rm -rf "${dest:?}"
-  mv "$dest.new" "$dest"
-  xattr -dr com.apple.quarantine "$dest" 2>/dev/null || true
+  if [ -d "$dest" ]; then mv "$dest" "$stage/previous"; fi
+  mv "$stage/new.app" "$dest"
   ok "$dest"
 
   local version
