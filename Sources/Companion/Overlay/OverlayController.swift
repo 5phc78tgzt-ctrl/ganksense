@@ -134,6 +134,14 @@ final class OverlayController {
 
         let liveVisible = c.phase == .inGame && c.snapshot?.hasLiveFeatures == true
             && (c.snapshot?.gameData?.gameTime ?? 0) > 0 && settings.overlayEnabled
+        let background = liveVisible && OverlayVisibility.isBackgroundGame(
+            gameFrontmost: tab.gameFrontmost, preview: preview != .off, demo: model.isDemo)
+        if background, shown {
+            // Order out before stopping Tab. Releasing it can synchronously refresh the remaining alert rows.
+            hide()
+            set(\.active, false)
+            collapse()
+        }
         // hold-tab only during a running game with league in front; otherwise the timer is stopped and tab ignored.
         tab.setActive(preview == .off && liveVisible && TabGate.isActive(
             phase: c.phase, hasActiveSnapshot: TabGate.isActiveSnapshot(c.snapshot),
@@ -156,6 +164,8 @@ final class OverlayController {
                 goldLead: c.goldLead)
             detectTriggers(snapshot: snapshot, content: content, rawSuggestion: c.suggestion)
             set(\.content, content)
+            // Keep the original alert deadlines and trigger history. Returning to League must not replay old alerts.
+            guard !background else { return }
             show(reason: "live")
             refreshActive()
         } else {

@@ -1,5 +1,10 @@
 /// when the in-game overlay is visible. hidden by default; shown while any reason holds.
 public enum OverlayVisibility {
+    /// Suspend drawing only. A live match continues to consume alert events while the player switches apps.
+    package static func isBackgroundGame(gameFrontmost: Bool, preview: Bool, demo: Bool) -> Bool {
+        !gameFrontmost && !preview && !demo
+    }
+
     public static func shouldShow(tabHeld: Bool, boostActive: Bool, deadWithGold: Bool) -> Bool {
         tabHeld || boostActive || deadWithGold
     }
