@@ -218,7 +218,8 @@ public struct Player: Decodable, Sendable, Equatable {
     }
 
     public func isSameAs(_ name: String?) -> Bool {
-        identifiers.contains { namesMatch($0, name) }
+        guard let name else { return false }
+        return LiveIdentity(identifiers).match(LiveIdentity([name])) != nil
     }
 }
 
@@ -346,9 +347,7 @@ public struct LiveGameSnapshot: Decodable, Sendable, Equatable {
 extension LiveGameSnapshot {
     public var me: Player? {
         guard let ap = activePlayer else { return nil }
-        let ids = ap.identifiers
-        guard !ids.isEmpty else { return nil }
-        return allPlayers.first { p in ids.contains { p.isSameAs($0) } }
+        return LiveRoster(allPlayers).activePlayer(ap)
     }
 
     public var myTeam: Team? { me?.team }
@@ -379,23 +378,88 @@ extension LiveGameSnapshot {
 /// case-insensitive. equal if the full strings are equal, or the game-name part (before `#`) is equal
 /// when either side lacks a tag. nil/empty never matches.
 public func namesMatch(_ a: String?, _ b: String?) -> Bool {
-    guard let a = a?.trimmingCharacters(in: .whitespaces).lowercased(), !a.isEmpty,
-          let b = b?.trimmingCharacters(in: .whitespaces).lowercased(), !b.isEmpty else { return false }
-    if a == b { return true }
-    let aHasTag = a.contains("#"), bHasTag = b.contains("#")
-    guard !(aHasTag && bHasTag) else { return false }
-    return gameNamePart(a) == gameNamePart(b)
+    guard let a, let b else { return false }
+    return LiveIdentity([a]).match(LiveIdentity([b])) != nil
 }
 
-/// every name the live client may use for a player: riot id, summoner name, then game name (with tag when known).
+/// Older snapshots and some event names omit the tag. A shared alias can never override conflicting full IDs.
+private struct LiveIdentity {
+    enum Match { case full, alias }
+
+    private let full: String?
+    private let aliases: [String]
+
+    init(_ identifiers: [String]) {
+        let ids = identifiers.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+        full = ids.first { $0.contains("#") }
+        aliases = ids.map(gameNamePart).filter { !$0.isEmpty }
+    }
+
+    func match(_ other: Self) -> Match? {
+        if let full, let target = other.full { return full == target ? .full : nil }
+        return aliases.contains(where: other.aliases.contains) ? .alias : nil
+    }
+}
+
+/// Resolve against all players before attributing an event. Cache the normalized aliases for the event pass.
+/// An exact Riot ID beats a legacy untagged row, and ties stay unresolved regardless of roster order.
+struct LiveRoster {
+    enum Resolution {
+        case missing, ambiguous, found(Player)
+
+        var player: Player? {
+            guard case .found(let player) = self else { return nil }
+            return player
+        }
+
+        mutating func include(_ candidate: Player) {
+            if case .missing = self { self = .found(candidate) }
+            else { self = .ambiguous }
+        }
+    }
+
+    let players: [Player]
+    private let identities: [LiveIdentity]
+
+    init(_ players: [Player]) {
+        self.players = players
+        identities = players.map { LiveIdentity($0.identifiers) }
+    }
+
+    func activePlayer(_ active: ActivePlayer?) -> Player? {
+        guard let active else { return nil }
+        return resolve(LiveIdentity(active.identifiers)).player
+    }
+
+    func resolve(_ raw: String?) -> Resolution {
+        guard let raw else { return .missing }
+        return resolve(LiveIdentity([raw]))
+    }
+
+    private func resolve(_ target: LiveIdentity) -> Resolution {
+        var exact = Resolution.missing
+        var alias = Resolution.missing
+        for index in players.indices {
+            switch identities[index].match(target) {
+            case .full: exact.include(players[index])
+            case .alias: alias.include(players[index])
+            case nil: break
+            }
+        }
+        if case .missing = exact { return alias }
+        return exact
+    }
+}
+
+/// Prefer the explicit Riot ID and its split fields to the legacy summoner name.
 private func playerIdentifiers(riotId: String?, summonerName: String?, gameName: String?,
                                tagLine: String?) -> [String] {
     var ids: [String] = []
     if let riotId { ids.append(riotId) }
-    if let summonerName { ids.append(summonerName) }
     if let gameName, !gameName.isEmpty {
         if let tagLine, !tagLine.isEmpty { ids.append("\(gameName)#\(tagLine)") } else { ids.append(gameName) }
     }
+    if let summonerName { ids.append(summonerName) }
     return ids
 }
 

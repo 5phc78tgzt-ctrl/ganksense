@@ -81,9 +81,17 @@ public struct GameContext: Codable, Sendable, Equatable {
     /// the champion name for a player name used in events, via the playerlist; a neutral marker for turrets,
     /// minions and jungle monsters; nil when it matches nobody (the name is then dropped, not kept).
     public static func resolve(_ raw: String?, players: [Player]) -> String? {
+        resolve(raw, roster: LiveRoster(players))
+    }
+
+    static func resolve(_ raw: String?, roster: LiveRoster) -> String? {
         guard let raw, !raw.isEmpty else { return nil }
-        if let p = players.first(where: { $0.isSameAs(raw) }) { return p.championName }
-        if let p = players.first(where: { $0.championName.caseInsensitiveCompare(raw) == .orderedSame }) { return p.championName }
+        switch roster.resolve(raw) {
+        case .found(let player): return player.championName
+        case .ambiguous: return nil
+        case .missing: break
+        }
+        if let p = roster.players.first(where: { $0.championName.caseInsensitiveCompare(raw) == .orderedSame }) { return p.championName }
         if raw.hasPrefix("Turret") { return turretMarker }
         if raw.hasPrefix("Minion") { return minionMarker }
         if raw.hasPrefix("SRU_") || raw.hasPrefix("Sru_") { return monsterMarker }
@@ -91,21 +99,21 @@ public struct GameContext: Codable, Sendable, Equatable {
     }
 
     public init?(snapshot s: LiveGameSnapshot, spikes: [Spike] = []) {
-        guard let me = s.me else { return nil }
+        let roster = LiveRoster(s.allPlayers)
+        guard let me = roster.activePlayer(s.activePlayer) else { return nil }
         participants = s.allPlayers.map { p in
             let position = p.position.flatMap { $0.isEmpty ? nil : $0 }
             return Participant(champion: p.championName, isMe: p == me,
                                isAlly: p.team == me.team && me.team != .unknown,
                                spells: p.summonerSpellNames, position: position)
         }
-        let players = s.allPlayers
         var seen = Set<Int>()
         events = s.events.filter { Self.keptEvents.contains($0.name) && seen.insert($0.id).inserted }
             .map { e in
                 LoggedEvent(id: e.id, name: e.name, time: e.time,
-                            killer: Self.resolve(e.killer, players: players),
-                            victim: Self.resolve(e.victim, players: players),
-                            assisters: e.assisters.compactMap { Self.resolve($0, players: players) })
+                            killer: Self.resolve(e.killer, roster: roster),
+                            victim: Self.resolve(e.victim, roster: roster),
+                            assisters: e.assisters.compactMap { Self.resolve($0, roster: roster) })
             }
         self.spikes = spikes
     }
