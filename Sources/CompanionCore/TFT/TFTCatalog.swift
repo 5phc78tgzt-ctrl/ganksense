@@ -39,6 +39,9 @@ public struct TFTCatalog: Equatable, Codable, Sendable {
     public let items: [Item]
     public let traits: [String]
     public let augments: [Augment]
+    // Keep source metadata separate from the localized version label and local fetch time.
+    var sourceSet: Int?
+    var sourceModified: Date?
 
     private struct Snapshot: Decodable {
         let version: String
@@ -140,15 +143,18 @@ public struct TFTCatalog: Equatable, Codable, Sendable {
               (20...2_000).contains(augments.count) else { throw CatalogError.incomplete }
 
         var version = "Set \(latest) · CommunityDragon"
+        var sourceModified: Date?
         if let modified {
             let formatter = DateFormatter()
             formatter.locale = Locale(identifier: "en_US_POSIX")
             formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
-            if let date = formatter.date(from: modified) { version += " · " + date.ISO8601Format().prefix(10) }
+            sourceModified = formatter.date(from: modified)
+            if let date = sourceModified { version += " · " + date.ISO8601Format().prefix(10) }
         }
         return TFTCatalog(version: version, units: units.sorted { $0.name < $1.name },
                           items: items.sorted { ($0.name, $0.id) < ($1.name, $1.id) }, traits: validTraits.sorted(),
-                          augments: augments.sorted { $0.name < $1.name })
+                          augments: augments.sorted { $0.name < $1.name },
+                          sourceSet: latest, sourceModified: sourceModified)
     }
 
     private static func number(_ raw: Any?) -> Int? {

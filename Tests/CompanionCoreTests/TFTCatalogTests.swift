@@ -103,6 +103,26 @@ import Testing
         #expect(corrupted.catalog == TFTCatalog.bundled && !corrupted.restored)
     }
 
+    @Test func staleMirrorsCannotDowngradeAReopenedCatalog() throws {
+        let store = makeTempStore()
+        let current = try TFTCatalog.decode(payload(fixture()), modified: "Tue, 29 Dec 2026 10:00:00 GMT")
+        let older = try TFTCatalog.decode(payload(fixture()), modified: "Tue, 29 Dec 2026 09:00:00 GMT")
+        let oldSet = try TFTCatalog.decode(payload(fixture(number: 19)), modified: "Tue, 29 Dec 2026 12:00:00 GMT")
+        var first = TFTCatalogCache(directory: store.directory)
+        let saved = first.update(current)
+        try #require(saved)
+        var reopened = TFTCatalogCache(directory: store.directory)
+        for candidate in [older, oldSet, try TFTCatalog.decode(payload(fixture()))] {
+            let replaced = reopened.update(candidate)
+            #expect(!replaced)
+            #expect(reopened.catalog == current && reopened.fetched == first.fetched && reopened.restored)
+            #expect(TFTCatalogCache(directory: store.directory).catalog == current)
+        }
+        let newSet = try TFTCatalog.decode(payload(fixture(number: 21)))
+        let replaced = reopened.update(newSet)
+        #expect(replaced && reopened.catalog == newSet)
+    }
+
     @Test func rejectIncompleteOrOlderCatalogs() {
         for input in ["{}", fixture(count: 2), fixture(number: 18), fixture(duplicate: true)] {
             #expect(throws: TFTCatalog.CatalogError.self) { try TFTCatalog.decode(tftPayload(input)) }
