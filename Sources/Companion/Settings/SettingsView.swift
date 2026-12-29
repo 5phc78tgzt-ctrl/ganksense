@@ -47,9 +47,12 @@ struct SettingsView: View {
                 ForEach(SettingsTab.allCases, id: \.self) { page in
                     let selected = page == tab
                     ScrollView {
-                        VStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing) { content(page) }
-                            .padding(SettingsMetrics.pagePadding)
-                            .frame(maxWidth: .infinity, alignment: .top)
+                        VStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing) {
+                            content(page)
+                            if page == .status { OverlayDiagnosticsView(model: model) }
+                        }
+                        .padding(SettingsMetrics.pagePadding)
+                        .frame(maxWidth: .infinity, alignment: .top)
                     }
                     .opacity(selected ? 1 : 0)
                     .allowsHitTesting(selected)
@@ -68,9 +71,7 @@ struct SettingsView: View {
     @ViewBuilder private func content(_ page: SettingsTab) -> some View {
         switch page {
         case .general: GeneralSettings(model: model)
-        case .status:
-            SetupStatusView(model: model)
-            OverlayDiagnosticsView(model: model)
+        case .status: SetupStatusView(model: model)
         case .overlay: OverlaySettings(model: model)
         case .goals: GoalSettings(model: model)
         case .tilt: TiltSettingsView(model: model)
