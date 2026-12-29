@@ -44,11 +44,12 @@ purge_data() {
     remove_owned "$temp/$BUNDLE_ID"
     # The cache uses this fallback when the standard Caches location is unavailable.
     if [ -d "$temp/ganksense" ] && [ ! -L "$temp/ganksense" ]; then
-      for path in ddragon opgg icons; do remove_owned "$temp/ganksense/$path"; done
+      for path in ddragon opgg icons tft-catalog-v1.json; do remove_owned "$temp/ganksense/$path"; done
       rmdir "$temp/ganksense" 2>/dev/null || true
     fi
+    local demo_pattern='^ganksense-(demo|popover-preview)-[0-9A-Fa-f]{8}-([0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}$'
     for path in "$temp/ganksense-demo-"* "$temp/ganksense-popover-preview-"*; do
-      if [[ "$path" =~ -[0-9A-Fa-f]{8}-([0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}$ ]]; then remove_owned "$path"; fi
+      if [[ "${path##*/}" =~ $demo_pattern ]]; then remove_owned "$path"; fi
     done
   fi
   printf 'Removed shared ganksense settings, history, notes and caches for this macOS user.\n'

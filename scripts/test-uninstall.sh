@@ -11,6 +11,8 @@ support="$HOME/Library/Application Support/ganksense"
 mkdir -p "$root/bin" "$support" "$HOME/Library/Preferences/ByHost" "$HOME/Library/Caches/$id" \
   "$HOME/Library/Caches/ganksense" "$HOME/Library/Saved Application State/$id.savedState" \
   "$root/temp/ganksense-demo-00000000-0000-0000-0000-000000000001" "$root/cache/$id" "$app/Contents/MacOS"
+mkdir -p "$root/temp/ganksense"
+touch "$root/temp/ganksense/tft-catalog-v1.json"
 touch "$support/records.json" "$HOME/Library/Preferences/ByHost/$id.test.plist" "$HOME/Library/Caches/untouched"
 printf '#!/bin/sh\necho Darwin\n' > "$root/bin/uname"
 printf '#!/bin/sh\nexit 1\n' > "$root/bin/pgrep"
@@ -27,8 +29,15 @@ ln -s "$support" "$app"
 if bash scripts/uninstall.sh --purge; then exit 1; fi
 [ -L "$app" ] && [ -f "$support/records.json" ] || exit 1
 unlink "$app"
+[ -f "$root/temp/ganksense/tft-catalog-v1.json" ]
 bash scripts/uninstall.sh --purge
 bash scripts/uninstall.sh --purge
 [ -f "$HOME/Library/Caches/untouched" ]
 [ -z "$(find "$HOME" "$root/temp" "$root/cache" \( -name "$id*" -o -name "ganksense*" \) -print)" ]
+other="$root/temp/ganksense-demo-unrelated-00000000-0000-0000-0000-000000000001"
+mkdir -p "$other/icons"
+touch "$other/tft-catalog-v1.json"
+ln -s "$other" "$root/temp/ganksense"
+bash scripts/uninstall.sh --purge
+[ -d "$other/icons" ] && [ -f "$other/tft-catalog-v1.json" ] || exit 1
 echo "Verified app removal, symlink rejection and repeatable data purge."
