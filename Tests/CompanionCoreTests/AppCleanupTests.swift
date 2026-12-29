@@ -33,3 +33,19 @@ import Testing
     try AppCleanup.removeDownloads(caches: nil, temporary: base)
     #expect(fm.fileExists(atPath: linked.path))
 }
+
+@Test func lateDownloadsCannotRecreatePurgedData() throws {
+    let fm = FileManager.default
+    let base = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? fm.removeItem(at: base) }
+    let file = base.appendingPathComponent("cached.json")
+    let cache = DownloadCache()
+    let started = cache.generation
+    cache.write(Data([1]), to: file, generation: started)
+    try cache.purge { try fm.removeItem(at: base) }
+    cache.write(Data([2]), to: file, generation: started)
+    #expect(!fm.fileExists(atPath: base.path))
+    cache.write(Data([3]), to: file, generation: cache.generation)
+    let fresh = try Data(contentsOf: file)
+    #expect(fresh == Data([3]))
+}

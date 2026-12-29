@@ -41,13 +41,14 @@ public actor OPGGClient: BaseBuildSource {
             "game_mode": aram ? "aram" : "ranked",
             "desired_output_fields": Self.desiredFields,
         ]
+        let generation = DownloadCache.shared.generation
         guard let text = await fetchText(tool: "lol_get_champion_analysis", arguments: arguments),
               let parsed = try? OPGGParser.parse(text),
               let b = Self.build(from: parsed.root, headers: parsed.headers)
         else { return nil }
         let result = BaseBuild(champion: championID, role: role, starter: b.starter, core: b.core,
                                boots: b.boots, situational: b.situational, source: .opgg, patch: patch)
-        Self.writeCache(result, to: file)
+        Self.writeCache(result, to: file, generation: generation)
         return result
     }
 
@@ -56,11 +57,12 @@ public actor OPGGClient: BaseBuildSource {
         let file = cacheFile(championID: "augments", name: String(championKey))
         if let cached: [AramAugment] = Self.readCache(file) { return cached }
         let arguments: [String: Any] = ["champion_id": championKey, "desired_output_fields": Self.augmentFields]
+        let generation = DownloadCache.shared.generation
         guard let text = await fetchText(tool: "lol_list_aram_augments", arguments: arguments),
               let parsed = try? OPGGParser.parse(text)
         else { return [] }
         let list = Self.augments(from: parsed.root, headers: parsed.headers)
-        if !list.isEmpty { Self.writeCache(list, to: file) }
+        if !list.isEmpty { Self.writeCache(list, to: file, generation: generation) }
         return list
     }
 
@@ -69,10 +71,9 @@ public actor OPGGClient: BaseBuildSource {
         return try? JSONDecoder().decode(T.self, from: data)
     }
 
-    static func writeCache(_ build: some Encodable, to file: URL) {
+    static func writeCache(_ build: some Encodable, to file: URL, generation: UInt64) {
         guard let data = try? JSONEncoder().encode(build) else { return }
-        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: file, options: .atomic)
+        DownloadCache.shared.write(data, to: file, generation: generation)
     }
 
     /// data dragon id to op.gg upper snake case: an underscore goes before an uppercase letter that
