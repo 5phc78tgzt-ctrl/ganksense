@@ -16,16 +16,17 @@ enum GameScreen {
     /// read live from core graphics: league's fullscreen switches the display mode, and nsscreen only catches up
     /// seconds later.
     static func current() -> Area {
-        var display = NSScreen.main.flatMap(displayID) ?? CGMainDisplayID()
-        if let bounds = gameWindowBounds() {
-            var found: CGDirectDisplayID = 0
-            var count: UInt32 = 0
-            // cg window bounds and display bounds share the same top-left global space.
-            if CGGetDisplaysWithPoint(CGPoint(x: bounds.midX, y: bounds.midY), 1, &found, &count) == .success, count > 0 {
-                display = found
-            }
-        }
-        return area(of: display)
+        gameArea(processID: nil) ?? area(of: NSScreen.main.flatMap(displayID) ?? CGMainDisplayID())
+    }
+
+    /// A TFT pin must disappear when the owning window is minimized or leaves this Space.
+    static func gameArea(processID: pid_t?) -> Area? {
+        guard let bounds = gameWindowBounds(processID: processID) else { return nil }
+        var found: CGDirectDisplayID = 0
+        var count: UInt32 = 0
+        let midpoint = CGPoint(x: bounds.midX, y: bounds.midY)
+        guard CGGetDisplaysWithPoint(midpoint, 1, &found, &count) == .success, count > 0 else { return nil }
+        return area(of: found)
     }
 
     static func area(of screen: NSScreen) -> Area {
@@ -47,13 +48,17 @@ enum GameScreen {
         screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
     }
 
-    private static func gameWindowBounds() -> CGRect? {
+    static func gameWindowBounds(processID: pid_t? = nil) -> CGRect? {
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
                 as? [[String: Any]] else { return nil }
         var best: CGRect?
         for info in list {
-            guard let owner = info[kCGWindowOwnerName as String] as? String, owners.contains(owner),
-                  let dict = info[kCGWindowBounds as String] as? NSDictionary,
+            if let processID {
+                guard (info[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == processID else { continue }
+            } else {
+                guard let owner = info[kCGWindowOwnerName as String] as? String, owners.contains(owner) else { continue }
+            }
+            guard let dict = info[kCGWindowBounds as String] as? NSDictionary,
                   let rect = CGRect(dictionaryRepresentation: dict as CFDictionary),
                   rect.width >= 320, rect.height >= 240 else { continue }
             if best.map({ rect.width * rect.height > $0.width * $0.height }) ?? true { best = rect }

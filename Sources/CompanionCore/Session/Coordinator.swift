@@ -28,6 +28,7 @@ public enum AppPhase: Equatable, Sendable {
 @MainActor @Observable
 public final class Coordinator {
 
+    public private(set) var tft = TFTState()
     public private(set) var phase: AppPhase = .asleep
     /// latest *ready* snapshot of the current game (never a loading-screen payload); nil outside a game.
     public private(set) var snapshot: LiveGameSnapshot?
@@ -111,6 +112,7 @@ public final class Coordinator {
     @ObservationIgnored var defaultGoal: Goal?
 
     @ObservationIgnored private var started = false
+    @ObservationIgnored private var checkingGameMode = false
     @ObservationIgnored private var clientRunning = false
     @ObservationIgnored private var gameRunning = false
     @ObservationIgnored private var client: ClientSource?
@@ -206,10 +208,19 @@ public final class Coordinator {
 
         if clientOpened { beginClientSession() }
         if !clientRunning {
+            tft = TFTState()
             client = nil
             lcuPhase = nil
             if queueStartedAt != nil { queueStartedAt = nil }
             queueEstimate = nil
+        }
+        // The shared game process can also be TFT. When attaching mid-match, wait for the
+        // first client read before opening the League live loop. Offline League still works.
+        if !clientRunning || !gameRunning {
+            checkingGameMode = false
+        } else if gameStarted || clientOpened {
+            if client == nil { client = makeClient() }
+            checkingGameMode = client is TFTSource
         }
         if gameStarted { finishedLatch = false }
         if gameExited { handleGameProcessExit() }
@@ -371,7 +382,7 @@ private extension Coordinator {
         } else {
             stopClientLoop()
         }
-        let wantLive = (gameRunning || lcuReportsGameAlive) && !finishedLatch
+        let wantLive = !checkingGameMode && !tft.active && (gameRunning || lcuReportsGameAlive) && !finishedLatch
         if wantLive {
             if liveTask == nil { startLiveLoop() }
         } else {
@@ -484,18 +495,59 @@ private extension Coordinator {
         }
     }
 
+    func routeTFT(_ flow: TFTSession?, phase: GameflowPhase, source: TFTSource) async -> Bool {
+        let previous = tft
+        var state = previous
+        state.update(session: flow, phase: phase)
+        if state != previous { tft = state }
+        guard state.active else { return false }
+        if !previous.active {
+            if session != nil { finalize() }
+            clearLiveOutputs()
+            scout.reset()
+            champSelectInfo = nil
+            prefetchedBase = nil
+            prefetchTask?.cancel()
+            prefetchTask = nil
+            finishedLatch = false
+            reviewCandidateID = nil
+        }
+        lcuPhase = GameflowPhase.none
+        reconcile()
+        if state.wantsResult, let result = await source.tftResult(), !Task.isCancelled {
+            tft.accept(result)
+        }
+        return true
+    }
+
     func clientTick() async {
         if client == nil { client = makeClient() }
         guard let client else { return }
         let p: GameflowPhase
+        let source = client as? TFTSource
+        let flow = await source?.gameSession()
+        guard !Task.isCancelled else { return }
         do {
-            p = try await client.phase()
+            if let phase = flow?.phase, phase != .unknown { p = phase }
+            else { p = try await client.phase() }
         } catch {
+            if !Task.isCancelled, tft.active {
+                tft.update(session: nil, phase: .reconnect)
+            }
+            if !Task.isCancelled, checkingGameMode {
+                checkingGameMode = false
+                reconcile()
+            }
             // stale credentials / client restarting: rediscover next tick.
             if !Task.isCancelled { self.client = nil }
             return
         }
         guard !Task.isCancelled else { return }
+        checkingGameMode = false
+        if let source, await routeTFT(flow, phase: p, source: source) {
+            await handleMatchmaking(.none, client: client)
+            return
+        }
         handlePhase(p)
         await handleMatchmaking(p, client: client)
         guard !Task.isCancelled else { return }
@@ -897,6 +949,9 @@ extension Coordinator {
 
         guard p == .readyCheck else { readyCheckHandled = false; return }
         guard !readyCheckHandled else { return }
+        if settings.autoAccept, let modes = client as? TFTSource {
+            guard await modes.gameSession()?.canAcceptLeagueMatch == true, !Task.isCancelled else { return }
+        }
         var accepted = false
         if settings.autoAccept, let source {
             // the check can still be opening (no response yet): try again next poll.
