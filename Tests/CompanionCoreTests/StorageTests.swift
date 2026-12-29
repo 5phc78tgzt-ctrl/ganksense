@@ -1,0 +1,74 @@
+import Testing
+@testable import CompanionCore
+
+@Suite struct StorageTests {
+    @MainActor @Test func reportsFailedSettingsAndPurgeUntilEachSucceeds() async throws {
+        let store = makeTempStore()
+        defer { try? unblockStorage(store) }
+        let c = makeCoordinator(live: ControlledLive(), store: store)
+        try blockStoreDirectory(store)
+        c.updateSettings(Settings(overlayScale: 1.2))
+        c.purgeHistory()
+        await c.flushPersistence()
+        #expect(c.storageIssues == [.settings, .purge])
+        try unblockStorage(store)
+        c.updateSettings(Settings(overlayScale: 1.2))
+        await c.flushPersistence()
+        #expect(c.storageIssues == [.purge])
+        c.purgeHistory()
+        await c.flushPersistence()
+        #expect(c.storageIssues.isEmpty)
+        #expect(await reopenStore(store).loadSettings().overlayScale == 1.2)
+    }
+
+    @Test func retryIncludesOnlyTheLatestVersionOfEachUnsavedGame() async throws {
+        let store = makeTempStore()
+        defer { try? unblockStorage(store) }
+        #expect(await store.records().isEmpty)
+        try blockStoreDirectory(store)
+        await store.append(sampleRecord())
+        var updated = sampleRecord()
+        updated.win = true
+        await store.update(updated)
+        #expect(await store.issues == [.history])
+        #expect(await store.records().isEmpty)
+        try unblockStorage(store)
+        await store.append(sampleRecord(id: "next"))
+        #expect(await store.issues.isEmpty)
+        #expect(await reopenStore(store).records() == [updated, sampleRecord(id: "next")])
+    }
+
+    @Test func failedBackupPreservesOriginalUntilARecoveryCopyExists() async throws {
+        let store = recoveryStore()
+        defer { try? unblockStorage(store) }
+        try blockStorageFile(store, "records.corrupt-test.json")
+        writeRecordsWithOneBad(store, good: sampleRecord())
+        let before = try historyData(store)
+        #expect(await store.records() == [sampleRecord()])
+        await store.append(sampleRecord(id: "next"))
+        #expect(await store.issues == [.history])
+        #expect(try historyData(store) == before)
+        try unblockStorage(store, "records.corrupt-test.json")
+        await store.append(sampleRecord(id: "next"))
+        #expect(await store.issues.isEmpty)
+        #expect(backupCount(store) == 1)
+        #expect(await reopenStore(store).records() == [sampleRecord(), sampleRecord(id: "next")])
+    }
+
+    @Test func partialPurgeReportsFailureAndDiscardsPendingWrites() async throws {
+        let store = makeTempStore()
+        defer { try? unblockStorage(store) }
+        await store.purgeHistory()
+        #expect(await store.issues.isEmpty)
+        try blockStorageFile(store, "records.json")
+        await store.append(sampleRecord())
+        await store.purgeHistory()
+        #expect(await store.issues.contains(.purge))
+        #expect(fileNames(store).contains("records.json"))
+        try unblockStorage(store, "records.json")
+        await store.purgeHistory()
+        #expect(await store.issues.isEmpty)
+        await store.append(sampleRecord(id: "next"))
+        #expect(await reopenStore(store).records() == [sampleRecord(id: "next")])
+    }
+}
