@@ -104,7 +104,8 @@ struct NextBuyCard: View {
             }
 
             HStack(alignment: .center, spacing: 10 * k) {
-                ItemIcon(url: iconURL, size: 36 * k, frameColor: ready ? LeagueTheme.teal : LeagueTheme.gold)
+                ItemIcon(url: iconURL, size: 36 * k, frameColor: ready ? LeagueTheme.teal : LeagueTheme.gold,
+                         itemName: suggestion.next.name)
                 VStack(alignment: .leading, spacing: 3 * k) {
                     Text(suggestion.next.name)
                         .font(LeagueTheme.title(14 * k))
@@ -165,7 +166,7 @@ struct NextBuyCard: View {
                 HStack(alignment: .capCenter, spacing: 7 * k) {
                     Text("Then").hudLabel(scale: k)
                         .capCentered(size: 12 * k, weight: .semibold)
-                    ItemIcon(url: thenIconURL, size: 18 * k, frameColor: LeagueTheme.bronze)
+                    ItemIcon(url: thenIconURL, size: 18 * k, frameColor: LeagueTheme.bronze, itemName: then.name)
                         .alignmentGuide(.capCenter) { $0[VerticalAlignment.center] }
                     Text(then.name)
                         .font(LeagueTheme.body(12 * k, .medium))
