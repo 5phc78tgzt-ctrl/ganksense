@@ -20,8 +20,11 @@ public struct Settings: Codable, Sendable, Equatable {
     public var goalMinutes: [String: Int]
     public var tilt: TiltSettings
     public var overlayPreset: OverlayPreset = .standard
+    public var pinGoal = false
     public var riftOrder: [OverlayModule] = []
     public var aramOrder: [OverlayModule] = []
+    public var riftRails: [String: OverlayRail] = [:]
+    public var aramRails: [String: OverlayRail] = [:]
     public var overlayEnabled: Bool
     public var overlayCorner: OverlayAnchor
     public var overlayScale: Double
@@ -98,6 +101,7 @@ public struct Settings: Codable, Sendable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case overlayPreset, riftOrder, aramOrder
+        case pinGoal, riftRails, aramRails
         case goal, goalTargets, goalMinutes, tilt, overlayEnabled, overlayCorner, overlayScale, useOPGG
         case launchAtLogin, fullscreenTipShown, showJunglerLine, showWhileHoldingTab, showGoldLead, bannerStyle
         case autoAccept, notifyMatchFound, checkForUpdates
@@ -114,6 +118,9 @@ public struct Settings: Codable, Sendable, Equatable {
         overlayPreset = (try? c.decode(OverlayPreset.self, forKey: .overlayPreset)) ?? .standard
         riftOrder = (try? c.decode([OverlayModule].self, forKey: .riftOrder)) ?? []
         aramOrder = (try? c.decode([OverlayModule].self, forKey: .aramOrder)) ?? []
+        pinGoal = (try? c.decode(Bool.self, forKey: .pinGoal)) ?? false
+        riftRails = (try? c.decode([String: OverlayRail].self, forKey: .riftRails)) ?? [:]
+        aramRails = (try? c.decode([String: OverlayRail].self, forKey: .aramRails)) ?? [:]
         overlayEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .overlayEnabled)) ?? d.overlayEnabled
         overlayCorner = (try? c.decodeIfPresent(OverlayAnchor.self, forKey: .overlayCorner)) ?? d.overlayCorner
         overlayScale = (try? c.decodeIfPresent(Double.self, forKey: .overlayScale)) ?? d.overlayScale

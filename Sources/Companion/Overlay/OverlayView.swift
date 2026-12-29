@@ -50,34 +50,24 @@ final class OverlayState {
     var active = false
     /// the whole hud (tab held, dead, preview); otherwise only the running alerts are drawn.
     var full = false
+    var pinGoal = false
     var alerts: [OverlayAlert: AlertTimer] = [:]
     /// tab is held, or a preview runs: the gold card may show.
     var showGold = false
-    var scale: CGFloat = 1
-    var alignment: Alignment = .topTrailing
+    var rails = OverlayRails()
     /// the settings preview closes at this time; the hud shows a draining bar until then.
     var previewEndsAt: Date?
-}
-
-/// the league-style hud stack: goal badge · next buy · augments (aram) · enemy damage · spike row · jungler line ·
-/// item gold. in alert mode only the running alerts show, in the order they arrived, each with a countdown line.
-struct OverlayView: View {
-    let state: OverlayState
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private typealias Module = OverlayModule
-
-    private var spring: Animation? { reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 1) }
 
     /// the rows to draw, in order. one keyed list for both modes, so a row that stays (an alert when tab is
     /// pressed or released) keeps its identity and only moves, while the others fade in or out around it.
-    private func modules(_ c: OverlayContent) -> [Module] {
-        if state.full {
-            let allowed = state.moment.modules(state.preset)
-            return Module.ordered(state.order).filter { module in
-                if module == .goal, state.alerts[.goal] != nil { return c.goal != nil }
-                if module == .spike, state.alerts[.spike] != nil { return c.spike != nil }
+    var visibleCards: [OverlayModule] {
+        let c = content
+        if full {
+            let allowed = moment.modules(preset)
+            return OverlayModule.ordered(order).filter { module in
+                if module == .goal, alerts[.goal] != nil { return c.goal != nil }
+                if module == .spike, alerts[.spike] != nil { return c.spike != nil }
+                if module == .jungler, alerts[.jungler] != nil { return c.jungler != nil }
                 guard allowed.contains(module) else { return false }
                 switch module {
                 case .goal: return c.goal != nil
@@ -87,11 +77,11 @@ struct OverlayView: View {
                 case .damage: return c.adShare != nil
                 case .spike: return c.spike != nil
                 case .jungler: return c.jungler != nil
-                case .gold: return state.showGold && (c.goldLead != nil || c.comparison != nil)
+                case .gold: return showGold && (c.goldLead != nil || c.comparison != nil)
                 }
             }
         }
-        return state.alerts.sorted { $0.value.token < $1.value.token }.compactMap { kind, _ in
+        var rows: [OverlayModule] = alerts.sorted { $0.value.token < $1.value.token }.compactMap { kind, _ in
             switch kind {
             case .goal: c.goal == nil ? nil : .goal
             case .nextBuy: c.suggestion == nil ? nil : .nextBuy
@@ -99,12 +89,29 @@ struct OverlayView: View {
             case .jungler: c.jungler == nil ? nil : .jungler
             }
         }
+        if pinGoal, c.goal != nil, !rows.contains(.goal) { rows.insert(.goal, at: 0) }
+        return rows
     }
+}
+
+/// the league-style hud stack: goal badge · next buy · augments (aram) · enemy damage · spike row · jungler line ·
+/// item gold. in alert mode only the running alerts show, in the order they arrived, each with a countdown line.
+struct OverlayView: View {
+    let state: OverlayState
+    let opposite: Bool
+    private var stack: OverlayRails.Stack { opposite ? state.rails.opposite : state.rails.main }
+    private var alignment: Alignment { OverlayController.alignment(stack.anchor) }
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private typealias Module = OverlayModule
+
+    private var spring: Animation? { reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 1) }
 
     var body: some View {
-        let k = state.scale
+        let k = stack.scale
         let content = state.content
-        let list = modules(content)
+        let list = stack.cards
         VStack(alignment: horizontal, spacing: 6 * k) {
             ForEach(list, id: \.self) { module in
                 row(module, content)
@@ -113,7 +120,7 @@ struct OverlayView: View {
                     .geometryGroup()
                     .transition(transition(k))
             }
-            if state.full, let end = state.previewEndsAt {
+            if !opposite, state.full, let end = state.previewEndsAt {
                 PreviewTimer(end: end, total: OverlayController.previewDuration)
             }
         }
@@ -127,7 +134,7 @@ struct OverlayView: View {
         // gradient with coregraphics on the cpu.
         // the layer spans the whole panel, not the stack: while the stack grows, its animated bounds would
         // otherwise clip a row sliding in.
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: state.alignment)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
         .drawingGroup()
         .overlayPreferenceValue(CountdownSpots.self) { spots in
             GeometryReader { proxy in
@@ -149,7 +156,9 @@ struct OverlayView: View {
     private func row(_ module: Module, _ c: OverlayContent) -> some View {
         switch module {
         case .goal:
-            if let goal = c.goal { GoalBadge(progress: goal) }
+            if let goal = c.goal {
+                GoalBadge(progress: goal).alertCountdown(countdown(.goal), color: GoalBadge.color(goal.state))
+            }
         case .nextBuy:
             if let s = c.suggestion {
                 NextBuyCard(suggestion: s, iconURL: c.nextIconURL, thenIconURL: c.thenIconURL)
@@ -170,20 +179,24 @@ struct OverlayView: View {
                     .alertCountdown(countdown(.jungler), color: LeagueTheme.muted)
             }
         case .shopping:
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 3 * stack.scale) {
                 ForEach(Array(c.shopping.enumerated()), id: \.offset) { line in
-                    Text(line.element).font(.system(size: 12 * state.scale, weight: .medium))
+                    Text(line.element).font(.system(size: 12 * stack.scale, weight: .medium))
+                        .lineLimit(1).minimumScaleFactor(0.85)
                 }
-                if let source = c.source { Text(source).foregroundStyle(.secondary).font(.caption) }
+                if let source = c.source {
+                    Text(source).foregroundStyle(LeagueTheme.muted)
+                        .font(.system(size: 12 * stack.scale)).lineLimit(1)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(8 * state.scale)
-            .leaguePanel(scale: state.scale)
+            .padding(8 * stack.scale)
+            .leaguePanel(scale: stack.scale)
         case .gold:
             if let gold = c.goldLead { GoldLeadCard(lead: gold) }
             if let comparison = c.comparison {
-                Text(comparison).font(.system(size: 12 * state.scale))
-                    .padding(8 * state.scale).leaguePanel(scale: state.scale)
+                Text(comparison).font(.system(size: 12 * stack.scale)).lineLimit(2)
+                    .padding(8 * stack.scale).leaguePanel(scale: stack.scale)
             }
         }
     }
@@ -196,14 +209,14 @@ struct OverlayView: View {
     /// rows slide in from the screen edge they are pinned to and fade; reduce motion keeps the fade only.
     private func transition(_ k: CGFloat) -> AnyTransition {
         if reduceMotion { return .opacity }
-        let dx: CGFloat = state.alignment.horizontal == .leading ? -18 * k : state.alignment.horizontal == .center ? 0 : 18 * k
-        let dy: CGFloat = state.alignment.horizontal == .center ? -8 * k : 0
+        let dx: CGFloat = alignment.horizontal == .leading ? -18 * k : alignment.horizontal == .center ? 0 : 18 * k
+        let dy: CGFloat = alignment.horizontal == .center ? -8 * k : 0
         return .asymmetric(insertion: .opacity.combined(with: .offset(x: dx, y: dy)),
                            removal: .opacity.combined(with: .offset(x: dx * 0.6, y: dy * 0.6)))
     }
 
     private var horizontal: HorizontalAlignment {
-        switch state.alignment.horizontal {
+        switch alignment.horizontal {
         case .leading: .leading
         case .center: .center
         default: .trailing
@@ -316,20 +329,6 @@ private extension View {
 enum OverlayLayout {
     /// transparent margin around the modules so shadows and the spike slide are not clipped.
     static let shadowPadding: CGFloat = 14
-    /// tallest stack (aram: next buy with two rows of chips, augments, damage, spike) at scale 1, plus slack.
-    static let maxContentHeight: CGFloat = 520
-    // calibrated on a real tab-scoreboard screenshot (16:10, game ~1330 px tall): kill feed ends at 0.27 x height,
-    // the scoreboard is ~1.03 x height wide and centred, the respawn portraits over the minimap start at 0.60.
-    /// top of the right-hand stack, as a share of the screen height from the top (below league's kill feed).
-    static let upperTopFraction: CGFloat = 0.28
-    /// the stack must end above league's respawn portraits.
-    static let stackBottomFraction: CGFloat = 0.58
-    /// the tab scoreboard's right edge, as a share of the screen height right of the screen centre.
-    static let scoreboardHalfSpan: CGFloat = 0.52
-    /// height of a typical full stack (goal, next buy, damage, jungler, gold) at scale 1, for fitting.
-    static let typicalStackHeight: CGFloat = 310
-    /// distance from the screen edges.
-    static let margin: CGFloat = 16
 }
 
 
