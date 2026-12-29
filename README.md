@@ -93,7 +93,7 @@ curl -fsSL https://ganksense.app/uninstall.sh | bash -s -- --purge
 
 ganksense only uses Riot's official local APIs and public static data. It does not read game memory, does not press keys or move the mouse, and has no accounts and no telemetry.
 
-- **Stored on your Mac only:** your settings and your game history (date, champion, role, result, goal result, and each death with its time and killer champion). Other players' names are never stored. Folder: `~/Library/Application Support/ganksense`
+- **Stored on your Mac only:** your settings and your game history (date, champion, role, result, goal result, queue, KDA, CS, gold estimates, rank changes, death locations, lane differences, and each death with its time and killer champion). Other players' names are never stored. Folder: `~/Library/Application Support/ganksense`
 - **Riot:** public item and champion data from `ddragon.leagueoflegends.com`.
 - **ganksense.app:** once a day the app downloads `version.json` to see if a newer version is out. The request contains no data about you or your games, though like any web request it shows your IP address. You can turn it off with "Check for updates" in Settings > General.
 - **OP.GG** (only with "Use OP.GG builds" on): your champion, role and game mode for builds; the lane opponent for matchup tips; the ARAM augment list. When you open a player's row on the scout card, that player's Riot ID and region are sent once to load their champion pool. Nothing from OP.GG is cached under a player's name.

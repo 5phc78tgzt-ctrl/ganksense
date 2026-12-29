@@ -153,7 +153,8 @@ final class OverlayController {
                 spike: c.spikeAlerts.first,
                 jungler: c.jungler,
                 augments: snapshot.isHowlingAbyss ? c.augments : [],
-                goldLead: c.goldLead)
+                goldLead: c.goldLead,
+                comparison: c.personalComparison)
             detectTriggers(snapshot: snapshot, content: content, rawSuggestion: c.suggestion)
             set(\.content, content)
             show(reason: "live")
