@@ -198,6 +198,12 @@ final class AppModel {
             lcu = nil
         } else {
             demoDirectory = nil
+            Task.detached(priority: .background) {
+                PatchCache.prune(caches.appendingPathComponent("ddragon", isDirectory: true))
+                PatchCache.prune(caches.appendingPathComponent("opgg", isDirectory: true))
+                // written by 0.2.1 and older while the patch wasn't known yet; never read again.
+                try? FileManager.default.removeItem(at: caches.appendingPathComponent("opgg/unknown", isDirectory: true))
+            }
             let lcu = LCUConnection()
             let patchRef = PatchRef()
             let watcher = LeagueProcessWatcher()

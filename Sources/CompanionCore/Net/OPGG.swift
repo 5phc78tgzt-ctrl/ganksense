@@ -16,6 +16,8 @@ public actor OPGGClient: BaseBuildSource {
         "data.fourth_items[].{ids[]}",
         "data.fifth_items[].{ids[]}",
     ]
+    /// numbers move a lot in the first days of a patch: an older copy is only used when op.gg doesn't answer.
+    static let cacheMaxAge: TimeInterval = 24 * 3600
     static let maxSituational = 6
     static let maxAugments = 5
     static let augmentFields = ["data.augments[].{id,name,performance,tier}"]
@@ -34,7 +36,7 @@ public actor OPGGClient: BaseBuildSource {
 
     public func baseBuild(championID: String, role: Role, aram: Bool = false) async -> BaseBuild? {
         let file = cacheFile(championID: championID, name: aram ? "aram" : role.rawValue)
-        if let cached: BaseBuild = Self.readCache(file) { return cached }
+        if let cached: BaseBuild = Self.readCache(file, maxAge: Self.cacheMaxAge) { return cached }
         let arguments: [String: Any] = [
             "champion": Self.opggName(championID),
             "position": aram ? Role.mid.rawValue : role.rawValue,
@@ -44,7 +46,7 @@ public actor OPGGClient: BaseBuildSource {
         guard let text = await fetchText(tool: "lol_get_champion_analysis", arguments: arguments),
               let parsed = try? OPGGParser.parse(text),
               let b = Self.build(from: parsed.root, headers: parsed.headers)
-        else { return nil }
+        else { return Self.readCache(file) }
         let result = BaseBuild(champion: championID, role: role, starter: b.starter, core: b.core,
                                boots: b.boots, situational: b.situational, source: .opgg, patch: patch)
         Self.writeCache(result, to: file)
@@ -54,23 +56,29 @@ public actor OPGGClient: BaseBuildSource {
     public func augments(championKey: Int) async -> [AramAugment] {
         guard championKey > 0 else { return [] }
         let file = cacheFile(championID: "augments", name: String(championKey))
-        if let cached: [AramAugment] = Self.readCache(file) { return cached }
+        if let cached: [AramAugment] = Self.readCache(file, maxAge: Self.cacheMaxAge) { return cached }
         let arguments: [String: Any] = ["champion_id": championKey, "desired_output_fields": Self.augmentFields]
         guard let text = await fetchText(tool: "lol_list_aram_augments", arguments: arguments),
               let parsed = try? OPGGParser.parse(text)
-        else { return [] }
+        else { return Self.readCache(file) ?? [] }
         let list = Self.augments(from: parsed.root, headers: parsed.headers)
         if !list.isEmpty { Self.writeCache(list, to: file) }
         return list
     }
 
-    static func readCache<T: Decodable>(_ file: URL) -> T? {
-        guard let data = try? Data(contentsOf: file) else { return nil }
+    /// nil without a file, or when it was written longer than `maxAge` ago.
+    static func readCache<T: Decodable>(_ file: URL?, maxAge: TimeInterval = .infinity) -> T? {
+        guard let file, let data = try? Data(contentsOf: file) else { return nil }
+        if maxAge < .infinity {
+            guard let attributes = try? FileManager.default.attributesOfItem(atPath: file.path),
+                  let written = attributes[.modificationDate] as? Date,
+                  Date().timeIntervalSince(written) < maxAge else { return nil }
+        }
         return try? JSONDecoder().decode(T.self, from: data)
     }
 
-    static func writeCache(_ build: some Encodable, to file: URL) {
-        guard let data = try? JSONEncoder().encode(build) else { return }
+    static func writeCache(_ build: some Encodable, to file: URL?) {
+        guard let file, let data = try? JSONEncoder().encode(build) else { return }
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? data.write(to: file, options: .atomic)
     }
@@ -198,12 +206,14 @@ public actor OPGGClient: BaseBuildSource {
         return out
     }
 
-    func cacheFile(championID: String, name: String) -> URL {
+    /// nil while the patch is unknown: such a file would never be replaced by the next patch.
+    func cacheFile(championID: String, name: String) -> URL? {
+        guard PatchCache.isPatch(patch) else { return nil }
         func safe(_ s: String) -> String {
             String(s.filter { $0.isLetter || $0.isNumber || $0 == "." || $0 == "_" || $0 == "-" })
         }
         return cacheDir
-            .appendingPathComponent(safe(patch).isEmpty ? "unknown" : safe(patch), isDirectory: true)
+            .appendingPathComponent(patch, isDirectory: true)
             .appendingPathComponent("\(safe(championID))_\(safe(name)).json")
     }
 
