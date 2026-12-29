@@ -74,6 +74,7 @@ public final class Coordinator {
     /// false through the loading screen; reset when a game ends or the client goes back to pre-game.
     public private(set) var gameClockRunning = false
     @ObservationIgnored private var readyCheckHandled = false
+    @ObservationIgnored private var acceptAttempts = 0
     /// champ select rune page, spells, ban ideas and the lane matchup tip (kept through the game).
     public let advisor = ChampSelectAdvisor()
     /// loading screen scout: both teams with ranks while the game is in progress (memory only).
@@ -82,9 +83,12 @@ public final class Coordinator {
     @ObservationIgnored public var onTiltNudge: ((String) -> Void)?
     /// called once per howling abyss game with the reported game mode string (to verify variants in a real game).
     @ObservationIgnored public var onHowlingAbyssGame: ((String) -> Void)?
-    /// called once per ready check, after the auto-accept attempt: true when ganksense accepted it.
+    /// called once per ready check that is still open or that ganksense accepted (true); not when the player
+    /// answered it in the client.
     @ObservationIgnored public var onMatchFound: ((Bool) -> Void)?
 
+    /// failed accepts are repeated on the next polls (every 2 s), then the player is told while there is time left.
+    static let maxAcceptAttempts = 3
     public nonisolated static let livePollInterval: Duration = .seconds(1)
     public nonisolated static let clientPollInterval: Duration = .seconds(2)
     public nonisolated static let spikeAlertDuration: Duration = .seconds(4)
@@ -884,6 +888,7 @@ extension Coordinator {
             if queueStartedAt != nil { queueStartedAt = nil }
             if queueEstimate != nil { queueEstimate = nil }
             readyCheckHandled = false
+            acceptAttempts = 0
             return
         }
         let source = client as? MatchmakingSource
@@ -895,17 +900,25 @@ extension Coordinator {
         let estimate = search?.estimate.map { $0.rounded() }
         if estimate != queueEstimate { queueEstimate = estimate }
 
-        guard p == .readyCheck else { readyCheckHandled = false; return }
+        guard p == .readyCheck else { readyCheckHandled = false; acceptAttempts = 0; return }
         guard !readyCheckHandled else { return }
+        let response = search?.readyCheckResponse
+        if let response, response != "None" {
+            readyCheckHandled = true
+            // our request can get through although its answer was lost; otherwise the player was faster.
+            if response == "Accepted", acceptAttempts > 0 { onMatchFound?(true) }
+            return
+        }
         var accepted = false
         if settings.autoAccept, let source {
             // the check can still be opening (no response yet): try again next poll.
-            guard let response = search?.readyCheckResponse else { return }
-            readyCheckHandled = true
-            if response == "None" { accepted = await source.acceptReadyCheck() }
-        } else {
-            readyCheckHandled = true
+            guard response != nil else { return }
+            acceptAttempts += 1
+            accepted = await source.acceptReadyCheck()
+            guard !Task.isCancelled else { return }
+            if !accepted, acceptAttempts < Self.maxAcceptAttempts { return }
         }
+        readyCheckHandled = true
         onMatchFound?(accepted)
     }
 }
