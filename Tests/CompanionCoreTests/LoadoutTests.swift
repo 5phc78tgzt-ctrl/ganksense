@@ -38,6 +38,17 @@ import Testing
         #expect(plan.merging(collision, accountID: 55) == nil)
     }
 
+    @Test func noSpellRecommendationStillSavesRunesAndItemsWithoutPatchingSpells() async {
+        DraftStub.reset(.init())
+        let source = DraftFixtures.loadout
+        let request = Loadout(selection: source.selection, page: source.page, spells: nil,
+                              items: source.items, spellGuard: source.spellGuard)
+        let result = await DraftFixtures.client().applyLoadout(request)
+        #expect(result.runes == .applied && result.spells == .preserved && result.items == .applied)
+        #expect(DraftStub.snapshot().writes == ["PUT /lol-perks/v1/pages/2", "PUT /lol-perks/v1/currentpage",
+                                                "PUT /lol-item-sets/v1/item-sets/99/sets"])
+    }
+
     @Test func noWritesAfterTheSessionChanges() async {
         DraftStub.reset(.init())
         let old = DraftFixtures.loadout

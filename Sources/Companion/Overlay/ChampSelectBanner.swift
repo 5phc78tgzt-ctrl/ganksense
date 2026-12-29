@@ -76,8 +76,8 @@ struct ChampSelectBanner: View {
                 BlindRoles(coordinator: model.coordinator)
             }
             HStack(alignment: .top, spacing: 0) {
-                if let runes, let advice = advisor.advice {
-                    RunesColumn(model: model, champion: advisor.adviceChampion, runes: runes, advice: advice,
+                if let runes {
+                    RunesColumn(model: model, champion: advisor.adviceChampion, runes: runes, advice: advisor.advice,
                                 core: model.shownBuild?.core ?? advisor.matchup?.coreItemIDs ?? [],
                                 coreNames: model.shownBuild?.core.map { model.coordinator.itemCatalog?.item($0)?.name ?? "" }
                                     ?? advisor.matchup?.coreItems ?? [])
@@ -158,14 +158,14 @@ private struct SlimBanner: View {
             } else if advisor.isARAM {
                 Text("ARAM").leagueLabel(color: LeagueTheme.gold)
             }
-            if let runes = model.shownRunes, let advice = advisor.advice {
-                buildRow(runes: runes, advice: advice)
+            if let runes = model.shownRunes {
+                buildRow(runes: runes, advice: advisor.advice)
             } else if let build = model.shownBuild {
                 ItemSetRow(model: model, build: build)
             }
             Spacer(minLength: 8)
             if let status, !status.loadoutApplied, let message = status.message,
-               model.shownRunes != nil, advisor.advice != nil {
+               model.shownRunes != nil {
                 Text(message).font(LeagueTheme.body(11))
                     .foregroundStyle(status.succeeded ? LeagueTheme.teal : LeagueTheme.gold)
                     .lineLimit(2).help(message)
@@ -182,7 +182,7 @@ private struct SlimBanner: View {
         .environment(\.colorScheme, .dark)
     }
 
-    private func buildRow(runes: RunePage, advice: ChampionAdvice) -> some View {
+    private func buildRow(runes: RunePage, advice: ChampionAdvice?) -> some View {
         let icons = model.icons
         let core = model.shownBuild?.core ?? advisor.matchup?.coreItemIDs ?? []
         return HStack(spacing: 4) {
@@ -195,9 +195,11 @@ private struct SlimBanner: View {
             ForEach(Array(runes.secondaryIDs.enumerated()), id: \.offset) { _, id in
                 RuneGlyph(url: icons?.runeURL(id: id), size: 20, ring: LeagueTheme.bronze)
             }
-            Divider2(height: 16)
-            ForEach(Array(advice.spellNames.enumerated()), id: \.offset) { _, name in
-                ItemIcon(url: icons?.spellURL(name: name), size: 24, frameColor: LeagueTheme.bronze).help(name)
+            if let advice, !advice.spellNames.isEmpty {
+                Divider2(height: 16)
+                ForEach(Array(advice.spellNames.enumerated()), id: \.offset) { _, name in
+                    ItemIcon(url: icons?.spellURL(name: name), size: 24, frameColor: LeagueTheme.bronze).help(name)
+                }
             }
             if !core.isEmpty {
                 Divider2(height: 16)
@@ -210,7 +212,7 @@ private struct SlimBanner: View {
                 .buttonStyle(SmallLeagueButtonStyle(done: status?.loadoutApplied == true))
                 .disabled(model.applyingDraft)
                 .padding(.leading, 6)
-                .help("Apply runes, spells and the ganksense item set")
+                .help("Apply runes and any available spell and item recommendations")
         }
         .fixedSize()
         .layoutPriority(2)
@@ -380,7 +382,7 @@ private struct RunesColumn: View {
     let model: AppModel
     let champion: String?
     let runes: RunePage
-    let advice: ChampionAdvice
+    let advice: ChampionAdvice?
     /// matchup core item ids and names, shown only with the matchup page.
     let core: [Int]
     let coreNames: [String]
@@ -390,7 +392,7 @@ private struct RunesColumn: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             ColumnHeader(title: champion.map { "Runes · \($0)" } ?? "Runes") {
-                if model.matchupRunes != nil, let opponent = model.coordinator.advisor.enemyName {
+                if model.runeChoice.canSwitch, let opponent = model.coordinator.advisor.enemyName {
                     SourcePicker(matchup: Binding(get: { model.preferMatchupRunes }, set: { model.preferMatchupRunes = $0 }),
                                  opponent: opponent)
                 }
@@ -399,7 +401,7 @@ private struct RunesColumn: View {
                 }
                 .buttonStyle(SmallLeagueButtonStyle(done: status?.loadoutApplied == true))
                 .disabled(model.applyingDraft)
-                .help("Apply runes, spells and the ganksense item set")
+                .help("Apply runes and any available spell and item recommendations")
                 .alignmentGuide(.capCenter) { $0[VerticalAlignment.center] }
             }
 
@@ -469,10 +471,10 @@ private struct RunesColumn: View {
         let icons = model.icons
         return VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 5) {
-                ForEach(Array(advice.spellNames.enumerated()), id: \.offset) { _, name in
+                ForEach(Array((advice?.spellNames ?? []).enumerated()), id: \.offset) { _, name in
                     ItemIcon(url: icons?.spellURL(name: name), size: 30, frameColor: LeagueTheme.bronze).help(name)
                 }
-                if skills, !advice.skillMax.isEmpty {
+                if skills, let advice, !advice.skillMax.isEmpty {
                     Divider2()
                     Text("Max").font(LeagueTheme.body(11)).foregroundStyle(LeagueTheme.muted)
                     ForEach(Array(advice.skillMax.enumerated()), id: \.offset) { i, key in
@@ -510,9 +512,9 @@ private struct RunesColumn: View {
     private var accessibilitySummary: String {
         var parts: [String] = [runeLine]
         parts.append("Shards " + runes.shardNames.joined(separator: ", "))
-        parts.append("Spells " + advice.spellNames.joined(separator: ", "))
+        if let advice, !advice.spellNames.isEmpty { parts.append("Spells " + advice.spellNames.joined(separator: ", ")) }
         if !core.isEmpty { parts.append("Core " + coreNames.joined(separator: ", ")) }
-        if !advice.skillMax.isEmpty { parts.append("Max " + advice.skillMax.joined(separator: " then ")) }
+        if let advice, !advice.skillMax.isEmpty { parts.append("Max " + advice.skillMax.joined(separator: " then ")) }
         return parts.joined(separator: ". ")
     }
 

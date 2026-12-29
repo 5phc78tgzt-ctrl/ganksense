@@ -241,9 +241,10 @@ public final class LCUClient: ClientSource, RunePageWriter, ScoutSource, Matchma
               let me = s.myTeam?.first(where: { $0.cellId == cell }) else { return nil }
         let picked = me.championId ?? 0
         // Some clients use -1 for no pick or put a hover only on the active pick action.
-        let activePicks = (s.actions ?? []).joined().filter {
-            $0.type?.lowercased() == "pick" && $0.isInProgress == true && $0.completed != true
+        let pendingPicks = (s.actions ?? []).joined().filter {
+            $0.type?.lowercased() == "pick" && $0.completed != true
         }
+        let activePicks = pendingPicks.filter { $0.isInProgress == true }
         func championOrHover(_ member: CSSession.Member) -> Int? {
             let action = member.cellId.flatMap { id in activePicks.first { $0.actorCellId == id }?.championId }
             return [member.championId, action, member.championPickIntent].compactMap { $0 }.first { $0 > 0 }
@@ -269,11 +270,15 @@ public final class LCUClient: ClientSource, RunePageWriter, ScoutSource, Matchma
                                enemyPicks: hasEnemyPositions ? [] : enemyLocked, unavailable: gone, allies: allies,
                                isDraft: role != nil && s.benchEnabled != true)
         info.bench = (s.benchChampionIds ?? []).filter { $0 > 0 }
-        if info.isDraft {
+        // A missing lane assignment does not imply a lock. Honor draft turns even before roles arrive.
+        if s.benchEnabled != true {
             info.step = .resolve(phase: s.timer?.phase, actions: s.actions ?? [], cell: cell, picked: picked > 0)
         }
-        // Finalization can arrive before the chosen champion. Blind and ARAM use no draft timer.
-        if info.step == .finish, picked <= 0 || activePicks.contains(where: { $0.actorCellId == cell }) {
+        // Finalization can arrive before the chosen champion or before our pick action completes.
+        let unfinished = pendingPicks.contains {
+            $0.actorCellId == cell && ($0.completed == false || $0.isInProgress == true)
+        }
+        if info.step == .finish, picked <= 0 || unfinished {
             info.step = .pick
         }
         info.gameID = s.gameId

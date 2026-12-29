@@ -90,6 +90,20 @@ public struct ChampionAdvice: Codable, Sendable, Equatable {
     }
 }
 
+/// Standard and opponent advice arrive independently. Keep the page and item source in sync.
+public struct DraftRuneChoice: Sendable {
+    public let page: RunePage?
+    public let usesMatchup: Bool
+    public let canSwitch: Bool
+
+    public init(standard: RunePage?, matchup: RunePage?, preferMatchup: Bool) {
+        let distinct = matchup != nil && matchup?.perkIDs != standard?.perkIDs
+        canSwitch = standard != nil && distinct
+        usesMatchup = distinct && (preferMatchup || standard == nil)
+        page = usesMatchup ? matchup : standard
+    }
+}
+
 public struct MatchupTip: Codable, Sendable, Equatable {
     public enum Verdict: String, Codable, Sendable { case favored, even, unfavored }
 

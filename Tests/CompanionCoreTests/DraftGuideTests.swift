@@ -15,6 +15,26 @@ import Testing
     #expect(try step("FINALIZATION", #"[[{"type":"pick"}]]"#) == .finish)
 }
 
+@Test func rolelessPickMustFinishBeforeItCanBeApplied() throws {
+    func selection(_ phase: String, completed: Bool) throws -> ChampSelectInfo {
+        let session = """
+        {"localPlayerCellId":1,"myTeam":[{"cellId":1,"championId":103}],
+         "timer":{"phase":"\(phase)"},"actions":[[{"type":"pick","actorCellId":1,"completed":\(completed)}]]}
+        """
+        return try #require(LCUClient.decodeChampSelect(DraftFixtures.data(session)))
+    }
+    let locked = try selection("PICK", completed: true)
+    #expect(locked.step == .finish)
+    for phase in ["PICK", "FINALIZATION"] {
+        let pending = try selection(phase, completed: false)
+        #expect(pending.championKey == 103)
+        #expect(pending.step == .pick)
+        #expect(!pending.sameLockedPick(as: locked))
+    }
+    let aram = #"{"localPlayerCellId":1,"myTeam":[{"cellId":1,"championId":103}],"benchEnabled":true}"#
+    #expect(LCUClient.decodeChampSelect(DraftFixtures.data(aram))?.step == .finish)
+}
+
 @Test func localPoolPrefersRoleAndFiltersUnavailableChampions() throws {
     let (_, catalog) = try #require(Coordinator.bundledCatalogs())
     let info = ChampSelectInfo(championKey: nil, role: .mid, unavailable: [22], allies: [238], isDraft: true)
