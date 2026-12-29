@@ -112,10 +112,18 @@ public final class ChampSelectAdvisor {
         guard !previewing, env.enabled, snapshot.isSummonersRift, let source = env.source,
               let catalog = env.catalog, let me = snapshot.me,
               let role = me.position.flatMap({ Role(livePosition: $0) }),
-              let mine = Self.champion(of: me, in: catalog),
-              let enemy = snapshot.enemies.first(where: { $0.position.flatMap { Role(livePosition: $0) } == role })
-                .flatMap({ Self.champion(of: $0, in: catalog) })
-        else { return }
+              let mine = Self.champion(of: me, in: catalog) else { return }
+        let opponents = snapshot.enemies.filter { $0.position.flatMap { Role(livePosition: $0) } == role }
+        guard opponents.count == 1, let enemy = Self.champion(of: opponents[0], in: catalog) else {
+            if enemyInferred || opponents.count > 1 || self.role != role {
+                clearMatchup()
+                enemyName = nil
+                enemyID = nil
+                enemyInferred = false
+            }
+            return
+        }
+        if self.role != role { self.role = role }
         // A live lane assignment supersedes a draft guess or swap. fetchMatchup deduplicates the pair.
         if enemyID != enemy.id { enemyID = enemy.id; enemyName = enemy.name }
         if myChampionID != mine.id { myChampionID = mine.id }

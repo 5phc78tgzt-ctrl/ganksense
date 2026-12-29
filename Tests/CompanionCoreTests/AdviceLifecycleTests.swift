@@ -22,6 +22,10 @@ private struct SwapAdvice: ChampSelectAdviceSource {
     advisor.inGame(live, env: env)
     #expect(advisor.enemyID == "Zed")
     #expect(!advisor.enemyInferred)
+    live.allPlayers.append(live.allPlayers[2])
+    advisor.inGame(live, env: env)
+    #expect(advisor.enemyID == nil)
+    #expect(advisor.matchup == nil)
 }
 
 @Test @MainActor func turningOffOnlineBuildsClearsDraftAdvice() throws {
