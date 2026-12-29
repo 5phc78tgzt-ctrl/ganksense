@@ -31,6 +31,8 @@ public final class Coordinator {
     public private(set) var phase: AppPhase = .asleep
     /// latest *ready* snapshot of the current game (never a loading-screen payload); nil outside a game.
     public private(set) var snapshot: LiveGameSnapshot?
+    /// The API is answering but the local player cannot be identified safely.
+    public private(set) var waitingForPlayer = false
     public private(set) var suggestion: BuildSuggestion?
     public private(set) var threat: ThreatProfile?
     /// live goal badge; after the game, the final (latched) result until the next game starts.
@@ -62,10 +64,18 @@ public final class Coordinator {
     public private(set) var championCatalog: ChampionCatalog?
     /// last champ select pick/role read from the client.
     public private(set) var champSelectInfo: ChampSelectInfo?
-    /// base build in use for the current game (op.gg or template).
-    public private(set) var baseBuild: BaseBuild?
-    /// howling abyss only: the champion's best augments from op.gg; empty until fetched, or when unknown.
-    public private(set) var augments: [AramAugment] = []
+    // A provider can finish while the roster is incomplete. Keep the results for this
+    // session without publishing stale advice or issuing duplicate requests on recovery.
+    private var cachedBuild: BaseBuild?
+    private var cachedAugments: [AramAugment] = []
+    public private(set) var baseBuild: BaseBuild? {
+        get { snapshot == nil ? nil : cachedBuild }
+        set { cachedBuild = newValue }
+    }
+    public private(set) var augments: [AramAugment] {
+        get { snapshot == nil ? [] : cachedAugments }
+        set { cachedAugments = newValue }
+    }
     /// when the current queue started (from the client's time in queue); nil outside matchmaking and ready checks.
     public private(set) var queueStartedAt: Date?
     /// the client's queue time estimate in whole seconds.
@@ -238,7 +248,7 @@ public final class Coordinator {
         if old.goal != s.goal || old.goalTargets != s.goalTargets || old.goalMinutes != s.goalMinutes, let game = session {
             game.goalLatched = nil
             game.goalBefore = nil
-            updateGoal(game)
+            if snapshot != nil { updateGoal(game) }
         }
     }
 
@@ -468,6 +478,7 @@ private extension Coordinator {
     func stopLiveLoop() {
         liveTask?.cancel()
         liveTask = nil
+        if waitingForPlayer { waitingForPlayer = false }
         liveResponding = false
         notRunningStreak = 0
     }
@@ -523,8 +534,13 @@ private extension Coordinator {
 
 
 private extension Coordinator {
-    func handleNotReady() {
+    func handleNotReady(missingPlayer: Bool = false) {
         notRunningStreak = 0
+        if !waitingForPlayer, missingPlayer || snapshot != nil {
+            waitingForPlayer = true
+            // Keep the game clock, trusted session snapshot, and event history intact.
+            clearPlayerOutputs()
+        }
         guard !liveResponding else { return }
         liveResponding = true
         reconcile()
@@ -551,9 +567,10 @@ private extension Coordinator {
         let clock = (s.gameData?.gameTime ?? 0) > 0
         if clock != gameClockRunning { gameClockRunning = clock }
         guard s.isReady, let me = s.me else {
-            handleNotReady()
+            handleNotReady(missingPlayer: s.isReady && s.hasLiveFeatures)
             return
         }
+        if waitingForPlayer { waitingForPlayer = false }
         // summoner's rift, the practice tool and howling abyss only: other modes (arena, custom maps) get no session.
         // only summoner's rift is recorded (goal result, death review, history entry).
         guard s.hasLiveFeatures else {
@@ -746,15 +763,20 @@ private extension Coordinator {
 
     func clearLiveOutputs() {
         if gameClockRunning { gameClockRunning = false }
-        advisor.reset()
         scout.clearData()
+        clearPlayerOutputs()
+        baseBuild = nil
+        augments = []
+    }
+
+    func clearPlayerOutputs() {
+        advisor.reset()
         snapshot = nil
+        goalProgress = nil
         suggestion = nil
         threat = nil
         jungler = nil
         goldLead = nil
-        baseBuild = nil
-        augments = []
         spikeTask?.cancel()
         spikeTask = nil
         spikeQueue = []
