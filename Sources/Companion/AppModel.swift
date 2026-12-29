@@ -139,7 +139,7 @@ final class AppModel {
     /// my games on the champion I hold, and into the lane opponent.
     var personalRecord: PersonalRecord? {
         if let personalRecordPreview { return personalRecordPreview }
-        guard let id = coordinator.advisor.myChampionID else { return nil }
+        guard !coordinator.advisor.isARAM, let id = coordinator.advisor.myChampionID else { return nil }
         let record = PersonalRecord.compute(records: coordinator.records, championID: id,
                                             opponent: coordinator.advisor.enemyName)
         return record.champion.games > 0 ? record : nil

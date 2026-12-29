@@ -47,6 +47,12 @@ public enum RunePagePlan: Equatable, Sendable {
 public enum RunePageApplier {
     public static let pageName = "ganksense"
 
+    enum Page: String {
+        case standard = "ganksense"
+        case first = "ganksense Swiftplay 1"
+        case second = "ganksense Swiftplay 2"
+    }
+
     /// nil unless the page passes validation (4 + 2 + 3 ids).
     public static func payload(for page: RunePage) -> RunePagePayload? {
         guard page.isValid else { return nil }
@@ -57,7 +63,11 @@ public enum RunePageApplier {
     /// reuse our own page when it exists; else create one only while owned pages are below the slot count.
     /// an unknown slot count (inventory unreadable) counts as no free slot.
     public static func plan(pages: [PerkPage], ownedPageCount: Int?) -> RunePagePlan {
-        let named = pages.filter { $0.name == pageName }
+        plan(pages: pages, ownedPageCount: ownedPageCount, target: .standard)
+    }
+
+    static func plan(pages: [PerkPage], ownedPageCount: Int?, target: Page) -> RunePagePlan {
+        let named = pages.filter { $0.name == target.rawValue }
         if let own = named.first {
             guard named.count == 1, own.id > 0, own.isOwned else { return .noFreeSlot }
             return .update(id: own.id)

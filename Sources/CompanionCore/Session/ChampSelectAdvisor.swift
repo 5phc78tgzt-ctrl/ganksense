@@ -3,8 +3,7 @@ import Observation
 
 /// champion-select advice state: rune page, spells, skill order and ban ideas for my champion and role, plus the
 /// lane matchup tip (which stays through the game). everything is fetched from op.gg once per (champion, role)
-/// or matchup; polls that change nothing only compare keys. nothing needs a role-less mode: blind pick, aram
-/// and arena get no advice.
+/// or matchup. ARAM uses its own analysis and has no lane or bans.
 @MainActor @Observable
 public final class ChampSelectAdvisor {
     struct Env {
@@ -18,6 +17,7 @@ public final class ChampSelectAdvisor {
     /// display name of the champion `advice` belongs to.
     public private(set) var adviceChampion: String?
     public private(set) var role: Role?
+    public private(set) var isARAM = false
     public private(set) var matchup: MatchupTip?
     /// banned or locked champions, filtered out of the ban ideas.
     public private(set) var unavailable: Set<Int> = []
@@ -34,7 +34,7 @@ public final class ChampSelectAdvisor {
 
     /// up to five champions that beat mine in my role and can still be banned.
     public var banIdeas: [CounterPick] {
-        guard let counters = advice?.counters else { return [] }
+        guard !isARAM, let counters = advice?.counters else { return [] }
         return Array(counters.filter { !unavailable.contains($0.championKey) }.prefix(Self.maxBanIdeas))
     }
 
@@ -55,10 +55,11 @@ public final class ChampSelectAdvisor {
     /// one champ select poll. idempotent: nothing is fetched unless my champion/role or the lane pair changed.
     func champSelect(_ info: ChampSelectInfo, env: Env) {
         guard !previewing else { return }
-        guard env.enabled, info.isDraft, let role = info.role, let source = env.source, let catalog = env.catalog else {
+        guard env.enabled, let role = info.role, let source = env.source, let catalog = env.catalog else {
             reset()
             return
         }
+        if isARAM != info.isARAM { isARAM = info.isARAM }
         if unavailable != info.unavailable { unavailable = info.unavailable }
         guard let mine = info.championKey.flatMap({ catalog.champion(key: $0) }) else {
             if myChampionID != nil { myChampionID = nil }
@@ -69,10 +70,10 @@ public final class ChampSelectAdvisor {
         }
 
         if myChampionID != mine.id { myChampionID = mine.id }
-        let warnings = TeamComp.warnings(mine: mine, allies: info.allies.compactMap { catalog.champion(key: $0) })
+        let warnings = isARAM ? [] : TeamComp.warnings(mine: mine, allies: info.allies.compactMap { catalog.champion(key: $0) })
         if teamWarnings != warnings { teamWarnings = warnings }
 
-        let key = "\(mine.id)|\(role.rawValue)"
+        let key = "\(mine.id)|\(role.rawValue)|\(info.mapID)"
         if key != adviceKey {
             clearAdvice()
             adviceKey = key
@@ -82,13 +83,24 @@ public final class ChampSelectAdvisor {
                 // hovering through champions would otherwise fetch each one.
                 try? await sleep(Self.debounce)
                 guard !Task.isCancelled else { return }
-                let result = await source.advice(championID: mine.id, role: role)
+                let result = if info.isARAM {
+                    await source.aramAdvice(championID: mine.id)
+                } else {
+                    await source.advice(championID: mine.id, role: role)
+                }
                 guard !Task.isCancelled, let self, self.adviceKey == key else { return }
                 self.advice = result
                 self.adviceChampion = mine.name
             }
         }
 
+        if isARAM {
+            enemyID = nil
+            enemyName = nil
+            enemyInferred = false
+            clearMatchup()
+            return
+        }
         var enemyKey = info.enemyLaner
         var inferred = false
         if enemyKey == nil, info.enemyPicks.count >= Self.minInferredPicks {
@@ -132,6 +144,8 @@ public final class ChampSelectAdvisor {
 
     func reset() {
         guard !previewing else { return }
+        if isARAM { isARAM = false }
+        if role != nil { role = nil }
         if myChampionID != nil { myChampionID = nil }
         if enemyName != nil { enemyName = nil; enemyID = nil }
         if enemyInferred { enemyInferred = false }

@@ -28,6 +28,9 @@ public struct ChampSelectInfo: Sendable, Equatable {
     public var isDraft: Bool
     public var gameID: Int?
     public var mapID = 11
+    public var bench: [Int] = []
+    public var isARAM: Bool { mapID == 12 }
+    public var isBlind: Bool { mapID == 11 && !isDraft }
     public var spells: SpellPair?
 
     func samePick(as other: ChampSelectInfo) -> Bool {

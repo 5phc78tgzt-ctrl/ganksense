@@ -25,7 +25,6 @@ struct ChampSelectBanner: View {
     private var canCollapse: Bool { slimLayout && isExpanded }
 
     private var advisor: ChampSelectAdvisor { model.coordinator.advisor }
-    private var showsMatchupBuild: Bool { model.preferMatchupRunes && model.matchupRunes != nil }
 
     var body: some View {
         if let reveal {
@@ -70,6 +69,9 @@ struct ChampSelectBanner: View {
         let record = model.personalRecord
         let warnings = advisor.teamWarnings
         VStack(alignment: .leading, spacing: 8) {
+            if model.coordinator.champSelectInfo?.isBlind == true {
+                BlindRoles(coordinator: model.coordinator)
+            }
             HStack(alignment: .top, spacing: 0) {
                 if let runes, let advice = advisor.advice {
                     RunesColumn(model: model, champion: advisor.adviceChampion, runes: runes, advice: advice,
@@ -87,7 +89,9 @@ struct ChampSelectBanner: View {
                                maxWidth: runes == nil ? .infinity : max(220, width * 0.26), alignment: .leading)
                         .layoutPriority(3)
                 }
-                if advisor.matchup == nil, runes != nil {
+                if advisor.isARAM {
+                    ARAMColumn(model: model)
+                } else if advisor.matchup == nil, runes != nil {
                     ColumnRule()
                     MatchupWaiting(opponent: advisor.enemyName)
                         .frame(minWidth: max(200, width * 0.22), maxWidth: max(200, width * 0.22), alignment: .leading)
@@ -125,6 +129,11 @@ private struct SlimBanner: View {
 
     var body: some View {
         HStack(spacing: 10) {
+            if model.coordinator.champSelectInfo?.isBlind == true {
+                BlindRoles(coordinator: model.coordinator, compact: true)
+            } else if advisor.isARAM {
+                Text("ARAM").leagueLabel(color: LeagueTheme.gold)
+            }
             if let runes = model.shownRunes, let advice = advisor.advice {
                 buildRow(runes: runes, advice: advice)
             }
