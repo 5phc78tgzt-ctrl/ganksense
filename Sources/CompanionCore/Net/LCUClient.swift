@@ -212,10 +212,13 @@ public final class LCUClient: ClientSource, RunePageWriter, ScoutSource, Matchma
         let intent = me.championPickIntent ?? 0
         let key = picked != 0 ? picked : (intent != 0 ? intent : nil)
         let role = me.assignedPosition.flatMap { Role(lcuPosition: $0) }
-        // the lane opponent: the enemy pick in my position, once revealed.
-        let laner = role.flatMap { role in
-            s.theirTeam?.first { $0.assignedPosition.flatMap { Role(lcuPosition: $0) } == role && ($0.championId ?? 0) > 0 }?
-                .championId
+        // A temporary duplicate assignment during a swap does not confirm an opponent.
+        let laner = role.flatMap { role -> Int? in
+            let assigned = (s.theirTeam ?? []).filter {
+                $0.assignedPosition.flatMap(Role.init(lcuPosition:)) == role
+            }
+            guard assigned.count == 1, let id = assigned[0].championId, id > 0 else { return nil }
+            return id
         }
         // normal draft reports no enemy positions: hand over the locked picks so the lane can be inferred.
         let enemyLocked = (s.theirTeam ?? []).compactMap { ($0.championId ?? 0) > 0 ? $0.championId : nil }
