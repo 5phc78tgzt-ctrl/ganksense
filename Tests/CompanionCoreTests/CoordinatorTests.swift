@@ -261,6 +261,21 @@ private func realSleep(ms: Int) async {
         c.stop()
     }
 
+    @Test func aRestartedClockWithTheSamePlayersIsANewGame() async throws {
+        let live = ControlledLive()
+        live.set(.snap(try midgame(time: 900)))
+        let c = makeCoordinator(live: live)
+        c.start()
+        #expect(await eventually { c.itemCatalog != nil })
+        c.leagueProcessChanged(clientRunning: false, gameRunning: true)
+        #expect(await eventually { c.snapshot?.gameData?.gameTime == 900 })
+        live.set(.snap(try midgame(time: 5)))
+        #expect(await eventually { c.snapshot?.gameData?.gameTime == 5 })
+        #expect(c.phase == .inGame)
+        #expect(c.records.count == 1)
+        c.stop()
+    }
+
     @Test func gameExitWithoutClientFinalizes() async throws {
         let live = ControlledLive()
         live.set(.snap(try midgame(time: 900)))

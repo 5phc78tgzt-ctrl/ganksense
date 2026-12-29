@@ -580,6 +580,9 @@ private extension Coordinator {
         if let game = session {
             if game.continues(roster: roster, gameTime: gameTime) { return game }
             finalize()
+            // a game was still running, so this is the next one and not the post-game screen, even with the same
+            // players (a practice tool reset, a restarted custom game).
+            finishedLatch = false
         }
         if finishedLatch, roster == lastFinishedRoster { return nil }
         finishedLatch = false
