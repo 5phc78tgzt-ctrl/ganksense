@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 public protocol BaseBuildSource: Sendable {
     /// `aram` asks for howling abyss data instead of ranked (op.gg wants a position either way and ignores it there).

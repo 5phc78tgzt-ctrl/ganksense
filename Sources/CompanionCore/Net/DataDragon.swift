@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 public actor DataDragon {
     public enum DDError: Error { case noVersion, badStatus(Int) }

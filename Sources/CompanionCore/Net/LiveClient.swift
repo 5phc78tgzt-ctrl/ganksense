@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 public enum LiveClientError: Error, Sendable, Equatable {
     case notRunning, notReady, badPayload
