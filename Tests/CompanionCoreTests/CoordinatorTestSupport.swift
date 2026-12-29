@@ -138,3 +138,25 @@ func writeRecordsWithOneBad(_ store: Store, good: GameRecord) {
     let data = try! JSONSerialization.data(withJSONObject: [goodObj, bad])
     try? data.write(to: store.directory.appendingPathComponent("records.json"))
 }
+
+/// a client in a ready check: `accepts` lists what each accept request returns, then it keeps failing.
+final class ReadyCheckClient: ClientSource, MatchmakingSource, Sendable {
+    private let state: Mutex<(response: String, accepts: [Bool], attempts: Int, polls: Int)>
+    init(response: String = "None", accepts: [Bool] = []) { state = Mutex((response, accepts, 0, 0)) }
+    var attempts: Int { state.withLock { $0.attempts } }
+    var polls: Int { state.withLock { $0.polls } }
+    func phase() async throws -> GameflowPhase { .readyCheck }
+    func champSelect() async throws -> ChampSelectInfo? { nil }
+    func recentMatches(count: Int) async throws -> [MatchSummary] { [] }
+    func queueSearch() async -> QueueSearch? {
+        state.withLock { s in s.polls += 1; return QueueSearch(timeInQueue: 30, readyCheckResponse: s.response) }
+    }
+    func acceptReadyCheck() async -> Bool {
+        state.withLock { s in
+            s.attempts += 1
+            let ok = s.accepts.isEmpty ? false : s.accepts.removeFirst()
+            if ok { s.response = "Accepted" }
+            return ok
+        }
+    }
+}
