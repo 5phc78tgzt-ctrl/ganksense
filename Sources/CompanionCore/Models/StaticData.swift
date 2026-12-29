@@ -21,6 +21,7 @@ public struct DDItem: Decodable, Sendable, Hashable {
     public let purchasable: Bool
     public let tags: [String]
     public let onSummonersRift: Bool
+    public let onHowlingAbyss: Bool
     public let stats: [String: Double]
     public let depth: Int
     public let inStore: Bool
@@ -28,11 +29,12 @@ public struct DDItem: Decodable, Sendable, Hashable {
 
     public init(id: Int, name: String, description: String = "", plaintext: String? = nil,
                 from: [Int] = [], into: [Int] = [], goldTotal: Int = 0, purchasable: Bool = true,
-                tags: [String] = [], onSummonersRift: Bool = true, stats: [String: Double] = [:],
-                depth: Int = 1, inStore: Bool = true, requiredChampion: String? = nil) {
+                tags: [String] = [], onSummonersRift: Bool = true, onHowlingAbyss: Bool = false,
+                stats: [String: Double] = [:], depth: Int = 1, inStore: Bool = true, requiredChampion: String? = nil) {
         self.id = id; self.name = name; self.description = description; self.plaintext = plaintext
         self.from = from; self.into = into; self.goldTotal = goldTotal; self.purchasable = purchasable
-        self.tags = tags; self.onSummonersRift = onSummonersRift; self.stats = stats
+        self.tags = tags; self.onSummonersRift = onSummonersRift
+        self.onHowlingAbyss = onHowlingAbyss; self.stats = stats
         self.depth = depth; self.inStore = inStore; self.requiredChampion = requiredChampion
     }
 
@@ -59,6 +61,7 @@ public struct DDItem: Decodable, Sendable, Hashable {
         tags = (try? c.decode([String].self, forKey: .tags)) ?? []
         let maps = (try? c.decode([String: Bool].self, forKey: .maps)) ?? [:]
         onSummonersRift = maps["11"] ?? false
+        onHowlingAbyss = maps["12"] ?? false
         stats = (try? c.decode([String: Double].self, forKey: .stats)) ?? [:]
         depth = (try? c.decode(Int.self, forKey: .depth)) ?? 1
         inStore = (try? c.decode(Bool.self, forKey: .inStore)) ?? true
@@ -69,7 +72,7 @@ public struct DDItem: Decodable, Sendable, Hashable {
     func withID(_ newID: Int) -> DDItem {
         DDItem(id: newID, name: name, description: description, plaintext: plaintext, from: from, into: into,
                goldTotal: goldTotal, purchasable: purchasable, tags: tags, onSummonersRift: onSummonersRift,
-               stats: stats, depth: depth, inStore: inStore, requiredChampion: requiredChampion)
+               onHowlingAbyss: onHowlingAbyss, stats: stats, depth: depth, inStore: inStore, requiredChampion: requiredChampion)
     }
 }
 
@@ -106,6 +109,13 @@ public struct ItemCatalog: Sendable {
             .filter { $0.onSummonersRift && $0.purchasable && $0.inStore && $0.requiredChampion == nil }
             .filter { $0.id < 100_000 || !plainNames.contains($0.name) }
             .sorted { $0.id < $1.id }
+    }
+
+    /// the rift shop without what aram doesn't sell (world atlas, jungle pets, guardian angel). not simply everything
+    /// on map 12: data dragon also lists the items of legacy modes there. a catalog without map 12 data filters nothing.
+    public var abyssShopItems: [DDItem] {
+        guard items.values.contains(where: \.onHowlingAbyss) else { return shopItems }
+        return shopItems.filter(\.onHowlingAbyss)
     }
 
     private struct File: Decodable {

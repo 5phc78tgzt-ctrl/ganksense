@@ -686,9 +686,9 @@ private extension Coordinator {
         let role = game.role ?? .mid
         let catalog = engine.catalog
         let template = champion.map {
-            ClassTemplates.baseBuild(for: $0, role: role, catalog: catalog, patch: catalog.version)
-        } ?? ClassTemplates.baseBuild(archetype: .fighter, champion: championID, role: role, catalog: catalog,
-                                      patch: catalog.version)
+            ClassTemplates.baseBuild(for: $0, role: role, aram: aram, catalog: catalog, patch: catalog.version)
+        } ?? ClassTemplates.baseBuild(archetype: .fighter, champion: championID, role: role, aram: aram,
+                                      catalog: catalog, patch: catalog.version)
         setBaseBuild(template, for: game)
         fetchOPGGBuild(for: game, championID: championID, role: role, aram: aram)
     }
