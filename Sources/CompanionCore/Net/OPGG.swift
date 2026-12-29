@@ -16,17 +16,22 @@ public actor OPGGClient: BaseBuildSource {
         "data.fourth_items[].{ids[]}",
         "data.fifth_items[].{ids[]}",
     ]
+    /// numbers move a lot in the first days of a patch: an older copy is only used when op.gg doesn't answer.
+    static let cacheMaxAge: TimeInterval = 24 * 3600
     static let maxSituational = 6
     static let maxAugments = 5
     static let augmentFields = ["data.augments[].{id,name,performance,tier}"]
 
     private let session: URLSession
+    private let activity: ProviderActivity
     private let cacheDir: URL
     private let patch: String
     private let timeout: TimeInterval
 
-    public init(session: URLSession = URLSession(configuration: .ephemeral), cacheDir: URL, patch: String, timeout: TimeInterval = 5) {
+    public init(session: URLSession = URLSession(configuration: .ephemeral), cacheDir: URL, patch: String,
+                timeout: TimeInterval = 5, activity: ProviderActivity = .shared) {
         self.session = session
+        self.activity = activity
         self.cacheDir = cacheDir
         self.patch = patch
         self.timeout = timeout
@@ -34,43 +39,75 @@ public actor OPGGClient: BaseBuildSource {
 
     public func baseBuild(championID: String, role: Role, aram: Bool = false) async -> BaseBuild? {
         let file = cacheFile(championID: championID, name: aram ? "aram" : role.rawValue)
-        if let cached: BaseBuild = Self.readCache(file) { return cached }
-        let arguments: [String: Any] = [
+        return await load(.items(aram ? nil : role), file: file, tool: "lol_get_champion_analysis", arguments: [
             "champion": Self.opggName(championID),
             "position": aram ? Role.mid.rawValue : role.rawValue,
             "game_mode": aram ? "aram" : "ranked",
             "desired_output_fields": Self.desiredFields,
-        ]
-        guard let text = await fetchText(tool: "lol_get_champion_analysis", arguments: arguments),
-              let parsed = try? OPGGParser.parse(text),
-              let b = Self.build(from: parsed.root, headers: parsed.headers)
-        else { return nil }
-        let result = BaseBuild(champion: championID, role: role, starter: b.starter, core: b.core,
-                               boots: b.boots, situational: b.situational, source: .opgg, patch: patch)
-        Self.writeCache(result, to: file)
-        return result
+        ]) { text in
+            let parsed = try OPGGParser.parse(text)
+            guard let b = Self.build(from: parsed.root, headers: parsed.headers) else { return nil }
+            return BaseBuild(champion: championID, role: role, starter: b.starter, core: b.core,
+                             boots: b.boots, situational: b.situational, source: .opgg, patch: patch)
+        }
     }
 
     public func augments(championKey: Int) async -> [AramAugment] {
         guard championKey > 0 else { return [] }
         let file = cacheFile(championID: "augments", name: String(championKey))
-        if let cached: [AramAugment] = Self.readCache(file) { return cached }
-        let arguments: [String: Any] = ["champion_id": championKey, "desired_output_fields": Self.augmentFields]
-        guard let text = await fetchText(tool: "lol_list_aram_augments", arguments: arguments),
-              let parsed = try? OPGGParser.parse(text)
-        else { return [] }
-        let list = Self.augments(from: parsed.root, headers: parsed.headers)
-        if !list.isEmpty { Self.writeCache(list, to: file) }
-        return list
+        return await load(.augments, file: file, tool: "lol_list_aram_augments", arguments: [
+            "champion_id": championKey, "desired_output_fields": Self.augmentFields
+        ]) { text in
+            let parsed = try OPGGParser.parse(text)
+            let list = Self.augments(from: parsed.root, headers: parsed.headers)
+            return list.isEmpty ? nil : list
+        } ?? []
     }
 
-    static func readCache<T: Decodable>(_ file: URL) -> T? {
-        guard let data = try? Data(contentsOf: file) else { return nil }
+    /// A fixed champion query bypasses the file cache and checks that item IDs are usable.
+    public func testConnection() async -> Bool {
+        await request(.test, tool: "lol_get_champion_analysis", arguments: [
+            "champion": Self.opggName("Jinx"), "position": "adc", "game_mode": "ranked", "desired_output_fields": Self.desiredFields
+        ]) { text in
+            let parsed = try OPGGParser.parse(text)
+            return Self.build(from: parsed.root, headers: parsed.headers) != nil ? true : nil
+        } ?? false
+    }
+
+    /// Keep a failed refresh visible even when the previous copy saves the recommendation.
+    func load<T: Codable & Sendable>(_ resource: ProviderActivity.Resource, file: URL?, tool: String,
+                                     arguments: [String: Any],
+                                     details: (T) -> ProviderActivity.Result = { _ in .usable },
+                                     decode: (String) throws -> T?) async -> T? {
+        guard !Task.isCancelled else { return nil }
+        if let value: T = Self.readCache(file, maxAge: Self.cacheMaxAge) {
+            let result = details(value)
+            activity.enqueue { $0.hit(resource, fallback: false, result: result) }
+            return value
+        }
+        if let value = await request(resource, tool: tool, arguments: arguments, details: details, decode: decode) {
+            Self.writeCache(value, to: file)
+            return value
+        }
+        guard !Task.isCancelled, let value: T = Self.readCache(file) else { return nil }
+        let result = details(value)
+        activity.enqueue { $0.hit(resource, fallback: true, result: result) }
+        return value
+    }
+
+    /// nil without a file, or when it was written longer than `maxAge` ago.
+    static func readCache<T: Decodable>(_ file: URL?, maxAge: TimeInterval = .infinity) -> T? {
+        guard let file, let data = try? Data(contentsOf: file) else { return nil }
+        if maxAge < .infinity {
+            guard let attributes = try? FileManager.default.attributesOfItem(atPath: file.path),
+                  let written = attributes[.modificationDate] as? Date,
+                  Date().timeIntervalSince(written) < maxAge else { return nil }
+        }
         return try? JSONDecoder().decode(T.self, from: data)
     }
 
-    static func writeCache(_ build: some Encodable, to file: URL) {
-        guard let data = try? JSONEncoder().encode(build) else { return }
+    static func writeCache(_ build: some Encodable, to file: URL?) {
+        guard let file, let data = try? JSONEncoder().encode(build) else { return }
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? data.write(to: file, options: .atomic)
     }
@@ -198,32 +235,70 @@ public actor OPGGClient: BaseBuildSource {
         return out
     }
 
-    func cacheFile(championID: String, name: String) -> URL {
+    /// nil while the patch is unknown: such a file would never be replaced by the next patch.
+    func cacheFile(championID: String, name: String) -> URL? {
+        guard PatchCache.isPatch(patch) else { return nil }
         func safe(_ s: String) -> String {
             String(s.filter { $0.isLetter || $0.isNumber || $0 == "." || $0 == "_" || $0 == "-" })
         }
         return cacheDir
-            .appendingPathComponent(safe(patch).isEmpty ? "unknown" : safe(patch), isDirectory: true)
+            .appendingPathComponent(patch, isDirectory: true)
             .appendingPathComponent("\(safe(championID))_\(safe(name)).json")
     }
 
-    func fetchText(tool: String, arguments: [String: Any]) async -> String? {
-        guard let request = makeRequest(tool: tool, arguments: arguments) else { return nil }
+    /// One diagnostic per request. A successful HTTP exchange alone doesn't prove the resource was usable.
+    func request<T: Sendable>(_ resource: ProviderActivity.Resource, tool: String, arguments: [String: Any],
+                              details: (T) -> ProviderActivity.Result = { _ in .usable },
+                              decode: (String) throws -> T?) async -> T? {
+        guard !Task.isCancelled, let request = makeRequest(tool: tool, arguments: arguments) else { return nil }
+        let id = activity.nextID()
+        activity.enqueue { $0.begin(resource, id: id) }
+        func finish(_ result: ProviderActivity.Result, status: Int? = nil) {
+            activity.enqueue { $0.finish(id, resource: resource, status: status, result: result) }
+        }
         let session = self.session
         let timeout = self.timeout
-        let result: (Data, URLResponse)? = try? await withThrowingTaskGroup(of: (Data, URLResponse)?.self) { group in
-            group.addTask { try await session.data(for: request) }
-            group.addTask {
-                try await Task.sleep(for: .seconds(timeout))
-                return nil
+        let response: (Data, URLResponse)
+        do {
+            response = try await withThrowingTaskGroup(of: (Data, URLResponse).self) { group in
+                group.addTask {
+                    try Task.checkCancellation()
+                    return try await session.data(for: request)
+                }
+                group.addTask {
+                    try await Task.sleep(for: .seconds(timeout))
+                    throw URLError(.timedOut)
+                }
+                defer { group.cancelAll() }
+                guard let first = try await group.next() else { throw CancellationError() }
+                return first
             }
-            defer { group.cancelAll() }
-            return try await group.next() ?? nil
+        } catch {
+            let failure: ProviderActivity.Result = (error as? URLError)?.code == .timedOut ? .timeout : .network
+            finish(Task.isCancelled ? .cancelled : failure)
+            return nil
         }
-        guard let (data, response) = result,
-              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode)
-        else { return nil }
-        return Self.extractText(data)
+        guard !Task.isCancelled else {
+            finish(.cancelled)
+            return nil
+        }
+        let status = (response.1 as? HTTPURLResponse)?.statusCode
+        guard let status, (200..<300).contains(status) else {
+            finish(.http, status: status)
+            return nil
+        }
+        guard let text = Self.extractText(response.0) else {
+            finish(.envelope, status: status)
+            return nil
+        }
+        do {
+            let value = try decode(text)
+            finish(value.map(details) ?? .empty, status: status)
+            return value
+        } catch {
+            finish(.parse, status: status)
+            return nil
+        }
     }
 
     private func makeRequest(tool: String, arguments: [String: Any]) -> URLRequest? {
@@ -259,6 +334,10 @@ public actor OPGGClient: BaseBuildSource {
             if obj["error"] != nil { return nil }
             guard let result = obj["result"] as? [String: Any] else { continue }
             if result["isError"] as? Bool == true { return nil }
+            if let body = result["structuredContent"] as? [String: Any], body["data"] != nil,
+               let json = try? JSONSerialization.data(withJSONObject: body) {
+                return String(data: json, encoding: .utf8)
+            }
             guard let content = result["content"] as? [[String: Any]] else { return nil }
             return content.lazy.compactMap { $0["text"] as? String }.first
         }

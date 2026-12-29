@@ -60,6 +60,8 @@ The overlay is hidden by default. It appears when something important happens, w
 
 Builds come from OP.GG when "Use OP.GG builds" is on (Settings > General). With it off, the app uses its own built-in builds and makes no OP.GG requests. Overlay position, size and the optional lines are in Settings > Overlay.
 
+**Settings → Status → OP.GG activity** shows the draft role, request outcomes, cache hits, fallback builds and any unusable replies. **Test OP.GG** checks three uncached queries for Jinx ADC items, runes and counters, and a matchup with Ashe. It sends no player information. Tests count toward the launch totals only. **Copy diagnostics** includes up to 48 recent events from memory, excluding player names, request arguments and response text.
+
 ## Requirements
 
 - macOS 26 or later, Apple Silicon
