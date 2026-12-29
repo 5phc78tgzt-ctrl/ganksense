@@ -259,6 +259,10 @@ public actor OPGGClient: BaseBuildSource {
             if obj["error"] != nil { return nil }
             guard let result = obj["result"] as? [String: Any] else { continue }
             if result["isError"] as? Bool == true { return nil }
+            if let body = result["structuredContent"] as? [String: Any], body["data"] != nil,
+               let json = try? JSONSerialization.data(withJSONObject: body) {
+                return String(data: json, encoding: .utf8)
+            }
             guard let content = result["content"] as? [[String: Any]] else { return nil }
             return content.lazy.compactMap { $0["text"] as? String }.first
         }
