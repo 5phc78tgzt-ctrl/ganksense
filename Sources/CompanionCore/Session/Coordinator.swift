@@ -949,6 +949,9 @@ extension Coordinator {
 
         guard p == .readyCheck else { readyCheckHandled = false; return }
         guard !readyCheckHandled else { return }
+        if settings.autoAccept, let modes = client as? TFTSource {
+            guard await modes.gameSession()?.canAcceptLeagueMatch == true, !Task.isCancelled else { return }
+        }
         var accepted = false
         if settings.autoAccept, let source {
             // the check can still be opening (no response yet): try again next poll.

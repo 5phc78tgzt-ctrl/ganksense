@@ -4,7 +4,10 @@ import Testing
 private let tftInProgress = #"{"phase":"InProgress","gameData":{"queue":{"gameMode":"TFT"},"gameId":700}}"#
 private let tftFinish = #"{"gameId":700,"localPlayer":{"ffaStanding":3,"boardPieces":[{"name":"Example","level":2,"items":[{"name":"Example item"}]}]}}"#
 
-private actor TFTClientFixture: ClientSource, TFTSource {
+private actor TFTClientFixture: ClientSource, TFTSource, MatchmakingSource {
+    private(set) var accepted = 0
+    func queueSearch() -> QueueSearch? { QueueSearch(timeInQueue: 10, readyCheckResponse: "None") }
+    func acceptReadyCheck() -> Bool { accepted += 1; return true }
     private var flow: TFTSession?
     private(set) var leagueCalls = 0
 
@@ -17,6 +20,30 @@ private actor TFTClientFixture: ClientSource, TFTSource {
 }
 
 @Suite struct TFTSessionTests {
+    @Test @MainActor func onlyAConfirmedLeagueQueueCanAutoAccept() async throws {
+        let client = TFTClientFixture()
+        let c = Coordinator(store: makeTempStore(), dataDragon: nil, makeClient: { client },
+                            live: ScriptedLive([]), buildSource: nil, clock: FastClock())
+        c.start()
+        defer { c.stop() }
+        await c.waitForSettings()
+        var settings = c.settings
+        settings.autoAccept = true
+        c.updateSettings(settings)
+        for payload in [
+            #"{"phase":"ReadyCheck","gameData":{"queue":{"gameMode":"TFT"}}}"#,
+            #"{"phase":"ReadyCheck"}"#,
+            #"{"phase":"Lobby","gameData":{"queue":{"gameMode":"CLASSIC"}}}"#
+        ] {
+            try await client.set(payload)
+            await c.handleMatchmaking(.readyCheck, client: client)
+        }
+        #expect(await client.accepted == 0)
+        try await client.set(#"{"phase":"ReadyCheck","gameData":{"queue":{"gameMode":"CLASSIC"}}}"#)
+        await c.handleMatchmaking(.readyCheck, client: client)
+        #expect(await client.accepted == 1)
+    }
+
     @Test func pinNeedsTheCorrectWindowAndSession() throws {
         let game = "com.riotgames.LeagueofLegends.GameClient"
         let dedicated = "com.riotgames.league.teamfighttactics"
