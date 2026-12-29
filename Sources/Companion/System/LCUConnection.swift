@@ -124,3 +124,20 @@ final class CurrentPatchOPGG: BaseBuildSource, ChampSelectAdviceSource, Champion
                                                                            region: region)
     }
 }
+
+extension LCUConnection: PostGameSource {
+    func result(for record: GameRecord, championKey: Int) async -> ClientResult? {
+        guard let c = try? connected() else { return nil }
+        return await c.result(for: record, championKey: championKey)
+    }
+
+    func timeline(for game: ClientResult) async -> TimelineResult? {
+        guard let c = try? connected() else { return nil }
+        return await c.timeline(for: game)
+    }
+
+    func rankedResult(for game: ClientResult) async -> RankedResult? {
+        guard let c = try? connected() else { return nil }
+        return await c.rankedResult(for: game)
+    }
+}

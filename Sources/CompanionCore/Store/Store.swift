@@ -145,6 +145,11 @@ public struct GameRecord: Codable, Sendable, Identifiable, Equatable {
     public var context: GameContext?
     /// Own observations keyed by minute. No entry means the local client missed that checkpoint.
     public var checkpoints: [Int: FarmCheckpoint]?
+    public var score: Scoreline?
+    public var queueID: Int?
+    public var rank: RankedResult?
+    public var timeline: ReviewTimeline?
+    public var confirmedByClient: Bool?
 
     public init(id: String, date: Date, champion: String, role: Role?, win: Bool?, goalResult: GoalProgress?,
                 deaths: [DeathEvent], durationSec: Double, isVoid: Bool, context: GameContext? = nil) {

@@ -84,6 +84,10 @@ final class GameSession {
         var record = GameRecord(id: id, date: startDate, champion: champion, role: role, win: win,
                           goalResult: goalResult, deaths: sortedDeaths, durationSec: duration, isVoid: isVoid,
                           context: GameContext(snapshot: last, spikes: spikeLog))
+        if let scores = last.me?.scores, scores.hasCreepScore {
+            record.score = Scoreline(kills: scores.kills, deaths: scores.deaths,
+                                     assists: scores.assists, cs: scores.creepScore)
+        }
         if !checkpoints.isEmpty { record.checkpoints = checkpoints }
         return record
     }

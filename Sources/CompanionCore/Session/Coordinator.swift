@@ -48,7 +48,7 @@ public final class Coordinator {
     /// wins/losses of the most recent play session from local records (games < 45 min apart); nil if none.
     public private(set) var lastSession: (wins: Int, losses: Int)?
     /// the review to show right now: set when the end-of-game flow starts (and the game process is gone) for a game
-    /// with deaths, cleared by review lifecycle when that flow is left or league closes, or by dismiss review().
+    /// with a score or deaths, cleared by review lifecycle when that flow is left or league closes, or by dismiss review().
     /// the record itself stays in `records` either way (see latest reviewable record).
     public private(set) var pendingReview: GameRecord?
     public private(set) var itemCatalog: ItemCatalog?
@@ -127,6 +127,7 @@ public final class Coordinator {
     @ObservationIgnored private var finishedLatch = false
     /// the finished game whose review belongs to the current end-of-game flow (see sync review).
     @ObservationIgnored private var reviewCandidateID: String?
+    @ObservationIgnored private let reviewLoader = ReviewLoader()
     @ObservationIgnored private var lastFinishedRoster: String?
     @ObservationIgnored private var session: GameSession?
     @ObservationIgnored private var engine: CounterBuildEngine?
@@ -185,6 +186,7 @@ public final class Coordinator {
 
     /// cancels every task (app termination, tests).
     public func stop() {
+        reviewLoader.cancel()
         for task in [clientTask, liveTask, spikeTask, prefetchTask, catalogTask, tiltTask, bootTask] { task?.cancel() }
         clientTask = nil
         liveTask = nil
@@ -206,6 +208,7 @@ public final class Coordinator {
 
         if clientOpened { beginClientSession() }
         if !clientRunning {
+            reviewLoader.cancel()
             client = nil
             lcuPhase = nil
             if queueStartedAt != nil { queueStartedAt = nil }
@@ -258,7 +261,7 @@ public final class Coordinator {
         closeReview()
     }
 
-    /// the most recent stored game with at least one death: what "review last game" reopens. closing the review
+    /// the most recent stored game with a score or death log: what "review last game" reopens. closing the review
     /// window never removes it.
     public var latestReviewableRecord: GameRecord? {
         ReviewLifecycle.latestReviewable(in: records)
@@ -267,6 +270,7 @@ public final class Coordinator {
     /// deletes the game history (records and everything derived from it); settings stay. the review window
     /// closes, the streak, session and death-cause stats reset. queued store writes finish first.
     public func purgeHistory() {
+        reviewLoader.cancel()
         records = []
         reviewCandidateID = nil
         pendingReview = nil
@@ -591,6 +595,7 @@ private extension Coordinator {
         if finishedLatch, roster == lastFinishedRoster { return nil }
         finishedLatch = false
         let game = newSession(s, me: me, roster: roster, gameTime: gameTime)
+        reviewLoader.cancel()
         session = game
         goalProgress = nil
         if s.isHowlingAbyss { onHowlingAbyssGame?(s.gameData?.gameMode ?? "") }
@@ -785,7 +790,15 @@ private extension Coordinator {
         let record = game.makeRecord(finalSnapshot: last, goal: settings.effectiveGoal(), catalog: itemCatalog)
         save(record)
         // shown by sync review once the game process has exited and the end-of-game flow is on screen.
-        reviewCandidateID = record.deaths.isEmpty ? nil : record.id
+        reviewCandidateID = record.canReview ? record.id : nil
+        if !record.isVoid, let source = client as? PostGameSource,
+           let key = championCatalog?.champion(id: record.champion)?.key {
+            reviewLoader.load(record, championKey: key, client: source, sleep: sleep) { [weak self] updated in
+                guard let self, self.records.contains(where: { $0.id == updated.id }) else { return }
+                self.save(updated)
+                if self.pendingReview?.id == updated.id { self.pendingReview = updated }
+            }
+        }
         resetAfterGame(game, goalResult: record.goalResult)
     }
 
@@ -819,7 +832,7 @@ private extension Coordinator {
             return
         }
         guard let record = records.first(where: { $0.id == id }), pendingReview?.id != id,
-              ReviewLifecycle.shouldShow(phase: phase, hasReviewableRecord: !record.deaths.isEmpty,
+              ReviewLifecycle.shouldShow(phase: phase, hasReviewableRecord: record.canReview,
                                          gameProcessRunning: gameRunning) else { return }
         pendingReview = record
     }
