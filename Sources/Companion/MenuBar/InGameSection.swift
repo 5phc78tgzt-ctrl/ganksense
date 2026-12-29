@@ -47,7 +47,7 @@ struct InGameSection: View {
             }
 
             GlassSection {
-                if let s = coordinator.suggestion {
+                if let s = coordinator.displaySuggestion {
                     SuggestionSummary(suggestion: s, iconURL: model.itemIconURL(s.next.id))
                 } else {
                     Text(coordinator.snapshot == nil ? "Loading game data" : "No build suggestion yet")

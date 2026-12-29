@@ -113,6 +113,14 @@ public final class Coordinator {
     @ObservationIgnored var namesTask: Task<Void,Never>?
     @ObservationIgnored var namesVersion: String?
     package internal(set) var localItemNames = [Int:String]()
+    package var displaySuggestion: BuildSuggestion? {
+        guard var value = suggestion else { return nil }
+        value.next.name = displayItem(value.next)
+        if let then = value.then { value.then?.name = displayItem(then) }
+        if let option = value.optionalComponent { value.optionalComponent?.name = displayItem(option) }
+        return value
+    }
+
     package func displayItem(_ item: ItemRef) -> String { localItemNames[item.id] ?? item.name }
     /// primary likely-cause counts over the deaths of the 20 most recent games (death analyzer; "unclear" included).
     public internal(set) var deathCauseStats: [DeathCause: Int] = [:]

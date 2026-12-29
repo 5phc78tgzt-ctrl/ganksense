@@ -72,7 +72,7 @@ struct InGameSettings: View {
             }
             Toggle("Show overlay", isOn: model.setting(\.overlayEnabled)).toggleStyle(.switch)
             Picker("Preset", selection: model.setting(\.overlayPreset)) {
-                ForEach(OverlayPreset.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+                ForEach(OverlayPreset.allCases, id: \.self) { Text(LocalizedStringKey($0.rawValue.capitalized)).tag($0) }
             }
             Slider(value: model.setting(\.overlayScale), in: 0.92...1.3, step: 0.02) { Text("Size") }
             HStack {
@@ -82,7 +82,7 @@ struct InGameSettings: View {
                         settings.togglePin(card)
                         model.coordinator.updateSettings(settings)
                     } label: {
-                        Label(card.title, systemImage: model.coordinator.settings.persistentCards.contains(card) ? "pin.fill" : "pin")
+                        Label(LocalizedStringKey(card.title), systemImage: model.coordinator.settings.persistentCards.contains(card) ? "pin.fill" : "pin")
                     }.help(card.title)
                 }
             }

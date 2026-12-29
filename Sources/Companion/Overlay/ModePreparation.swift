@@ -36,7 +36,7 @@ struct ARAMColumn: View {
                 Text("ARAM · Start").leagueLabel(color: LeagueTheme.gold)
                 ForEach(Array((model.shownBuild?.starter ?? []).enumerated()), id: \.offset) { _, id in
                     ItemIcon(url: model.itemIconURL(id), size: 24, frameColor: LeagueTheme.bronze)
-                        .help(model.coordinator.itemCatalog?.item(id)?.name ?? "")
+                        .help(model.coordinator.localItemNames[id] ?? model.coordinator.itemCatalog?.item(id)?.name ?? "")
                 }
             }
             if !model.coordinator.benchRecords.isEmpty {

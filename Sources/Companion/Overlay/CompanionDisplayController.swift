@@ -302,7 +302,7 @@ private struct CompanionBoard: View {
                 else if let lead = c.goldLead { GoldLeadCard(lead: lead) }
             }.frame(width: 298)
             VStack(alignment: .leading, spacing: 8) {
-                if let buy = c.suggestion {
+                if let buy = c.displaySuggestion {
                     NextBuyCard(suggestion: buy, iconURL: model.itemIconURL(buy.next.id),
                                 thenIconURL: buy.then.flatMap { model.itemIconURL($0.id) }, why: c.teamPlan?.why)
                 } else {
@@ -364,7 +364,7 @@ private struct CompanionBoard: View {
                         Text("Purchase queue").leagueLabel(color: LeagueTheme.gold)
                         ForEach(Array(c.itemQueue.prefix(3)), id: \.id) { item in
                             HStack {
-                                Text(item.name).lineLimit(1)
+                                Text(c.displayItem(item)).lineLimit(1)
                                 Spacer()
                                 Text(c.itemOptions.contains(item) ? "\(item.cost)g" : "Currently unavailable").monospacedDigit().foregroundStyle(LeagueTheme.gold)
                             }
@@ -379,7 +379,7 @@ private struct CompanionBoard: View {
     private func mostValuableItem(_ row: MatchRow) -> String? {
         guard let catalog = c.itemCatalog else { return nil }
         return row.items.compactMap { catalog.item($0) }.filter { $0.goldTotal > 0 }
-            .max { $0.goldTotal < $1.goldTotal }?.name
+            .max { $0.goldTotal < $1.goldTotal }.map { c.localItemNames[$0.id] ?? $0.name }
     }
 
     private func roster(_ title: String, players: [Player]) -> some View {
@@ -409,7 +409,7 @@ private struct CompanionBoard: View {
                     HStack(spacing: 4) {
                         ForEach(Array(row.items.enumerated()), id: \.offset) { _, id in
                             ItemIcon(url: model.itemIconURL(id), size: 23, frameColor: LeagueTheme.bronze,
-                                     itemName: c.itemCatalog?.item(id)?.name ?? String(id))
+                                     itemName: c.localItemNames[id] ?? c.itemCatalog?.item(id)?.name ?? String(id))
                         }
                         if let name = mostValuableItem(row) {
                             Text(name).font(.caption).foregroundStyle(LeagueTheme.muted)
@@ -486,7 +486,7 @@ private struct CompanionBoard: View {
                 ForEach(Array(ids.enumerated()), id: \.offset) { _, id in
                     HStack {
                         ItemIcon(url: model.itemIconURL(id), size: 36, frameColor: LeagueTheme.gold)
-                        Text(c.itemCatalog?.item(id)?.name ?? "Item \(id)").font(.callout.weight(.medium))
+                        Text(c.localItemNames[id] ?? c.itemCatalog?.item(id)?.name ?? "Item \(id)").font(.callout.weight(.medium))
                     }
                 }
             }
@@ -500,7 +500,7 @@ private struct CompanionBoard: View {
                     MatchInsightsCard(insights: info, comparison: c.liveComparison)
                 }
                 if let pace = c.livePace { PaceCard(pace: pace, expanded: true) }
-                if let buy = c.suggestion {
+                if let buy = c.displaySuggestion {
                     NextBuyCard(suggestion: buy, iconURL: model.itemIconURL(buy.next.id),
                                 thenIconURL: buy.then.flatMap { model.itemIconURL($0.id) }, why: c.teamPlan?.why)
                     if let catalog = c.itemCatalog, let me = snapshot.me {
@@ -508,7 +508,7 @@ private struct CompanionBoard: View {
                         ForEach(Array(parts.enumerated()), id: \.offset) { _, item in
                             HStack {
                                 ItemIcon(url: model.itemIconURL(item.id), size: 26, frameColor: LeagueTheme.bronze)
-                                Text(item.name)
+                                Text(c.displayItem(item))
                                 Spacer()
                                 Text("\(item.cost)g").monospacedDigit().foregroundStyle(LeagueTheme.gold)
                             }

@@ -128,7 +128,7 @@ private struct ItemSetRow: View {
             Text(build.source == .template ? "Built-in" : "OP.GG").leagueLabel(color: LeagueTheme.gold)
             ForEach(Array(build.core.prefix(5).enumerated()), id: \.offset) { _, id in
                 ItemIcon(url: model.itemIconURL(id), size: 24, frameColor: LeagueTheme.gold)
-                    .help(model.coordinator.itemCatalog?.item(id)?.name ?? "")
+                    .help(model.coordinator.localItemNames[id] ?? model.coordinator.itemCatalog?.item(id)?.name ?? "")
             }
             Button(saved ? "Items saved" : status == .applyingItems ? "Saving…" : "Apply items") {
                 model.applyItems()

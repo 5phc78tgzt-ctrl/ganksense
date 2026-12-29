@@ -136,14 +136,14 @@ struct MatchDashboard: View {
                 Spacer()
                 Menu("Add item") {
                     ForEach(c.itemOptions, id: \.id) { item in
-                        Button("\(item.name) · \(item.cost)g") { c.queueItem(item.id) }
+                        Button("\(c.displayItem(item)) · \(item.cost)g") { c.queueItem(item.id) }
                             .disabled(c.itemQueue.contains(item))
                     }
                 }
                 .fixedSize()
                 .disabled(c.itemQueue.count >= 6 || c.itemOptions.isEmpty)
             }
-            if c.itemQueue.isEmpty, let suggestion = c.suggestion {
+            if c.itemQueue.isEmpty, let suggestion = c.displaySuggestion {
                 Text("Automatic plan · " + ([suggestion.next.name] + [suggestion.then?.name].compactMap { $0 }).joined(separator: " → "))
                     .foregroundStyle(LeagueTheme.teal).lineLimit(2)
             }
@@ -152,7 +152,7 @@ struct MatchDashboard: View {
             ForEach(c.itemQueue, id: \.id) { item in
                 HStack {
                     ItemIcon(url: model.itemIconURL(item.id), size: 24, frameColor: LeagueTheme.gold)
-                    Text(item.name)
+                    Text(c.displayItem(item))
                     if c.suggestion?.next.id == item.id {
                         Text("Next").foregroundStyle(LeagueTheme.teal)
                     } else if !c.itemOptions.contains(item) {
@@ -195,7 +195,7 @@ struct MatchDashboard: View {
             HStack(spacing: 3) {
                 ForEach(Array(row.items.enumerated()), id: \.offset) { _, id in
                     ItemIcon(url: model.itemIconURL(id), size: 24, frameColor: LeagueTheme.bronze)
-                        .help(c.itemCatalog?.item(id)?.name ?? "Item \(id)")
+                        .help(c.localItemNames[id] ?? c.itemCatalog?.item(id)?.name ?? "Item \(id)")
                 }
             }
         }.lineLimit(1).minimumScaleFactor(0.75)

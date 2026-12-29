@@ -86,3 +86,9 @@ The [26.1 patch notes](https://www.leagueoflegends.com/en-us/news/game-updates/p
 The HUD has one brief event slot. It can show a public objective, a numbers advantage, a component crossing the wallet threshold, a lane or jungle spike, or a remembered OP.GG skill priority when a point is unspent. The priority is the matching draft order. Disable this hint with Skill priority. No keystroke or ping is sent.
 
 CI exports fixture renders in the macos-preview-screens artifact. These are isolated SwiftUI views with neutral backgrounds. Check them against League on hardware before treating them as proof of window visibility.
+
+## Language and fixture images
+
+The settings, card names and many controls use the system language in English and German. Shopping labels use the League client's item language when the matching Data Dragon catalog is available. If a translation is missing the app keeps the reference name and the original item ID. Some tips and public provider text remain in English.
+
+The macOS CI artifact named macos-preview-screens includes Lane, Shop, Death, Tab, quick settings, Comps, comp detail and TFT reference scenes. It contains light and dark renders at 1440×900, 1512×982, 1920×1080, 2560×1440 and 3440×1440. See the [Mac checks](preview9-checklist.md) for what still needs to be tested with a game open.
