@@ -296,7 +296,7 @@ private struct GeneralSettings: View {
 
     private var privacy: some View {
         SettingsSection(header: "Privacy") {
-            Text("Stored on your Mac only: settings and your game history (date, champion, role, result, goal result, deaths with time and killer champion), none of it sent to ganksense. Downloads: Riot data, OP.GG builds and the ganksense.app version check, if enabled.")
+            Text("Stored on your Mac only: settings and your game history (date, champion, role, result, goal result, deaths with time and killer champion, champions, spells and positions of both teams, times of kills and objectives), none of it sent to ganksense. Downloads: Riot data, OP.GG builds and the ganksense.app version check, if enabled.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -322,17 +322,17 @@ private struct GeneralSettings: View {
             RowDivider()
             SettingRow(title: "Game history",
                        hint: deleted ? "Deleted." : "Settings are kept.") {
-                Button("Delete all data…", role: .destructive) { confirmDelete = true }
+                Button("Delete game history and caches…", role: .destructive) { confirmDelete = true }
             }
         }
-        .alert("Delete all data?", isPresented: $confirmDelete) {
+        .alert("Delete game history and caches?", isPresented: $confirmDelete) {
             Button("Delete", role: .destructive) {
                 model.deleteAllData()
                 deleted = true
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This deletes your game history (every recorded game with its deaths and goal results) and downloaded caches (item and champion data, build suggestions). Your settings are kept. This cannot be undone.")
+            Text("This deletes your game history (every recorded game with its deaths, goal result, teams and events) and downloaded caches (item and champion data, build suggestions). Your settings are kept. This cannot be undone.")
         }
     }
 
