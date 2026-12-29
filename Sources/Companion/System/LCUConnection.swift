@@ -124,3 +124,39 @@ final class CurrentPatchOPGG: BaseBuildSource, ChampSelectAdviceSource, Champion
                                                                            region: region)
     }
 }
+
+extension LCUConnection: PostGameSource {
+    func result(for record: GameRecord, championKey: Int) async -> ClientResult? {
+        guard let c = try? connected() else { return nil }
+        return await c.result(for: record, championKey: championKey)
+    }
+
+    func timeline(for game: ClientResult) async -> TimelineResult? {
+        guard let c = try? connected() else { return nil }
+        return await c.timeline(for: game)
+    }
+
+    func rankedResult(for game: ClientResult) async -> RankedResult? {
+        guard let c = try? connected() else { return nil }
+        return await c.rankedResult(for: game)
+    }
+}
+
+extension LCUConnection: HistorySource {
+    func historyPage(offset: Int, catalog: ChampionCatalog) async -> HistoryPage? {
+        guard let c = try? connected() else { return nil }
+        return await c.historyPage(offset: offset, catalog: catalog)
+    }
+}
+
+extension LCUConnection: PaceSource {
+    func paceQueue() async -> Int? {
+        guard let c = try? connected() else { return nil }
+        return await c.paceQueue()
+    }
+
+    func nextTierPace(role: Role, queue: Int, tier: String?) async -> TierPace? {
+        guard let c = try? connected() else { return nil }
+        return await c.nextTierPace(role: role, queue: queue, tier: tier)
+    }
+}

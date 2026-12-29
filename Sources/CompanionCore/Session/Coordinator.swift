@@ -35,6 +35,10 @@ public final class Coordinator {
     public private(set) var threat: ThreatProfile?
     /// live goal badge; after the game, the final (latched) result until the next game starts.
     public private(set) var goalProgress: GoalProgress?
+    @ObservationIgnored private var paceReady = false
+    public private(set) var livePace: LivePace?
+    public private(set) var paceTimeline: PaceTimeline?
+    public private(set) var liveComparison: String?
     /// at most one alert; each shows for spike alert duration (4 s), further alerts queue.
     public private(set) var spikeAlerts: [SpikeAlert] = []
     /// informational enemy-jungler line (coarse, changes rarely); nil when unknown, stale or disabled.
@@ -48,7 +52,7 @@ public final class Coordinator {
     /// wins/losses of the most recent play session from local records (games < 45 min apart); nil if none.
     public private(set) var lastSession: (wins: Int, losses: Int)?
     /// the review to show right now: set when the end-of-game flow starts (and the game process is gone) for a game
-    /// with deaths, cleared by review lifecycle when that flow is left or league closes, or by dismiss review().
+    /// with a score or deaths, cleared by review lifecycle when that flow is left or league closes, or by dismiss review().
     /// the record itself stays in `records` either way (see latest reviewable record).
     public private(set) var pendingReview: GameRecord?
     public private(set) var itemCatalog: ItemCatalog?
@@ -59,6 +63,10 @@ public final class Coordinator {
 
     /// all stored games, oldest first.
     public private(set) var records: [GameRecord] = []
+    public private(set) var importingHistory = false
+    public private(set) var importStatus: String?
+    @ObservationIgnored private var importTask: Task<Void, Never>?
+    @ObservationIgnored private var historyOffset = 0
     public private(set) var championCatalog: ChampionCatalog?
     /// last champ select pick/role read from the client.
     public private(set) var champSelectInfo: ChampSelectInfo?
@@ -127,6 +135,7 @@ public final class Coordinator {
     @ObservationIgnored private var finishedLatch = false
     /// the finished game whose review belongs to the current end-of-game flow (see sync review).
     @ObservationIgnored private var reviewCandidateID: String?
+    @ObservationIgnored private let reviewLoader = ReviewLoader()
     @ObservationIgnored private var lastFinishedRoster: String?
     @ObservationIgnored private var session: GameSession?
     @ObservationIgnored private var engine: CounterBuildEngine?
@@ -185,6 +194,8 @@ public final class Coordinator {
 
     /// cancels every task (app termination, tests).
     public func stop() {
+        reviewLoader.cancel()
+        cancelImport()
         for task in [clientTask, liveTask, spikeTask, prefetchTask, catalogTask, tiltTask, bootTask] { task?.cancel() }
         clientTask = nil
         liveTask = nil
@@ -195,6 +206,7 @@ public final class Coordinator {
         bootTask = nil
         session?.baseFetch?.cancel()
         session?.augmentFetch?.cancel()
+        session?.paceFetch?.cancel()
     }
 
     public func leagueProcessChanged(clientRunning: Bool, gameRunning: Bool) {
@@ -206,6 +218,8 @@ public final class Coordinator {
 
         if clientOpened { beginClientSession() }
         if !clientRunning {
+            reviewLoader.cancel()
+            cancelImport()
             client = nil
             lcuPhase = nil
             if queueStartedAt != nil { queueStartedAt = nil }
@@ -214,6 +228,13 @@ public final class Coordinator {
         if gameStarted { finishedLatch = false }
         if gameExited { handleGameProcessExit() }
         reconcile()
+    }
+
+    /// Only render while Tab is held. During normal play the comparison stays hidden even for alerts.
+    public var personalComparison: String? {
+        guard let snapshot, let game = session else { return nil }
+        return PersonalPace.line(snapshot: snapshot, champion: game.champion, role: game.role,
+                                 records: records, catalog: itemCatalog, gold: settings.goal?.preset == .goldAt15)
     }
 
     public func setGoal(_ goal: Goal?) {
@@ -234,7 +255,8 @@ public final class Coordinator {
         persist { store in await store.save(s) }
         if old.tilt != s.tilt { evaluateTilt() }
         if old.showJunglerLine != s.showJunglerLine, !s.showJunglerLine { jungler = nil }
-        if old.showGoldLead != s.showGoldLead, let game = session, snapshot != nil { recompute(game) }
+        if old.practiceRates != s.practiceRates || old.showGoldLead != s.showGoldLead,
+           let game = session, snapshot != nil { recompute(game) }
         if old.goal != s.goal || old.goalTargets != s.goalTargets || old.goalMinutes != s.goalMinutes, let game = session {
             game.goalLatched = nil
             game.goalBefore = nil
@@ -251,7 +273,7 @@ public final class Coordinator {
         closeReview()
     }
 
-    /// the most recent stored game with at least one death: what "review last game" reopens. closing the review
+    /// the most recent stored game with a score or death log: what "review last game" reopens. closing the review
     /// window never removes it.
     public var latestReviewableRecord: GameRecord? {
         ReviewLifecycle.latestReviewable(in: records)
@@ -260,11 +282,55 @@ public final class Coordinator {
     /// deletes the game history (records and everything derived from it); settings stay. the review window
     /// closes, the streak, session and death-cause stats reset. queued store writes finish first.
     public func purgeHistory() {
+        reviewLoader.cancel()
+        cancelImport()
         records = []
+        if let game = session, let snapshot, paceReady {
+            game.paceTimelineDirty = true
+            updatePace(game, snapshot)
+        }
         reviewCandidateID = nil
         pendingReview = nil
         persist { store in await store.purgeHistory() }
         recomputeHistoryStats()
+    }
+
+    private func cancelImport() {
+        importTask?.cancel()
+        importTask = nil
+        importingHistory = false
+        historyOffset = 0
+        importStatus = nil
+    }
+
+    /// Explicit, paged import. A purge cancels in-flight reads. Never repopulate deleted games on launch.
+    public func importOlderGames() {
+        guard !importingHistory, phase != .inGame else { return }
+        guard let source = client as? HistorySource, let catalog = championCatalog else {
+            importStatus = "Open the League client to import games."
+            return
+        }
+        importingHistory = true
+        importStatus = nil
+        let offset = historyOffset
+        importTask = Task { [weak self] in
+            let page = await source.historyPage(offset: offset, catalog: catalog)
+            guard !Task.isCancelled, let self else { return }
+            self.importingHistory = false
+            guard let page else {
+                self.importStatus = "The client could not load history. Try again."
+                return
+            }
+            let added = page.additions(to: self.records)
+            if !added.isEmpty {
+                self.records = (self.records + added).sorted { $0.date < $1.date }
+                self.persist { store in await store.append(contentsOf: added) }
+                self.recomputeHistoryStats()
+            }
+            self.historyOffset = page.count < 20 ? 0 : offset + page.count
+            let end = page.count < 20 ? " End of available history." : ""
+            self.importStatus = "Added \(added.count) games from \(page.count) matches." + end
+        }
     }
 
     /// the data dragon snapshot shipped in the bundle (offline fallback and demo).
@@ -357,6 +423,7 @@ private extension Coordinator {
         // crash or quit mid-game: keep the game, hide the overlay, wait for reconnect or the client.
         game.suspended = true
         snapshot = nil
+        clearPace()
     }
 
     /// starts and stops the loops for the current process and client state, then derives the phase.
@@ -497,6 +564,10 @@ private extension Coordinator {
         }
         guard !Task.isCancelled else { return }
         handlePhase(p)
+        // The game can start before client discovery completes.
+        if let game = session, let snapshot, game.paceFetch == nil, client is PaceSource, paceReady {
+            updatePace(game, snapshot)
+        }
         await handleMatchmaking(p, client: client)
         guard !Task.isCancelled else { return }
         guard p == .champSelect, let info = try? await client.champSelect(), !Task.isCancelled else { return }
@@ -525,12 +596,14 @@ private extension Coordinator {
 private extension Coordinator {
     func handleNotReady() {
         notRunningStreak = 0
+        clearPace()
         guard !liveResponding else { return }
         liveResponding = true
         reconcile()
     }
 
     func handleNotRunning() {
+        clearPace()
         guard let game = session, game.lastSnapshot != nil, !game.suspended else {
             if liveResponding {
                 liveResponding = false
@@ -548,12 +621,12 @@ private extension Coordinator {
 
     func handleSnapshot(_ s: LiveGameSnapshot) {
         notRunningStreak = 0
-        let clock = (s.gameData?.gameTime ?? 0) > 0
-        if clock != gameClockRunning { gameClockRunning = clock }
-        guard s.isReady, let me = s.me else {
+        guard s.isReady, let gameTime = s.gameData?.gameTime, let me = s.me else {
             handleNotReady()
             return
         }
+        let clock = gameTime > 0
+        if clock != gameClockRunning { gameClockRunning = clock }
         // summoner's rift, the practice tool and howling abyss only: other modes (arena, custom maps) get no session.
         // only summoner's rift is recorded (goal result, death review, history entry).
         guard s.hasLiveFeatures else {
@@ -562,13 +635,16 @@ private extension Coordinator {
             reconcile()
             return
         }
-        let gameTime = s.gameData?.gameTime ?? 0
         guard let game = trackedSession(for: s, me: me, gameTime: gameTime) else { return }
-        game.ingest(s, gameTime: gameTime)
+        game.ingest(s, gameTime: gameTime, catalog: itemCatalog)
+        let resuming = !paceReady
+        paceReady = true
         liveResponding = true
         if s != snapshot {
             snapshot = s
             recompute(game)
+        } else if resuming || game.paceTimelineDirty {
+            updatePace(game, s)
         }
         reconcile()
     }
@@ -584,6 +660,8 @@ private extension Coordinator {
         if finishedLatch, roster == lastFinishedRoster { return nil }
         finishedLatch = false
         let game = newSession(s, me: me, roster: roster, gameTime: gameTime)
+        reviewLoader.cancel()
+        cancelImport()
         session = game
         goalProgress = nil
         if s.isHowlingAbyss { onHowlingAbyssGame?(s.gameData?.gameMode ?? "") }
@@ -625,8 +703,64 @@ private extension Coordinator {
               sleep: sleep)
     }
 
+    func clearPace() {
+        guard paceReady else { return }
+        paceReady = false
+        livePace = nil
+        paceTimeline = nil
+        liveComparison = nil
+    }
+
+    func updatePace(_ game: GameSession, _ s: LiveGameSnapshot) {
+        guard paceReady else { return }
+        let role = s.me?.position.flatMap(Role.init(livePosition:))
+        if game.paceRole != role {
+            game.paceFetch?.cancel()
+            game.paceFetch = nil
+            game.tierPace = nil
+            game.paceRole = role
+            game.paceTimelineDirty = true
+        }
+        if s.isSummonersRift, let role, let source = client as? PaceSource, game.paceFetch == nil {
+            game.paceFetch = Task { [weak self, weak game, sleep] in
+                for delay in [0, 10, 30] {
+                    if delay > 0 {
+                        do { try await sleep(.seconds(delay)) } catch { return }
+                    }
+                    guard !Task.isCancelled, let self, let game, self.session === game else { return }
+                    guard let queue = await source.paceQueue() else { continue }
+                    guard !Task.isCancelled, self.session === game else { return }
+                    if game.paceQueue != queue {
+                        game.paceQueue = queue
+                        game.paceTimelineDirty = true
+                        if let current = self.snapshot { self.updatePace(game, current) }
+                    }
+                    guard queue == 420 || queue == 440 else { return }
+                    let result = await source.nextTierPace(role: role, queue: queue, tier: nil)
+                    guard !Task.isCancelled, self.session === game, game.paceRole == role else { return }
+                    if let result {
+                        game.tierPace = result
+                        if let current = self.snapshot { self.updatePace(game, current) }
+                        return
+                    }
+                }
+            }
+        }
+        let comparison = Performance.live(s, target: game.tierPace)
+        if liveComparison != comparison { liveComparison = comparison }
+        let pace = LivePace.make(s, queue: game.paceQueue, tier: game.tierPace, catalog: itemCatalog,
+                                 records: records, rates: settings.practiceRates)
+        if livePace != pace { livePace = pace }
+        if game.paceTimelineDirty || (paceTimeline == nil && !game.paceMinutes.isEmpty) {
+            paceTimeline = PaceTimeline.make(minutes: game.paceMinutes, role: role, queue: game.paceQueue,
+                                             tier: game.tierPace, history: records)
+            game.paceTimelineDirty = false
+        }
+    }
+
     func recompute(_ game: GameSession) {
         guard let s = snapshot else { return }
+        updatePace(game, s)
         advisor.inGame(s, env: adviceEnv)
         if let engine { updateBuildOutputs(game, snapshot: s, engine: engine) }
         // independent of the engine; assign only on change so an unchanged line never invalidates observers.
@@ -749,6 +883,7 @@ private extension Coordinator {
         advisor.reset()
         scout.clearData()
         snapshot = nil
+        clearPace()
         suggestion = nil
         threat = nil
         jungler = nil
@@ -768,6 +903,7 @@ private extension Coordinator {
     func finalize() {
         guard let game = session else { return }
         session = nil
+        game.paceFetch?.cancel()
         game.baseFetch?.cancel()
         game.augmentFetch?.cancel()
         guard let last = game.lastSnapshot else { return }
@@ -778,7 +914,15 @@ private extension Coordinator {
         let record = game.makeRecord(finalSnapshot: last, goal: settings.effectiveGoal(), catalog: itemCatalog)
         save(record)
         // shown by sync review once the game process has exited and the end-of-game flow is on screen.
-        reviewCandidateID = record.deaths.isEmpty ? nil : record.id
+        reviewCandidateID = record.canReview ? record.id : nil
+        if !record.isVoid, let source = client as? PostGameSource,
+           let key = championCatalog?.champion(id: record.champion)?.key {
+            reviewLoader.load(record, championKey: key, client: source, sleep: sleep) { [weak self] updated in
+                guard let self, self.records.contains(where: { $0.id == updated.id }) else { return }
+                self.save(updated)
+                if self.pendingReview?.id == updated.id { self.pendingReview = updated }
+            }
+        }
         resetAfterGame(game, goalResult: record.goalResult)
     }
 
@@ -812,7 +956,7 @@ private extension Coordinator {
             return
         }
         guard let record = records.first(where: { $0.id == id }), pendingReview?.id != id,
-              ReviewLifecycle.shouldShow(phase: phase, hasReviewableRecord: !record.deaths.isEmpty,
+              ReviewLifecycle.shouldShow(phase: phase, hasReviewableRecord: record.canReview,
                                          gameProcessRunning: gameRunning) else { return }
         pendingReview = record
     }

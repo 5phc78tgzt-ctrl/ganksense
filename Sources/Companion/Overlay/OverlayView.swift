@@ -18,6 +18,7 @@ struct OverlayContent: Equatable {
     var augments: [AramAugment] = []
     /// item gold lead; drawn only while tab is held (or in a preview).
     var goldLead: GoldLead?
+    var comparison: String?
 
     var isEmpty: Bool {
         goal == nil && suggestion == nil && adShare == nil && spike == nil && jungler == nil && augments.isEmpty
@@ -75,7 +76,7 @@ struct OverlayView: View {
             if c.adShare != nil { m.append(.damage) }
             if c.spike != nil { m.append(.spike) }
             if c.jungler != nil { m.append(.jungler) }
-            if state.showGold, c.goldLead != nil { m.append(.gold) }
+            if state.showGold, c.goldLead != nil || c.comparison != nil { m.append(.gold) }
             if state.previewEndsAt != nil { m.append(.previewTimer) }
             return m
         }
@@ -157,6 +158,10 @@ struct OverlayView: View {
             if let end = state.previewEndsAt { PreviewTimer(end: end, total: OverlayController.previewDuration) }
         case .gold:
             if let gold = c.goldLead { GoldLeadCard(lead: gold) }
+            if let comparison = c.comparison {
+                Text(comparison).font(.system(size: 12 * state.scale)).lineLimit(2)
+                    .padding(8 * state.scale).leaguePanel(scale: state.scale)
+            }
         }
     }
 

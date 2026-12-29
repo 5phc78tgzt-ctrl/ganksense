@@ -133,6 +133,27 @@ private func realSleep(ms: Int) async {
         c.stop()
     }
 
+    @Test func missingDeadlineScoreDoesNotOverwriteTheLastReadingOrLatchAFailure() async throws {
+        let before = goalSnapshot(time: 599, cs: 69)
+        var gap = goalSnapshot(time: 600)
+        let partial = try decodeSnapshot(json: """
+        {"allPlayers":[{"championName":"Jinx","team":"ORDER","summonerName":"poopdog#swag","scores":{"kills":1}}]}
+        """)
+        gap.allPlayers[0] = try #require(partial.allPlayers.first)
+        let after = goalSnapshot(time: 601, cs: 71)
+        let end = goalSnapshot(time: 620, cs: 76, events: [GameEvent(id: 1, name: "GameEnd", time: 620)])
+        let c = makeCoordinator(live: ScriptedLive([.snap(before), .snap(gap), .snap(after), .snap(end)]))
+        c.start()
+        defer { c.stop() }
+        await c.waitForSettings()
+        c.setGoal(Goal(preset: .csAt10, target: 70))
+        c.leagueProcessChanged(clientRunning: false, gameRunning: true)
+        try #require(await eventually { c.records.count == 1 })
+        let result = try #require(c.records.first?.goalResult)
+        #expect(result.current == 70)
+        #expect(result.state == .achieved)
+    }
+
     @Test func crashAndReconnectKeepsOneGame() async throws {
         let live = ControlledLive()
         let client = FakeClient()

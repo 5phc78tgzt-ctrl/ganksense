@@ -296,7 +296,7 @@ private struct GeneralSettings: View {
 
     private var privacy: some View {
         SettingsSection(header: "Privacy") {
-            Text("Stored on your Mac only: settings and your game history (date, champion, role, result, goal result, deaths with time and killer champion), none of it sent to ganksense. Downloads: Riot data, OP.GG builds and the ganksense.app version check, if enabled.")
+            Text("Stored on your Mac only: settings and your game history (date, champion, role, result, goal result, queue, KDA, minute-by-minute CS, estimated gold and vision, gold earned, CC time, comparison rates, rank changes, death locations, lane differences, deaths with time and killer champion), none of it sent to ganksense. Downloads: Riot data, OP.GG builds and the ganksense.app version check, if enabled.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

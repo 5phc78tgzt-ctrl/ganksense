@@ -6,7 +6,7 @@ final class GameSession {
     let id: String
     let startDate: Date
     let champion: String
-    let role: Role?
+    private(set) var role: Role?
     let rosterKey: String
     var lastGameTime: Double
     var lastSnapshot: LiveGameSnapshot?
@@ -17,10 +17,19 @@ final class GameSession {
     var goalLatched: GoalProgress?
     /// last paced-goal reading at or before the goal's deadline (game time, raw value).
     var goalBefore: (t: Double, value: Double)?
+    var checkpoints: [Int: FarmCheckpoint] = [:]
     var spikes = SpikeDetector()
     /// enemy power spikes seen live, for the death-cause estimate.
     var spikeLog: [GameContext.Spike] = []
     var jungler = JunglerTracker()
+    private(set) var paceMinutes = [Int: PaceSample]()
+    var paceTimelineDirty = true
+    var paceRole: Role?
+    var paceQueue: Int?
+    var paceFetch: Task<Void, Never>?
+    var tierPace: TierPace? {
+        didSet { if tierPace != oldValue { paceTimelineDirty = true } }
+    }
     var base: BaseBuild?
     var baseFetch: Task<Void, Never>?
     var augmentsRequested = false
@@ -44,8 +53,26 @@ final class GameSession {
     }
 
     /// takes a ready summoner's rift snapshot of this game: deaths are keyed by event id, so replays never double-count.
-    func ingest(_ s: LiveGameSnapshot, gameTime: Double) {
+    func ingest(_ s: LiveGameSnapshot, gameTime: Double, catalog: ItemCatalog? = nil) {
+        if s.isRecordable, let me = s.me, (60...86400).contains(gameTime),
+           gameTime.truncatingRemainder(dividingBy: 60) <= 5 {
+            let minute = Int(gameTime / 60)
+            let reading = PaceSample.reading(s, me: me, catalog: catalog)
+            // A second poll can supply a missing row. Never overwrite a value on replay.
+            var sample = paceMinutes[minute] ?? PaceSample()
+            sample.cs = sample.cs ?? reading[.cs]
+            sample.gold = sample.gold ?? reading[.gold]
+            sample.vision = sample.vision ?? reading[.vision]
+            if sample != PaceSample(), sample != paceMinutes[minute] {
+                paceMinutes[minute] = sample
+                paceTimelineDirty = true
+                if FarmCheckpoint.minutes.contains(minute), let cs = sample.cs {
+                    checkpoints[minute] = FarmCheckpoint(cs: cs, gold: sample.gold)
+                }
+            }
+        }
         suspended = false
+        if let position = s.me?.position, let confirmed = Role(livePosition: position) { role = confirmed }
         lastSnapshot = s
         lastGameTime = gameTime
         for death in DeathRecorder.deaths(in: s) where deaths[death.id] == nil {
@@ -72,12 +99,24 @@ final class GameSession {
     func makeRecord(finalSnapshot last: LiveGameSnapshot, goal: Goal?, catalog: ItemCatalog?) -> GameRecord {
         let duration = last.gameData?.gameTime ?? lastGameTime
         let isVoid = duration < Coordinator.voidThreshold
-        let goalResult: GoalProgress? = isVoid ? nil : goalLatched ?? goal.map {
-            GoalTracker.evaluate($0, snapshot: last, catalog: catalog, final: true, before: goalBefore)
+        let goalResult: GoalProgress? = isVoid ? nil : goalLatched ?? goal.flatMap {
+            let result = GoalTracker.evaluate($0, snapshot: last, catalog: catalog, final: true, before: goalBefore)
+            // Missing final metrics neither break nor extend the goal streak.
+            return result.state == .pending ? nil : result
         }
         let sortedDeaths = deaths.values.sorted { ($0.time, $0.id) < ($1.time, $1.id) }
-        return GameRecord(id: id, date: startDate, champion: champion, role: role, win: win,
+        var record = GameRecord(id: id, date: startDate, champion: champion, role: role, win: win,
                           goalResult: goalResult, deaths: sortedDeaths, durationSec: duration, isVoid: isVoid,
                           context: GameContext(snapshot: last, spikes: spikeLog))
+        if let me = last.me, me.hasCreepScore, me.hasDeaths, me.hasTakedowns {
+            let scores = me.scores
+            record.score = Scoreline(kills: scores.kills, deaths: scores.deaths,
+                                     assists: scores.assists, cs: scores.creepScore)
+        }
+        record.queueID = paceQueue
+        if tierPace?.role == role { record.tierPace = tierPace }
+        if !paceMinutes.isEmpty { record.paceMinutes = paceMinutes }
+        if !checkpoints.isEmpty { record.checkpoints = checkpoints }
+        return record
     }
 }
