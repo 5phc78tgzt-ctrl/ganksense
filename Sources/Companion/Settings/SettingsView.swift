@@ -343,6 +343,7 @@ private struct GeneralSettings: View {
 }
 
 private struct OverlaySettings: View {
+    @State private var arranging = false
     let model: AppModel
 
     var body: some View {
@@ -361,12 +362,23 @@ private struct OverlaySettings: View {
                 SettingSwitch(isOn: model.setting(\.showWhileHoldingTab))
             }
             RowDivider()
-            SettingRow(title: "Show gold lead",
-                       hint: "While holding Tab: item gold, your team and lane against the enemy. An estimate from items owned.") {
+            SettingRow(title: "Show item value",
+                       hint: "Compare team and lane item values on Tab. An estimate from items owned.") {
                 SettingSwitch(isOn: model.setting(\.showGoldLead))
             }
         }
         SettingsSection(header: "Appearance") {
+            SettingRow(title: "Content") {
+                Picker("Content", selection: model.setting(\.overlayPreset)) {
+                    ForEach(OverlayPreset.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+                }.labelsHidden()
+            }
+            RowDivider()
+            SettingRow(title: "Card order", hint: "Separate layouts for Rift and ARAM.") {
+                Button("Arrange overlay") { arranging = true }
+                    .sheet(isPresented: $arranging) { CardOrder(model: model) }
+            }
+            RowDivider()
             SettingRow(title: "Position") {
                 Picker("", selection: model.setting(\.overlayCorner)) {
                     ForEach(OverlayAnchor.allCases, id: \.self) { anchor in
@@ -513,5 +525,45 @@ private struct TiltSettingsView: View {
                 model.coordinator.updateSettings(s)
             }
         )
+    }
+}
+
+private struct CardOrder: View {
+    let model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var aram = false
+
+    var body: some View {
+        let binding = aram ? model.setting(\.aramOrder) : model.setting(\.riftOrder)
+        let cards = OverlayModule.ordered(binding.wrappedValue)
+        VStack(spacing: 12) {
+            Picker("Map", selection: $aram) {
+                Text("Rift").tag(false)
+                Text("ARAM").tag(true)
+            }.pickerStyle(.segmented)
+            Text("Drag a card onto another to change its place in the stack.").font(.callout)
+            ForEach(cards, id: \.self) { card in
+                HStack {
+                    Image(systemName: "line.3.horizontal").foregroundStyle(.secondary)
+                    Text(card.title)
+                    Spacer()
+                }
+                .padding(6).background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
+                .draggable(card.rawValue)
+                .dropDestination(for: String.self) { items, _ in
+                    guard let id = items.first, let item = OverlayModule(rawValue: id),
+                          let to = cards.firstIndex(of: card), item != card else { return false }
+                    var result = cards.filter { $0 != item }
+                    result.insert(item, at: to)
+                    binding.wrappedValue = result
+                    return true
+                }
+            }
+            HStack {
+                Button("Reset") { binding.wrappedValue = [] }
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+            }
+        }.padding(20).frame(width: 350)
     }
 }

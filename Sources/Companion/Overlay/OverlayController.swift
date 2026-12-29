@@ -29,8 +29,6 @@ final class OverlayController {
 
     private var lastNextID: Int?
     private var lastSpikeID: String?
-    private var lastDeaths: Int?
-    private var lastDeadAffordable = false
     private var lastJunglerKey: String?
     private var alertTimers: [OverlayAlert: AlertTimer] = [:]
     private var alertTasks: [OverlayAlert: Task<Void, Never>] = [:]
@@ -41,10 +39,9 @@ final class OverlayController {
         let a = ProcessInfo.processInfo.arguments
         return a.firstIndex(of: "--overlay-preview").map { $0 + 1 < a.count && a[$0 + 1] == "alerts" } ?? false
     }()
-    private var boosted = false
-    private var holdTask: Task<Void, Never>?
     private let tab = TabWatcher()
     private var tabHeld = false
+    private var lastGoalState: GoalState?
 
     private var shown = false
     private var panelAlpha: CGFloat = -1
@@ -53,7 +50,6 @@ final class OverlayController {
     private var placedKey: String?
     private var screenObserver: NSObjectProtocol?
 
-    static let boostDuration: Duration = .seconds(4)
     static let previewDuration: Duration = .seconds(5)
 
     init(model: AppModel) {
@@ -144,7 +140,7 @@ final class OverlayController {
             show(reason: "preview")
             refreshActive()
         } else if liveVisible, let snapshot = c.snapshot {
-            let content = OverlayContent(
+            var content = OverlayContent(
                 goal: c.goalProgress,
                 suggestion: c.suggestion?.quantizedForDisplay(),
                 nextIconURL: c.suggestion.flatMap { model.itemIconURL($0.next.id) },
@@ -154,7 +150,22 @@ final class OverlayController {
                 jungler: c.jungler,
                 augments: snapshot.isHowlingAbyss ? c.augments : [],
                 goldLead: c.goldLead)
-            detectTriggers(snapshot: snapshot, content: content, rawSuggestion: c.suggestion)
+            if let suggestion = c.suggestion, let catalog = c.itemCatalog, let me = snapshot.me {
+                let gold = snapshot.activePlayer?.currentGold ?? 0
+                let parts = ShoppingPlan.components(target: suggestion.next.id, catalog: catalog,
+                                                    inventory: me.items.map(\.itemID))
+                if suggestion.costRemaining == 0 { content.shopping = ["Can buy now · " + suggestion.next.name] }
+                else {
+                    content.shopping = parts.prefix(3).map {
+                        $0.name + " · " + String($0.cost) + (Double($0.cost) <= gold ? " · affordable" : "")
+                    }
+                }
+                if let alternative = suggestion.then { content.shopping.append("Also consider " + alternative.name) }
+                if let build = c.baseBuild {
+                    content.source = (build.source == .opgg ? "OP.GG" : "Built-in") + " · " + build.patch
+                }
+            }
+            detectTriggers(content: content)
             set(\.content, content)
             show(reason: "live")
             refreshActive()
@@ -220,8 +231,10 @@ final class OverlayController {
         }
     }
 
-    private func detectTriggers(snapshot: LiveGameSnapshot, content: OverlayContent, rawSuggestion: BuildSuggestion?) {
-        var fire = false
+    private func detectTriggers(content: OverlayContent) {
+        if let goal = content.goal, goal.state != lastGoalState,
+           goal.state == .achieved || goal.state == .failed { alert(.goal, seconds: 4) }
+        lastGoalState = content.goal?.state
         let nextID = content.suggestion?.next.id
         if let nextID, nextID != lastNextID { alert(.nextBuy, seconds: 4) }
         lastNextID = nextID
@@ -232,27 +245,16 @@ final class OverlayController {
         }
         lastSpikeID = spikeID
 
-        let me = snapshot.me
-        let deaths = me?.scores.deaths ?? 0
-        if let lastDeaths, deaths > lastDeaths { fire = true }
-        lastDeaths = deaths
-
-        let deadAffordable = (me?.isDead ?? false) && (rawSuggestion.map { $0.costRemaining <= 0 } ?? false)
-        if deadAffordable, !lastDeadAffordable { fire = true }
-        lastDeadAffordable = deadAffordable
-
         // a fresh sighting (new place, seen just now) or the jungler's death pops the line; age ticks don't.
         let junglerKey = content.jungler.flatMap(Self.alertKey)
         if let junglerKey, junglerKey != lastJunglerKey { alert(.jungler, seconds: 4) }
         if content.jungler == nil || junglerKey != nil { lastJunglerKey = junglerKey }
 
-        if fire { boost() }
     }
 
     private func resetEdges() {
-        lastNextID = nil; lastSpikeID = nil; lastDeaths = nil; lastDeadAffordable = false; lastJunglerKey = nil
-        holdTask?.cancel(); holdTask = nil
-        boosted = false
+        lastGoalState = nil
+        lastNextID = nil; lastSpikeID = nil; lastJunglerKey = nil
         alertTasks.values.forEach { $0.cancel() }
         alertTasks = [:]; alertTimers = [:]
         collapseTask?.cancel(); collapseTask = nil
@@ -272,8 +274,16 @@ final class OverlayController {
     /// is up; when it fades out the rows stay until the fade is over, and when it fades in they are already there.
     private func refreshActive() {
         guard shown else { return }
-        let full = preview != .off ? !alertsDemo
-            : OverlayVisibility.shouldShow(tabHeld: tabHeld, boostActive: boosted, deadWithGold: lastDeadAffordable)
+        let game = coordinator.snapshot
+        let moment = preview != .off ? OverlayMoment.tab : OverlayMoment.resolve(
+            tab: tabHeld, dead: game?.me?.isDead == true,
+            time: game?.gameData?.gameTime ?? 0,
+            starting: coordinator.suggestion?.reasons.contains("starting item") == true)
+        let settings = coordinator.settings
+        set(\.moment, moment)
+        set(\.preset, settings.overlayPreset)
+        set(\.order, game?.isHowlingAbyss == true ? settings.aramOrder : settings.riftOrder)
+        let full = preview != .off ? !alertsDemo : moment != .alive
         let gold = preview != .off ? !alertsDemo : tabHeld
         if full || !alertTimers.isEmpty {
             collapseTask?.cancel(); collapseTask = nil
@@ -331,20 +341,6 @@ final class OverlayController {
             }
         }
     }
-
-    /// whole hud now, back to alerts or hidden `boostduration` after the latest trigger (unless another reason holds).
-    private func boost() {
-        boosted = true
-        refreshActive()
-        holdTask?.cancel()
-        holdTask = Task { [weak self] in
-            try? await Task.sleep(for: Self.boostDuration)
-            guard !Task.isCancelled, let self else { return }
-            self.boosted = false
-            self.refreshActive()
-        }
-    }
-
 
     private func show(reason: String) {
         guard !shown else { return }

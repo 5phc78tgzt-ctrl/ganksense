@@ -18,6 +18,9 @@ struct OverlayContent: Equatable {
     var augments: [AramAugment] = []
     /// item gold lead; drawn only while tab is held (or in a preview).
     var goldLead: GoldLead?
+    var shopping: [String] = []
+    var source: String?
+    var comparison: String?
 
     var isEmpty: Bool {
         goal == nil && suggestion == nil && adShare == nil && spike == nil && jungler == nil && augments.isEmpty
@@ -26,7 +29,7 @@ struct OverlayContent: Equatable {
 
 /// a pop-up that shows on its own row (without the rest of the hud) and disappears after `duration`.
 enum OverlayAlert: Hashable, Sendable {
-    case nextBuy, spike, jungler
+    case nextBuy, spike, jungler, goal
 }
 
 /// one running alert: `token` changes on every re-fire, so its countdown line restarts.
@@ -40,6 +43,9 @@ struct AlertTimer: Equatable, Sendable {
 @MainActor @Observable
 final class OverlayState {
     var content = OverlayContent()
+    var moment = OverlayMoment.tab
+    var preset = OverlayPreset.standard
+    var order: [OverlayModule] = []
     /// visible (smart fade); the panel sits at alpha 0 otherwise.
     var active = false
     /// the whole hud (tab held, dead, preview); otherwise only the running alerts are drawn.
@@ -60,7 +66,7 @@ struct OverlayView: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private enum Module: Hashable { case goal, nextBuy, augments, damage, spike, jungler, gold, previewTimer }
+    private typealias Module = OverlayModule
 
     private var spring: Animation? { reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 1) }
 
@@ -68,19 +74,26 @@ struct OverlayView: View {
     /// pressed or released) keeps its identity and only moves, while the others fade in or out around it.
     private func modules(_ c: OverlayContent) -> [Module] {
         if state.full {
-            var m: [Module] = []
-            if c.goal != nil { m.append(.goal) }
-            if c.suggestion != nil { m.append(.nextBuy) }
-            if !c.augments.isEmpty { m.append(.augments) }
-            if c.adShare != nil { m.append(.damage) }
-            if c.spike != nil { m.append(.spike) }
-            if c.jungler != nil { m.append(.jungler) }
-            if state.showGold, c.goldLead != nil { m.append(.gold) }
-            if state.previewEndsAt != nil { m.append(.previewTimer) }
-            return m
+            let allowed = state.moment.modules(state.preset)
+            return Module.ordered(state.order).filter { module in
+                if module == .goal, state.alerts[.goal] != nil { return c.goal != nil }
+                if module == .spike, state.alerts[.spike] != nil { return c.spike != nil }
+                guard allowed.contains(module) else { return false }
+                switch module {
+                case .goal: return c.goal != nil
+                case .nextBuy: return c.suggestion != nil
+                case .shopping: return !c.shopping.isEmpty
+                case .augments: return !c.augments.isEmpty
+                case .damage: return c.adShare != nil
+                case .spike: return c.spike != nil
+                case .jungler: return c.jungler != nil
+                case .gold: return state.showGold && (c.goldLead != nil || c.comparison != nil)
+                }
+            }
         }
         return state.alerts.sorted { $0.value.token < $1.value.token }.compactMap { kind, _ in
             switch kind {
+            case .goal: c.goal == nil ? nil : .goal
             case .nextBuy: c.suggestion == nil ? nil : .nextBuy
             case .spike: c.spike == nil ? nil : .spike
             case .jungler: c.jungler == nil ? nil : .jungler
@@ -99,6 +112,9 @@ struct OverlayView: View {
                     // frame when the row moves, and the titles trail behind the card.
                     .geometryGroup()
                     .transition(transition(k))
+            }
+            if state.full, let end = state.previewEndsAt {
+                PreviewTimer(end: end, total: OverlayController.previewDuration)
             }
         }
         .frame(width: LeagueTheme.moduleWidth * k)
@@ -153,10 +169,22 @@ struct OverlayView: View {
                 JunglerRow(status: jungler)
                     .alertCountdown(countdown(.jungler), color: LeagueTheme.muted)
             }
-        case .previewTimer:
-            if let end = state.previewEndsAt { PreviewTimer(end: end, total: OverlayController.previewDuration) }
+        case .shopping:
+            VStack(alignment: .leading, spacing: 3) {
+                ForEach(Array(c.shopping.enumerated()), id: \.offset) { line in
+                    Text(line.element).font(.system(size: 12 * state.scale, weight: .medium))
+                }
+                if let source = c.source { Text(source).foregroundStyle(.secondary).font(.caption) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(8 * state.scale)
+            .leaguePanel(scale: state.scale)
         case .gold:
             if let gold = c.goldLead { GoldLeadCard(lead: gold) }
+            if let comparison = c.comparison {
+                Text(comparison).font(.system(size: 12 * state.scale))
+                    .padding(8 * state.scale).leaguePanel(scale: state.scale)
+            }
         }
     }
 

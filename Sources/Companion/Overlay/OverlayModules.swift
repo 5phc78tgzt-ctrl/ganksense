@@ -29,7 +29,7 @@ struct GoalBadge: View {
             Text(Self.shortTitle(progress.goal))
                 .leagueLabel(scale: k, color: LeagueTheme.muted)
                 .lineLimit(1)
-                .capCentered(size: 10 * k, weight: .semibold)
+                .capCentered(size: 12 * k, weight: .semibold)
             Spacer(minLength: 10 * k)
             HStack(alignment: .capCenter, spacing: 8 * k) {
                 Text(progress.label)
@@ -45,7 +45,7 @@ struct GoalBadge: View {
                     .leagueLabel(scale: k, color: color)
                     .lineLimit(1)
                     .fixedSize()
-                    .capCentered(size: 10 * k, weight: .semibold)
+                    .capCentered(size: 12 * k, weight: .semibold)
             }
         }
         .padding(.horizontal, 10 * k)
@@ -88,11 +88,11 @@ struct NextBuyCard: View {
         VStack(alignment: .leading, spacing: 8 * k) {
             HStack(alignment: .capCenter) {
                 Text("Next buy").leagueLabel(scale: k, color: LeagueTheme.gold)
-                    .capCentered(size: 10 * k, weight: .semibold)
+                    .capCentered(size: 12 * k, weight: .semibold)
                 Spacer(minLength: 4 * k)
                 if suggestion.isCounter {
                     Text("Counter").leagueLabel(scale: k, color: LeagueTheme.teal)
-                        .capCentered(size: 10 * k, weight: .semibold)
+                        .capCentered(size: 12 * k, weight: .semibold)
                 }
             }
 
@@ -147,7 +147,7 @@ struct NextBuyCard: View {
                 LeagueRule().opacity(0.7)
                 HStack(alignment: .capCenter, spacing: 7 * k) {
                     Text("Then").leagueLabel(scale: k)
-                        .capCentered(size: 10 * k, weight: .semibold)
+                        .capCentered(size: 12 * k, weight: .semibold)
                     ItemIcon(url: thenIconURL, size: 18 * k, frameColor: LeagueTheme.bronze)
                         .alignmentGuide(.capCenter) { $0[VerticalAlignment.center] }
                     Text(then.name)
@@ -174,7 +174,7 @@ struct AugmentsCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 7 * k) {
             Text("Augments").leagueLabel(scale: k, color: LeagueTheme.gold)
-                .capCentered(size: 10 * k, weight: .semibold)
+                .capCentered(size: 12 * k, weight: .semibold)
             LeagueRule().opacity(0.7)
             VStack(alignment: .leading, spacing: 6 * k) {
                 ForEach(Array(augments.enumerated()), id: \.element.id) { index, augment in
@@ -251,7 +251,7 @@ struct DamageMix: View {
         VStack(alignment: .leading, spacing: 8 * k - belowBaseline) {
             HStack(alignment: .capCenter) {
                 Text("Enemy damage").leagueLabel(scale: k).lineLimit(1)
-                    .capCentered(size: 10 * k, weight: .semibold)
+                    .capCentered(size: 12 * k, weight: .semibold)
                 Spacer(minLength: 10 * k)
                 HStack(alignment: .capCenter, spacing: 10 * k) {
                     legend("AD", adPct, LeagueTheme.physical)
@@ -289,7 +289,7 @@ struct DamageMix: View {
                 .fixedSize()
                 .foregroundStyle(LeagueTheme.text.opacity(0.9))
                 .contentTransition(.numericText())
-                .capCentered(size: 10.5 * k, weight: .semibold)
+                .capCentered(size: 12 * k, weight: .semibold)
         }
     }
 }
@@ -302,7 +302,7 @@ struct SpikeRow: View {
     var body: some View {
         HStack(alignment: .capCenter, spacing: 8 * k) {
             Image(systemName: "bolt.fill")
-                .font(.system(size: 10 * k, weight: .bold))
+                .font(.system(size: 12 * k, weight: .bold))
                 .foregroundStyle(LeagueTheme.red)
                 .alignmentGuide(.capCenter) { $0[VerticalAlignment.center] }
             // one line when it fits; otherwise champion over the spike (split at the " · "), never cut mid-name.
@@ -318,7 +318,7 @@ struct SpikeRow: View {
             Spacer(minLength: 10 * k)
             Text("Spike")
                 .leagueLabel(scale: k, color: LeagueTheme.red)
-                .capCentered(size: 10 * k, weight: .semibold)
+                .capCentered(size: 12 * k, weight: .semibold)
         }
         .padding(.horizontal, 10 * k)
         .padding(.vertical, 10 * k)
@@ -359,14 +359,14 @@ struct JunglerRow: View {
                 .font(LeagueTheme.body(10.5 * k, .medium))
                 .foregroundStyle(LeagueTheme.muted)
                 .lineLimit(1)
-                .capCentered(size: 10.5 * k, weight: .medium)
+                .capCentered(size: 12 * k, weight: .medium)
             Spacer(minLength: 10 * k)
             // same small tracked caps as "close" / "spike", so the stack reads as one system.
             Text(status.detail)
                 .leagueLabel(scale: k, color: LeagueTheme.muted)
                 .lineLimit(1)
                 .fixedSize()
-                .capCentered(size: 10 * k, weight: .semibold)
+                .capCentered(size: 12 * k, weight: .semibold)
         }
         .padding(.horizontal, 10 * k)
         .padding(.vertical, 10 * k)
@@ -419,14 +419,14 @@ struct GoldLeadCard: View {
     var body: some View {
         // title + team lead, then a compact column per role (my role's label is gold, which is the lane lead).
         VStack(alignment: .leading, spacing: 6 * k) {
-            row("Item gold", "Team", lead.team)
+            row("Item value", "Team", lead.team)
             if lead.roles.count > 1 {
                 HStack(spacing: 0) {
                     ForEach(lead.roles, id: \.role) { r in
                         VStack(spacing: 2 * k) {
                             Text(Self.short(r.role))
                                 .leagueLabel(scale: k, color: r.isMe ? LeagueTheme.gold : LeagueTheme.muted)
-                                .capCentered(size: 10 * k, weight: .semibold)
+                                .capCentered(size: 12 * k, weight: .semibold)
                             Text(Self.text(r.diff))
                                 .font(LeagueTheme.body(11 * k, .semibold))
                                 .monospacedDigit()
@@ -444,18 +444,18 @@ struct GoldLeadCard: View {
         .padding(.vertical, 8 * k)
         .leaguePanel(scale: k)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Item gold, team \(Self.text(lead.team))" + (lead.lane.map { ", lane \(Self.text($0))" } ?? ""))
+        .accessibilityLabel("Item value, team \(Self.text(lead.team))" + (lead.lane.map { ", lane \(Self.text($0))" } ?? ""))
     }
 
     private func row(_ title: String?, _ label: String, _ diff: Int) -> some View {
         HStack(alignment: .capCenter) {
             if let title {
                 Text(title).leagueLabel(scale: k, color: LeagueTheme.gold)
-                    .capCentered(size: 10 * k, weight: .semibold)
+                    .capCentered(size: 12 * k, weight: .semibold)
             }
             Spacer(minLength: 4 * k)
             Text(label).leagueLabel(scale: k)
-                .capCentered(size: 10 * k, weight: .semibold)
+                .capCentered(size: 12 * k, weight: .semibold)
             Text(Self.text(diff))
                 .font(LeagueTheme.title(12 * k))
                 .tracking(-0.2 * k)

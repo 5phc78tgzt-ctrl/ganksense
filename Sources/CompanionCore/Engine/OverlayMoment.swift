@@ -1,0 +1,72 @@
+import Foundation
+
+public enum OverlayPreset: String, CaseIterable, Codable, Sendable {
+    case minimal, standard, everything
+}
+
+public enum OverlayModule: String, CaseIterable, Codable, Sendable {
+    case goal, nextBuy, shopping, augments, damage, spike, jungler, gold
+
+    public var title: String {
+        switch self {
+        case .goal: "Goal"
+        case .nextBuy: "Next item"
+        case .shopping: "Shopping and components"
+        case .augments: "Augments"
+        case .damage: "Damage mix"
+        case .spike: "Spike"
+        case .jungler: "Jungler"
+        case .gold: "Item value"
+        }
+    }
+
+    public static func ordered(_ saved: [Self]) -> [Self] {
+        var seen = Set<Self>()
+        return (saved + allCases).filter { seen.insert($0).inserted }
+    }
+}
+
+public enum OverlayMoment: Sendable, Equatable {
+    case alive, tab, dead, start
+
+    public static func resolve(tab: Bool, dead: Bool, time: Double, starting: Bool) -> Self {
+        if tab { return .tab }
+        if dead { return .dead }
+        if starting, time > 0, time < 90 { return .start }
+        return .alive
+    }
+
+    public func modules(_ preset: OverlayPreset) -> Set<OverlayModule> {
+        switch self {
+        case .alive: []
+        case .start: [.nextBuy]
+        case .dead where preset == .minimal: [.nextBuy, .shopping]
+        case .dead where preset == .standard: [.nextBuy, .shopping, .augments, .spike]
+        case .tab where preset == .minimal: [.goal, .nextBuy, .gold]
+        default: Set(OverlayModule.allCases)
+        }
+    }
+}
+
+public enum ShoppingPlan {
+    /// Spend each owned component once, including duplicate branches of a recipe.
+    public static func components(target: Int, catalog: ItemCatalog, inventory: [Int]) -> [ItemRef] {
+        guard let item = catalog.item(target) else { return [] }
+        var owned = inventory
+        func remaining(_ id: Int, path: Set<Int>) -> Int {
+            guard !path.contains(id), let part = catalog.item(id) else { return 0 }
+            if let i = owned.firstIndex(of: id) { owned.remove(at: i); return 0 }
+            var cost = part.goldTotal
+            for child in part.from {
+                let left = remaining(child, path: path.union([id]))
+                cost -= (catalog.item(child)?.goldTotal ?? 0) - left
+            }
+            return max(cost, 0)
+        }
+        return item.from.compactMap { id in
+            let cost = remaining(id, path: [target])
+            guard cost > 0, let part = catalog.item(id) else { return nil }
+            return ItemRef(id: id, name: part.name, cost: cost)
+        }
+    }
+}
