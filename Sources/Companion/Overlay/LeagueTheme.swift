@@ -82,9 +82,9 @@ extension View {
         modifier(LeaguePanel(k: k, accent: accent, opacity: opacity, shadow: shadow))
     }
 
-    /// tracked small-caps label (10 pt, +0.6). pass sentence-case strings; the casing is applied here.
-    func leagueLabel(scale k: CGFloat = 1, color: Color = LeagueTheme.muted) -> some View {
-        self.font(LeagueTheme.body(10 * k, .semibold))
+    /// Pass sentence-case strings. HUD cards use a larger base size than the surrounding app.
+    func leagueLabel(scale k: CGFloat = 1, color: Color = LeagueTheme.muted, size: CGFloat = 10) -> some View {
+        self.font(LeagueTheme.body(size * k, .semibold))
             .tracking(0.6 * k)
             .textCase(.uppercase)
             .foregroundStyle(color)
