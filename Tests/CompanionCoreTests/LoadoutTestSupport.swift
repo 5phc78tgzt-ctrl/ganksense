@@ -85,7 +85,21 @@ final class DraftStub: URLProtocol {
 
     override func startLoading() {
         let url = request.url!
-        let data = Self.state.withLock { $0.answer(request.httpMethod!, url.path, request.httpBody) }
+        // URLSession on macOS may replace a request body with a stream before URLProtocol sees it.
+        var body = request.httpBody
+        if body == nil, let stream = request.httpBodyStream {
+            stream.open()
+            defer { stream.close() }
+            var buffer = [UInt8](repeating: 0, count: 4096)
+            var bytes = Data()
+            while true {
+                let read = stream.read(&buffer, maxLength: 4096)
+                guard read > 0 else { break }
+                bytes.append(contentsOf: buffer.prefix(read))
+            }
+            body = bytes
+        }
+        let data = Self.state.withLock { $0.answer(request.httpMethod!, url.path, body) }
         let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: data)

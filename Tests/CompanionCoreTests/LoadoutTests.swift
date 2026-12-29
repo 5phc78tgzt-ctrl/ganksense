@@ -38,6 +38,17 @@ import Testing
         #expect(plan.merging(collision, accountID: 55) == nil)
     }
 
+    @Test func noWritesAfterTheSessionChanges() async {
+        DraftStub.reset(.init())
+        let old = DraftFixtures.loadout
+        var info = old.selection
+        info.gameID = 8
+        let request = Loadout(selection: info, page: old.page, spells: old.spells, items: old.items)
+        let result = await DraftFixtures.client().applyLoadout(request)
+        #expect(result.runes == .changed && result.spells == .changed && result.items == .changed)
+        #expect(DraftStub.snapshot().writes.isEmpty)
+    }
+
     @Test func writesAndVerifiesEachPart() async {
         DraftStub.reset(.init())
         let result = await DraftFixtures.client().applyLoadout(DraftFixtures.loadout)
