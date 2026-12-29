@@ -18,7 +18,7 @@ extension OPGGClient: ChampSelectAdviceSource {
 
     public func advice(championID: String, role: Role) async -> ChampionAdvice? {
         let file = cacheFile(championID: championID, name: "\(role.rawValue)_advice")
-        if let cached: ChampionAdvice = Self.readCache(file) { return cached }
+        if let cached: ChampionAdvice = Self.readCache(file, maxAge: Self.cacheMaxAge) { return cached }
         let arguments: [String: Any] = [
             "champion": Self.opggName(championID),
             "position": role.rawValue,
@@ -28,7 +28,7 @@ extension OPGGClient: ChampSelectAdviceSource {
         guard let text = await fetchText(tool: "lol_get_champion_analysis", arguments: arguments),
               let parsed = try? OPGGParser.parse(text),
               let advice = Self.advice(from: parsed.root, headers: parsed.headers)
-        else { return nil }
+        else { return Self.readCache(file) }
         Self.writeCache(advice, to: file)
         return advice
     }
@@ -36,7 +36,7 @@ extension OPGGClient: ChampSelectAdviceSource {
     public func matchupTip(championID: String, championName: String, opponentID: String, opponentName: String,
                            role: Role) async -> MatchupTip? {
         let file = cacheFile(championID: championID, name: "vs3_\(opponentID)_\(role.rawValue)")
-        if let cached: MatchupTip = Self.readCache(file) { return cached }
+        if let cached: MatchupTip = Self.readCache(file, maxAge: Self.cacheMaxAge) { return cached }
         let arguments: [String: Any] = [
             "my_champion": Self.opggName(championID),
             "opponent_champion": Self.opggName(opponentID),
@@ -44,7 +44,7 @@ extension OPGGClient: ChampSelectAdviceSource {
         ]
         guard let text = await fetchText(tool: "lol_get_lane_matchup_guide", arguments: arguments),
               let tip = Self.matchupTip(fromJSON: text, mine: championName, opponent: opponentName)
-        else { return nil }
+        else { return Self.readCache(file) }
         Self.writeCache(tip, to: file)
         return tip
     }
