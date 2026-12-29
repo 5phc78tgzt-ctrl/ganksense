@@ -42,6 +42,8 @@ public final class ChampSelectAdvisor {
     /// fewer locked enemies than this make a lane guess too unstable.
     static let minInferredPicks = 4
     private static let debounce: Duration = .milliseconds(500)
+    /// waits before asking op.gg again after a failed request. then it stays empty until my pick or role changes.
+    static let retryDelays: [Duration] = [.seconds(2), .seconds(5), .seconds(15)]
 
     /// fixed preview data: polls must not clear it.
     @ObservationIgnored private var previewing = false
@@ -82,7 +84,7 @@ public final class ChampSelectAdvisor {
                 // hovering through champions would otherwise fetch each one.
                 try? await sleep(Self.debounce)
                 guard !Task.isCancelled else { return }
-                let result = await source.advice(championID: mine.id, role: role)
+                let result = await Self.retrying(sleep: sleep) { await source.advice(championID: mine.id, role: role) }
                 guard !Task.isCancelled, let self, self.adviceKey == key else { return }
                 self.advice = result
                 self.adviceChampion = mine.name
@@ -104,7 +106,7 @@ public final class ChampSelectAdvisor {
             return
         }
         if enemyName != enemy.name { enemyName = enemy.name; enemyID = enemy.id }
-        fetchMatchup(mine: mine, enemy: enemy, role: role, source: source)
+        fetchMatchup(mine: mine, enemy: enemy, role: role, source: source, sleep: env.sleep)
     }
 
     /// in game: the opponent in my live position, once per game. champ select may have fetched it already.
@@ -116,7 +118,7 @@ public final class ChampSelectAdvisor {
               let enemy = snapshot.enemies.first(where: { $0.position.flatMap { Role(livePosition: $0) } == role })
                 .flatMap({ Self.champion(of: $0, in: catalog) })
         else { return }
-        fetchMatchup(mine: mine, enemy: enemy, role: role, source: source)
+        fetchMatchup(mine: mine, enemy: enemy, role: role, source: source, sleep: env.sleep)
     }
 
     /// champ select is over. a dodge back to the lobby clears everything; a game start keeps the matchup tip.
@@ -165,14 +167,27 @@ public final class ChampSelectAdvisor {
         catalog.champion(id: player.championID) ?? catalog.champion(displayName: player.championName)
     }
 
-    private func fetchMatchup(mine: DDChampion, enemy: DDChampion, role: Role, source: ChampSelectAdviceSource) {
+    /// asks until there is an answer, the delays run out or the task is cancelled (pick changed, champ select left).
+    private static func retrying<T: Sendable>(sleep: @Sendable (Duration) async throws -> Void,
+                                              _ request: @Sendable () async -> T?) async -> T? {
+        for delay in retryDelays {
+            if let result = await request() { return result }
+            do { try await sleep(delay) } catch { return nil }
+        }
+        return await request()
+    }
+
+    private func fetchMatchup(mine: DDChampion, enemy: DDChampion, role: Role, source: ChampSelectAdviceSource,
+                              sleep: @escaping @Sendable (Duration) async throws -> Void) {
         let key = "\(mine.id)|\(enemy.id)|\(role.rawValue)"
         guard key != matchupKey else { return }
         clearMatchup()
         matchupKey = key
         matchupTask = Task { [weak self] in
-            let result = await source.matchupTip(championID: mine.id, championName: mine.name, opponentID: enemy.id,
-                                                 opponentName: enemy.name, role: role)
+            let result = await Self.retrying(sleep: sleep) {
+                await source.matchupTip(championID: mine.id, championName: mine.name, opponentID: enemy.id,
+                                        opponentName: enemy.name, role: role)
+            }
             guard !Task.isCancelled, let self, self.matchupKey == key else { return }
             self.matchup = result
         }
