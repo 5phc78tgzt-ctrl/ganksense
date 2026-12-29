@@ -7,6 +7,17 @@ struct InGameSection: View {
     private var coordinator: Coordinator { model.coordinator }
 
     var body: some View {
+        if coordinator.waitingForPlayer {
+            GlassSection {
+                Label("Waiting for League to identify your champion", systemImage: "hourglass")
+                    .font(.callout)
+            }
+        } else {
+            liveContent
+        }
+    }
+
+    private var liveContent: some View {
         VStack(spacing: 10) {
             if coordinator.snapshot?.isHowlingAbyss != true {
                 GlassSection {
