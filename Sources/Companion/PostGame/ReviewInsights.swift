@@ -1,0 +1,139 @@
+import SwiftUI
+import Charts
+import CompanionCore
+
+struct ReviewInsights: View {
+    let record: GameRecord
+    let coordinator: Coordinator?
+
+    var body: some View {
+        let history = coordinator?.records ?? []
+        let findings = GameReview.findings(for: record, history: history)
+        if !findings.isEmpty {
+            VStack(alignment: .leading, spacing: 7) {
+                Text("Your game").leagueLabel()
+                ForEach(findings, id: \.self) { line in
+                    Text(line)
+                        .font(LeagueTheme.body(13))
+                        .foregroundStyle(LeagueTheme.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        if let timeline = record.timeline {
+            if timeline.lane.count > 1 {
+                LaneChart(timeline: timeline, record: record)
+            }
+            if !timeline.deaths.isEmpty {
+                DeathMap(locations: timeline.deaths)
+            }
+        }
+        if let coordinator {
+            let goal = GameReview.nextGoal(records: history, settings: coordinator.settings)
+            let active = coordinator.settings.effectiveGoal() == goal
+            Button {
+                var settings = coordinator.settings
+                settings.goal = goal
+                settings.setTarget(goal.target, for: goal.preset)
+                coordinator.updateSettings(settings)
+            } label: {
+                Text((active ? "Next goal set · " : "Set next goal · ") + goal.title + " · "
+                     + GoalTargetText.text(goal.target, goal.preset))
+            }
+            .buttonStyle(LeagueButtonStyle())
+            .disabled(active)
+        }
+    }
+}
+
+private struct LaneChart: View {
+    let timeline: ReviewTimeline
+    let record: GameRecord
+    @State private var showGold = true
+
+    private var deaths: [Double] {
+        let times = timeline.deaths.map(\.seconds)
+        return times.count >= record.deaths.count ? times : record.deaths.map(\.time)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Lead over lane opponent").leagueLabel()
+                Spacer()
+                Picker("Difference", selection: $showGold) {
+                    Text("Gold").tag(true)
+                    Text("XP").tag(false)
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .fixedSize()
+            }
+            Chart {
+                RuleMark(y: .value("Even", 0)).foregroundStyle(LeagueTheme.muted)
+                ForEach(Array(deaths.enumerated()), id: \.offset) { _, time in
+                    RuleMark(x: .value("Death", time / 60))
+                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                        .foregroundStyle(LeagueTheme.red)
+                }
+                ForEach(timeline.lane, id: \.seconds) { point in
+                    LineMark(x: .value("Minute", point.seconds / 60),
+                             y: .value("Difference", showGold ? point.gold : point.xp))
+                        .foregroundStyle(LeagueTheme.gold)
+                }
+            }
+            .frame(height: 126)
+            Text("Minutes played · Dashed lines mark your deaths")
+                .font(LeagueTheme.body(11))
+                .foregroundStyle(LeagueTheme.muted)
+        }
+    }
+}
+
+private struct DeathMap: View {
+    let locations: [ReviewTimeline.Location]
+    @State private var selected = 0
+
+    var body: some View {
+        HStack(spacing: 16) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 4).fill(LeagueTheme.navy)
+                Path { path in
+                    path.addRect(CGRect(x: 12, y: 12, width: 120, height: 120))
+                    path.move(to: CGPoint(x: 12, y: 132))
+                    path.addLine(to: CGPoint(x: 132, y: 12))
+                }
+                .stroke(LeagueTheme.bronze, lineWidth: 5)
+                Path { path in
+                    path.move(to: CGPoint(x: 10, y: 10))
+                    path.addLine(to: CGPoint(x: 134, y: 134))
+                }
+                .stroke(LeagueTheme.magic.opacity(0.5), lineWidth: 7)
+                ForEach(Array(locations.enumerated()), id: \.offset) { index, point in
+                    Circle()
+                        .fill(index == selected ? LeagueTheme.gold : LeagueTheme.red)
+                        .frame(width: 10, height: 10)
+                        .position(x: CGFloat(point.x) * 144 / 15000, y: 144 - CGFloat(point.y) * 144 / 15000)
+                        .zIndex(index == selected ? 1 : 0)
+                }
+            }
+            .frame(width: 144, height: 144)
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Death locations").leagueLabel()
+                Picker("Highlight death", selection: $selected) {
+                    ForEach(Array(locations.enumerated()), id: \.offset) { index, point in
+                        Text(DeathReviewView.clock(point.seconds)).tag(index)
+                    }
+                }
+                .labelsHidden()
+                if locations.indices.contains(selected) {
+                    let point = locations[selected]
+                    Text("Timeline · x \(point.x), y \(point.y)")
+                        .font(LeagueTheme.body(11))
+                        .foregroundStyle(LeagueTheme.muted)
+                }
+            }
+        }
+    }
+}

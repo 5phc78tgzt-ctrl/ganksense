@@ -23,6 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var settingsPreviewWindow: NSWindow?
     private var statusItem: StatusItemController?
     private var settingsWindow: NSWindow?
+    private var historyWindow: NSWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if MenuBarIconSheet.renderIfRequested(ProcessInfo.processInfo.arguments) { NSApp.terminate(nil); return }
@@ -31,6 +32,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let statusItem = StatusItemController(model: model)
         self.statusItem = statusItem
         model.openSettings = { [weak self] in self?.showSettings() }
+        model.openHistory = { [weak self] in self?.showHistory() }
+        model.openGameReview = { [weak self] record in self?.deathReview?.show(record) }
 
         let overlay = OverlayController(model: model)
         overlay.start()
@@ -81,6 +84,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             popoverPreview = preview
             Task { await preview.show(mode) }
         }
+    }
+
+    private func showHistory() {
+        statusItem?.close()
+        let window = historyWindow ?? {
+            let w = NSWindow(contentViewController: NSHostingController(rootView: HistoryView(model: model)))
+            w.title = "Game history"
+            w.styleMask = [.titled, .closable, .resizable, .miniaturizable]
+            w.setContentSize(NSSize(width: 880, height: 630))
+            w.isReleasedWhenClosed = false
+            w.center()
+            historyWindow = w
+            return w
+        }()
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
     }
 
     func showSettings() {
