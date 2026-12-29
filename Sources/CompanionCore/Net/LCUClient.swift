@@ -61,8 +61,8 @@ final class LCUTrustDelegate: NSObject, URLSessionDelegate, Sendable {
 }
 
 public final class LCUClient: ClientSource, RunePageWriter, ScoutSource, MatchmakingSource {
-    private let credentials: LCUCredentials
-    private let session: URLSession
+    let credentials: LCUCredentials
+    let session: URLSession
 
     public init(credentials: LCUCredentials) {
         let cfg = URLSessionConfiguration.ephemeral
@@ -76,6 +76,10 @@ public final class LCUClient: ClientSource, RunePageWriter, ScoutSource, Matchma
         self.session = session
     }
 
+    var authorization: String {
+        "Basic " + Data("riot:\(credentials.password)".utf8).base64EncodedString()
+    }
+
     public struct HTTPError: Error, Equatable { public let status: Int }
 
     func get(_ path: String) async throws -> (Data, Int) {
@@ -86,8 +90,7 @@ public final class LCUClient: ClientSource, RunePageWriter, ScoutSource, Matchma
         guard let url = URL(string: "https://127.0.0.1:\(credentials.port)\(path)") else { throw URLError(.badURL) }
         var req = URLRequest(url: url)
         req.httpMethod = method
-        let auth = Data("riot:\(credentials.password)".utf8).base64EncodedString()
-        req.setValue("Basic \(auth)", forHTTPHeaderField: "Authorization")
+        req.setValue(authorization, forHTTPHeaderField: "Authorization")
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         if let body {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
