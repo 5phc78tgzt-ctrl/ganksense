@@ -15,6 +15,8 @@ public final class ScoutTracker {
     }
 
     public private(set) var board: ScoutBoard?
+    /// ranks are still being looked up. once false, a player without a rank stays unknown for this game.
+    public private(set) var loadingRanks = false
     /// champion pools of the rows opened this game, by player id.
     public private(set) var pools: [String: ScoutPool] = [:]
 
@@ -40,6 +42,7 @@ public final class ScoutTracker {
         task?.cancel(); task = nil
         for t in poolTasks.values { t.cancel() }
         poolTasks = [:]
+        if loadingRanks { loadingRanks = false }
         if board != nil { board = nil }
         if !pools.isEmpty { pools = [:] }
     }
@@ -60,6 +63,7 @@ public final class ScoutTracker {
     private func begin(_ env: Env) {
         guard !started, let source = env.scout else { return }
         started = true
+        loadingRanks = true
         let sleep = env.sleep
         task = Task { [weak self] in
             for attempt in 0..<2 {
@@ -69,7 +73,9 @@ public final class ScoutTracker {
                 guard !Task.isCancelled, let self else { return }
                 if await self.attempt(source) { break }
             }
-            await self?.loadFlags(source)
+            guard !Task.isCancelled, let self else { return }
+            self.loadingRanks = false
+            await self.loadFlags(source)
         }
     }
 
