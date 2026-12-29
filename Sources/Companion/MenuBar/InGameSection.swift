@@ -56,6 +56,32 @@ struct InGameSection: View {
                 }
             }
 
+            if !coordinator.itemOptions.isEmpty {
+                GlassSection {
+                    HStack {
+                        CardTitle("Purchase queue")
+                        Spacer()
+                        Menu("Add item") {
+                            ForEach(coordinator.itemOptions, id: \.id) { item in
+                                Button("\(item.name) · \(item.cost)g") { coordinator.queueItem(item.id) }
+                                    .disabled(coordinator.itemQueue.contains(item))
+                            }
+                        }
+                        .fixedSize()
+                        .disabled(coordinator.itemQueue.count >= 6)
+                    }
+                    ForEach(coordinator.itemQueue, id: \.id) { item in
+                        HStack {
+                            Text(item.name).lineLimit(1)
+                            Spacer()
+                            Button("Remove") { coordinator.removeItem(item.id) }
+                        }
+                    }
+                    Text("Local to this match. The first available item leads the overlay.")
+                        .font(.caption).foregroundStyle(Palette.secondaryText)
+                }
+            }
+
             if let tip = coordinator.advisor.matchup {
                 GlassSection { MatchupContent(tip: tip) }
             }

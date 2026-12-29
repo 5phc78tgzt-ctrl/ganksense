@@ -217,6 +217,11 @@ public struct Player: Decodable, Sendable, Equatable {
                           tagLine: riotIdTagLine)
     }
 
+    func matchesPlayer(_ other: Player) -> Bool {
+        team == other.team && championName == other.championName &&
+            LiveIdentity(identifiers).match(LiveIdentity(other.identifiers)) != nil
+    }
+
     public func isSameAs(_ name: String?) -> Bool {
         guard let name else { return false }
         return LiveIdentity(identifiers).match(LiveIdentity([name])) != nil

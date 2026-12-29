@@ -133,6 +133,55 @@ private func realSleep(ms: Int) async {
         c.stop()
     }
 
+    @Test func shoppingListSurvivesOnlyTheSameMatchAndPlayer() async throws {
+        let live = ControlledLive()
+        let c = makeCoordinator(live: live)
+        c.start()
+        defer { c.stop() }
+        await c.waitForSettings()
+        let game = try midgame(time: 900)
+        live.set(.snap(game))
+        c.leagueProcessChanged(clientRunning: false, gameRunning: true)
+        try #require(await eventually { !c.itemOptions.isEmpty && c.snapshot != nil })
+        let pick = try #require(c.itemOptions.last)
+        c.queueItem(pick.id)
+        try #require(c.itemQueue == [pick])
+        var missing = game
+        missing.activePlayer = nil
+        for pause in [ScriptedLive.Item.notReady, .snap(missing)] {
+            live.set(pause)
+            try #require(await eventually { c.waitingForPlayer })
+            #expect(c.itemQueue.isEmpty && c.itemOptions.isEmpty)
+            live.set(.snap(game))
+            try #require(await eventually { c.snapshot == game })
+            #expect(c.itemQueue == [pick])
+            #expect(c.suggestion?.next == pick)
+        }
+        var purchased = game
+        let index = try #require(game.allPlayers.firstIndex { $0 == game.me })
+        purchased.allPlayers[index].items.append(PlayerItem(itemID: pick.id))
+        live.set(.snap(purchased))
+        try #require(await eventually { c.snapshot == purchased })
+        #expect(c.itemQueue.isEmpty)
+        live.set(.snap(game))
+        try #require(await eventually { c.snapshot == game })
+        c.queueItem(pick.id)
+        #expect(!c.itemQueue.isEmpty)
+        var changed = game
+        changed.allPlayers[index].riotId = "Other#EUW"
+        changed.activePlayer = ActivePlayer(riotId: "Other#EUW")
+        live.set(.snap(changed))
+        try #require(await eventually { c.snapshot == changed })
+        #expect(c.itemQueue.isEmpty)
+        live.set(.snap(game))
+        try #require(await eventually { c.snapshot == game })
+        c.queueItem(pick.id)
+        #expect(!c.itemQueue.isEmpty)
+        live.set(.snap(try midgame(time: 450)))
+        try #require(await eventually { c.snapshot?.gameData?.gameTime == 450 })
+        #expect(c.itemQueue.isEmpty)
+    }
+
     @Test func crashAndReconnectKeepsOneGame() async throws {
         let live = ControlledLive()
         let client = FakeClient()

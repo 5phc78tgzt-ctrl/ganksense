@@ -21,6 +21,8 @@ final class GameSession {
     /// enemy power spikes seen live, for the death-cause estimate.
     var spikeLog: [GameContext.Spike] = []
     var jungler = JunglerTracker()
+    var shoppingList: [Int] = []
+    var shopper: Player?
     var base: BaseBuild?
     var baseFetch: Task<Void, Never>?
     var augmentsRequested = false
