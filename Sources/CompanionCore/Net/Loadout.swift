@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 public enum FlashSlot: String, Codable, Sendable, CaseIterable {
     case keep, d, f
@@ -27,20 +28,29 @@ public struct SpellPair: Codable, Equatable, Sendable {
 
 /// A change between polls locks spells for the rest of this select, including trades and role swaps.
 /// We never write twice, even if a successful PATCH lost its response.
-struct SpellGuard {
-    private var original: SpellPair?
-    private(set) var locked = false
-
-    mutating func observe(_ spells: SpellPair?) {
-        guard let spells else { return }
-        if original == nil { original = spells }
-        if original != spells { locked = true }
+final class SpellGuard: Sendable {
+    private struct State {
+        var original: SpellPair?
+        var locked = false
     }
 
-    mutating func reserve(_ spells: SpellPair?) -> Bool {
-        guard !locked, let spells, original == spells else { return false }
-        locked = true
-        return true
+    // Polls and the in-flight request share this select's lock, even across a role swap.
+    private let state = Mutex(State())
+
+    func observe(_ spells: SpellPair?) {
+        guard let spells else { return }
+        state.withLock {
+            if $0.original == nil { $0.original = spells }
+            if $0.original != spells { $0.locked = true }
+        }
+    }
+
+    func reserve(_ spells: SpellPair?) -> Bool {
+        state.withLock {
+            guard !$0.locked, let spells, $0.original == spells else { return false }
+            $0.locked = true
+            return true
+        }
     }
 }
 
@@ -49,6 +59,7 @@ public struct Loadout: Sendable {
     let page: RunePage
     let spells: SpellPair?
     let items: ItemSetPlan?
+    let spellGuard: SpellGuard
 }
 
 public struct LoadoutResult: Sendable, Equatable {
@@ -160,17 +171,22 @@ extension LCUClient {
         let selection = request.selection
         func stillSelected() async -> ChampSelectInfo? {
             guard !Task.isCancelled, let current = try? await champSelect(),
-                  current.samePick(as: selection) else { return nil }
+                  current.samePick(as: selection), !Task.isCancelled else { return nil }
+            request.spellGuard.observe(current.spells)
             return current
         }
         guard await stillSelected() != nil else {
             return LoadoutResult(runes: .changed, spells: .changed, items: .changed)
         }
-        let runes: LoadoutResult.Outcome = switch await applyRunePage(request.page) {
-        case .applied: .applied
-        case .invalidPage: .unavailable
-        case .noFreeSlot: .noSlot
-        case .failed: .failed
+        let result = await saveRunePage(request.page, target: .standard) { await stillSelected() != nil }
+        let runes: LoadoutResult.Outcome
+        switch result {
+        case .applied: runes = .applied
+        case .invalidPage: runes = .unavailable
+        case .noFreeSlot: runes = .noSlot
+        case .failed: runes = .failed
+        case .selectionChanged:
+            return LoadoutResult(runes: .changed, spells: .changed, items: .changed)
         }
 
         func applySpells() async -> LoadoutResult.Outcome {
@@ -178,8 +194,10 @@ extension LCUClient {
             guard let fresh = await stillSelected() else { return .changed }
             if fresh.spells == spells { return .applied }
             guard fresh.spells != nil, fresh.spells == selection.spells else { return .preserved }
-            guard let body = try? JSONEncoder().encode(spells),
-                  let (_, status) = try? await send("PATCH", "/lol-champ-select/v1/session/my-selection", body: body),
+            guard let body = try? JSONEncoder().encode(spells) else { return .failed }
+            // Only consume the one attempt when dispatching the PATCH. A failed preflight is safe to retry.
+            guard !Task.isCancelled, request.spellGuard.reserve(fresh.spells) else { return .preserved }
+            guard let (_, status) = try? await send("PATCH", "/lol-champ-select/v1/session/my-selection", body: body),
                   (200..<300).contains(status) else { return .failed }
             return await stillSelected()?.spells == spells ? .applied : .unverified
         }

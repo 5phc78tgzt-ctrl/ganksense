@@ -9,13 +9,13 @@ import Testing
         #expect(pair.recommendation([4, 14], flash: .f) == SpellPair(14, 4))
         #expect(pair.recommendation([4, 4], flash: .f) == nil)
         #expect(pair.recommendation([4, 999], flash: .f) == nil)
-        var guardState = SpellGuard()
+        let guardState = SpellGuard()
         guardState.observe(pair)
         guardState.observe(SpellPair(4, 12))
         guardState.observe(pair)
         let denied = guardState.reserve(pair)
         #expect(!denied)
-        var untouched = SpellGuard()
+        let untouched = SpellGuard()
         untouched.observe(pair)
         let allowed = untouched.reserve(pair)
         #expect(allowed)
@@ -43,10 +43,58 @@ import Testing
         let old = DraftFixtures.loadout
         var info = old.selection
         info.gameID = 8
-        let request = Loadout(selection: info, page: old.page, spells: old.spells, items: old.items)
+        let request = Loadout(selection: info, page: old.page, spells: old.spells, items: old.items, spellGuard: old.spellGuard)
         let result = await DraftFixtures.client().applyLoadout(request)
         #expect(result.runes == .changed && result.spells == .changed && result.items == .changed)
         #expect(DraftStub.snapshot().writes.isEmpty)
+    }
+
+    @Test func changedPickDuringInventoryOrSaveStopsTheRestOfTheLoadout() async {
+        let client = DraftFixtures.client()
+        DraftStub.reset(.init(losePickAfter: "GET /lol-perks/v1/inventory"))
+        let beforeSave = await client.applyLoadout(DraftFixtures.loadout)
+        #expect(beforeSave.runes == .changed && beforeSave.spells == .changed && beforeSave.items == .changed)
+        #expect(DraftStub.snapshot().writes.isEmpty)
+
+        DraftStub.reset(.init(losePickAfter: "PUT /lol-perks/v1/pages/2"))
+        let afterSave = await client.applyLoadout(DraftFixtures.loadout)
+        #expect(afterSave.runes == .changed)
+        #expect(DraftStub.snapshot().writes == ["PUT /lol-perks/v1/pages/2"])
+        #expect(DraftStub.snapshot().savedAsCurrent == false)
+    }
+
+    @Test func leavingLobbyStopsPageCreationOrActivation() async {
+        let client = DraftFixtures.client()
+        let pick = LobbyPick(id: 0, championKey: 103, role: .mid)
+        DraftStub.reset(.init(losePickAfter: "GET /lol-perks/v1/inventory"))
+        let beforeCreate = await client.prepareLobbyRunes(DraftFixtures.loadout.page, for: pick)
+        #expect(beforeCreate == .selectionChanged)
+        #expect(DraftStub.snapshot().writes.isEmpty)
+
+        DraftStub.reset(.init(losePickAfter: "POST /lol-perks/v1/pages"))
+        let afterCreate = await client.prepareLobbyRunes(DraftFixtures.loadout.page, for: pick)
+        #expect(afterCreate == .selectionChanged)
+        #expect(DraftStub.snapshot().writes == ["POST /lol-perks/v1/pages"])
+        #expect(DraftStub.snapshot().savedAsCurrent == false)
+    }
+
+    @Test func spellsCanRetryOnlyBeforePatchDispatch() async {
+        let client = DraftFixtures.client()
+        let request = DraftFixtures.loadout
+        DraftStub.reset(.init(unavailableSelection: true))
+        let failed = await client.applyLoadout(request)
+        #expect(failed.spells == .changed)
+        #expect(DraftStub.snapshot().writes.isEmpty)
+
+        DraftStub.reset(.init(staleSpellReadback: true))
+        let first = await client.applyLoadout(request)
+        #expect(first.spells == .unverified)
+        #expect(DraftStub.snapshot().patch != nil)
+
+        DraftStub.reset(.init())
+        let second = await client.applyLoadout(request)
+        #expect(second.spells == .preserved)
+        #expect(DraftStub.snapshot().patch == nil)
     }
 
     @Test func writesAndVerifiesEachPart() async {

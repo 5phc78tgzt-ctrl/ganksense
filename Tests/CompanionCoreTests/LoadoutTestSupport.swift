@@ -14,7 +14,7 @@ enum DraftFixtures {
     static let sets = """
     {"timestamp":1,"accountId":55,"future":true,"itemSets":[{"title":"mine","uid":"custom","unknown":[3,7]}]}
     """
-    static let loadout: Loadout = {
+    static var loadout: Loadout {
         let selection = LCUClient.decodeChampSelect(data(draft))!
         let page = RunePage(primaryStyleID: 8100, subStyleID: 8200, primaryIDs: [8112, 8139, 8140, 8106],
                             secondaryIDs: [8210, 8226], shardIDs: [5005, 5008, 5001])
@@ -25,9 +25,11 @@ enum DraftFixtures {
             3: DDItem(id: 3, name: "Boots"), 4: DDItem(id: 4, name: "Black Cleaver"),
             5: DDItem(id: 5, name: "Morellonomicon"), 6: DDItem(id: 6, name: "Component")
         ])
+        let spellGuard = SpellGuard()
+        spellGuard.observe(selection.spells)
         return Loadout(selection: selection, page: page, spells: SpellPair(4, 14),
-                       items: ItemSetPlan(champion: 103, map: 11, build: build, catalog: catalog))
-    }()
+                       items: ItemSetPlan(champion: 103, map: 11, build: build, catalog: catalog), spellGuard: spellGuard)
+    }
 
     static func client() -> LCUClient {
         let config = URLSessionConfiguration.ephemeral
@@ -41,6 +43,11 @@ final class DraftStub: URLProtocol {
         var spellsChanged = false
         var itemRace = false
         var staleReadback = false
+        var losePickAfter: String?
+        var lostPick = false
+        var unavailableSelection = false
+        var staleSpellReadback = false
+        var savedAsCurrent: Bool?
         var selections = 0
         var collectionReads = 0
         var writes: [String] = []
@@ -49,11 +56,28 @@ final class DraftStub: URLProtocol {
 
         mutating func answer(_ method: String, _ path: String, _ body: Data?) -> Data {
             if method != "GET" { writes.append("\(method) \(path)") }
+            defer {
+                if "\(method) \(path)" == losePickAfter { lostPick = true }
+            }
             switch (method, path) {
             case ("GET", "/lol-champ-select/v1/session"):
                 selections += 1
-                let second = spellsChanged ? "7" : patch == nil ? "12" : "14"
+                if unavailableSelection { return DraftFixtures.data("{}") }
+                if lostPick { return DraftFixtures.data(DraftFixtures.draft.replacingOccurrences(of: "103", with: "104")) }
+                let second = spellsChanged ? "7" : (patch == nil || staleSpellReadback ? "12" : "14")
                 return DraftFixtures.data(DraftFixtures.draft.replacingOccurrences(of: "12", with: second))
+            case ("GET", "/lol-lobby/v2/lobby"):
+                if lostPick { return DraftFixtures.data("{}") }
+                return DraftFixtures.data("""
+                {"gameConfig":{"queueId":490},"localMember":{"playerSlots":[{"championId":103,"position":"middle"}]}}
+                """)
+            case ("GET", "/lol-perks/v1/inventory"):
+                return DraftFixtures.data(#"{"ownedPageCount":3}"#)
+            case ("PUT", "/lol-perks/v1/pages/2"), ("POST", "/lol-perks/v1/pages"):
+                if let body, let payload = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {
+                    savedAsCurrent = payload["current"] as? Bool
+                }
+                return DraftFixtures.data(#"{"id":2}"#)
             case ("GET", "/lol-perks/v1/pages"):
                 return DraftFixtures.data(#"[{"id":2,"name":"ganksense","isEditable":true,"isDeletable":true}]"#)
             case ("GET", "/lol-perks/v1/currentpage"):

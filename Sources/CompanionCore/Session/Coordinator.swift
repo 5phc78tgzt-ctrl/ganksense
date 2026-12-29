@@ -258,8 +258,7 @@ public final class Coordinator {
             plan = ItemSetPlan(champion: key, map: info.mapID, build: build, catalog: items)
         }
         let pair = info.spells?.recommendation(advice.spellIDs ?? [], flash: settings.flashSlot)
-        let allowed = pair != nil && spellGuard.reserve(info.spells)
-        return Loadout(selection: info, page: page, spells: allowed ? pair : nil, items: plan)
+        return Loadout(selection: info, page: page, spells: pair, items: plan, spellGuard: spellGuard)
     }
 
     public func chooseBlindRole(_ role: Role) {

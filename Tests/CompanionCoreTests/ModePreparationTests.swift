@@ -21,7 +21,9 @@ private actor ModeSource: ClientSource, BaseBuildSource, ChampSelectAdviceSource
     func augments(championKey: Int) async -> [AramAugment] { [] }
     func advice(championID: String, role: Role) async -> ChampionAdvice? {
         ranked.append(role)
-        return ChampionAdvice(runes: DraftFixtures.loadout.page)
+        var advice = ChampionAdvice(runes: DraftFixtures.loadout.page)
+        advice.spellIDs = [4, 14]
+        return advice
     }
     func aramAdvice(championID: String) async -> ChampionAdvice? {
         abyss += 1
@@ -48,6 +50,18 @@ private actor ModeSource: ClientSource, BaseBuildSource, ChampSelectAdviceSource
             try await Task.sleep(for: .milliseconds(2))
         }
         return c
+    }
+
+    @Test func aClickWithoutAClientConnectionLeavesTheSpellAttemptAvailable() async throws {
+        let c = try await start(ModeSource(DraftFixtures.loadout.selection))
+        defer { c.stop() }
+        let page = DraftFixtures.loadout.page
+        let first = try #require(c.loadoutForClick(page: page, matchup: false))
+        // A failed connection means the first request never reached LCUClient.
+        let retry = try #require(c.loadoutForClick(page: page, matchup: false))
+        #expect(retry.spells == SpellPair(4, 14))
+        #expect(retry.spellGuard.reserve(retry.selection.spells))
+        #expect(!first.spellGuard.reserve(first.selection.spells))
     }
 
     @Test func benchUsesAbyssAdviceAndPrefetch() async throws {

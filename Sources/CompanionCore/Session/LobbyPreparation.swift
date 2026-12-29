@@ -35,6 +35,7 @@ public final class LobbyPreparation {
             case .applied: "Choose ganksense Swiftplay \(pick.id + 1) in this slot."
             case .noFreeSlot: "No free rune page"
             case .invalidPage: "Invalid rune page"
+            case .selectionChanged: "Your lobby picks changed"
             case .failed: "Check your picks and the League client"
             }
         }

@@ -123,13 +123,17 @@ public final class LCUClient: ClientSource, RunePageWriter, ScoutSource, Matchma
     }
 
     public func prepareLobbyRunes(_ page: RunePage, for pick: LobbyPick) async -> RuneApplyOutcome {
-        guard await swiftplayPicks().contains(pick), !Task.isCancelled else { return .failed }
-        return await saveRunePage(page, target: pick.id == 0 ? .first : .second)
+        await saveRunePage(page, target: pick.id == 0 ? .first : .second) {
+            await swiftplayPicks().contains(pick)
+        }
     }
 
-    private func saveRunePage(_ page: RunePage, target: RunePageApplier.Page) async -> RuneApplyOutcome {
+    func saveRunePage(_ page: RunePage, target: RunePageApplier.Page,
+                      stillSelected: () async -> Bool = { true }) async -> RuneApplyOutcome {
         guard var payload = RunePageApplier.payload(for: page) else { return .invalidPage }
         payload.name = target.rawValue
+        // Saving must not also select the page. Recheck the pick separately before activation.
+        payload.current = false
         guard let body = try? JSONEncoder().encode(payload) else { return .invalidPage }
         do {
             let (pagesData, pagesStatus) = try await get("/lol-perks/v1/pages")
@@ -139,6 +143,7 @@ public final class LCUClient: ClientSource, RunePageWriter, ScoutSource, Matchma
             let (inventory, inventoryStatus) = try await get("/lol-perks/v1/inventory")
             let owned = (200..<300).contains(inventoryStatus) ? RunePageApplier.decodeOwnedCount(inventory) : nil
 
+            guard await stillSelected(), !Task.isCancelled else { return .selectionChanged }
             let id: Int
             switch RunePageApplier.plan(pages: pages, ownedPageCount: owned, target: target) {
             case .noFreeSlot:
@@ -152,6 +157,7 @@ public final class LCUClient: ClientSource, RunePageWriter, ScoutSource, Matchma
                 guard (200..<300).contains(status), let created = RunePageApplier.decodeID(data) else { return .failed }
                 id = created
             }
+            guard await stillSelected(), !Task.isCancelled else { return .selectionChanged }
             let (_, status) = try await send("PUT", "/lol-perks/v1/currentpage", body: Data(String(id).utf8))
             guard (200..<300).contains(status), let selected = await currentRunes(),
                   selected.id == id, selected.matches(page) else { return .failed }
