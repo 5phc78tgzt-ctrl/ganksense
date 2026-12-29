@@ -54,7 +54,7 @@ public final class ChampSelectAdvisor {
 
     /// one champ select poll. idempotent: nothing is fetched unless my champion/role or the lane pair changed.
     func champSelect(_ info: ChampSelectInfo, env: Env) {
-        guard !previewing else { return }
+        endPreview()
         guard env.enabled, info.isDraft, let role = info.role, let source = env.source, let catalog = env.catalog else {
             reset()
             return
@@ -109,7 +109,8 @@ public final class ChampSelectAdvisor {
 
     /// in game: the opponent in my live position, once per game. champ select may have fetched it already.
     func inGame(_ snapshot: LiveGameSnapshot, env: Env) {
-        guard !previewing, matchupKey == nil, env.enabled, snapshot.isSummonersRift, let source = env.source,
+        endPreview()
+        guard matchupKey == nil, env.enabled, snapshot.isSummonersRift, let source = env.source,
               let catalog = env.catalog, let me = snapshot.me,
               let role = me.position.flatMap({ Role(livePosition: $0) }),
               let mine = Self.champion(of: me, in: catalog),
@@ -143,13 +144,18 @@ public final class ChampSelectAdvisor {
 
     /// ends `showpreview`: back to live champ select data.
     public func endPreview() {
+        // The UI can close the demo after the first real snapshot has already arrived.
+        guard previewing else { return }
         previewing = false
+        role = nil
         reset()
     }
 
     /// debug (--popover-preview champselect): shows fixed advice without any network.
     public func showPreview(advice: ChampionAdvice, champion: String, role: Role, matchup: MatchupTip?,
                             championID: String? = nil, warnings: [String] = []) {
+        clearAdvice()
+        clearMatchup()
         previewing = true
         myChampionID = championID
         enemyName = matchup?.opponent

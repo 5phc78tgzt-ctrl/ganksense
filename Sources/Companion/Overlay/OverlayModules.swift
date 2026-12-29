@@ -2,6 +2,12 @@ import SwiftUI
 import AppKit
 import CompanionCore
 
+private extension View {
+    func hudLabel(scale: CGFloat, color: Color = LeagueTheme.muted) -> some View {
+        leagueLabel(scale: scale, color: color, size: 12)
+    }
+}
+
 struct GoalBadge: View {
     let progress: GoalProgress
 
@@ -27,9 +33,9 @@ struct GoalBadge: View {
                 .frame(width: 7 * k, height: 7 * k)
                 .alignmentGuide(.capCenter) { d in d[VerticalAlignment.center] }
             Text(Self.shortTitle(progress.goal))
-                .leagueLabel(scale: k, color: LeagueTheme.muted)
-                .lineLimit(1)
-                .capCentered(size: 10 * k, weight: .semibold)
+                .hudLabel(scale: k, color: LeagueTheme.muted)
+                .lineLimit(1).minimumScaleFactor(0.85)
+                .capCentered(size: 12 * k, weight: .semibold)
             Spacer(minLength: 10 * k)
             HStack(alignment: .capCenter, spacing: 8 * k) {
                 Text(progress.label)
@@ -42,10 +48,10 @@ struct GoalBadge: View {
                     .contentTransition(.numericText())
                     .capCentered(size: 12 * k, weight: .semibold)
                 Text(Self.title(progress.state))
-                    .leagueLabel(scale: k, color: color)
+                    .hudLabel(scale: k, color: color)
                     .lineLimit(1)
                     .fixedSize()
-                    .capCentered(size: 10 * k, weight: .semibold)
+                    .capCentered(size: 12 * k, weight: .semibold)
             }
         }
         .padding(.horizontal, 10 * k)
@@ -79,6 +85,7 @@ struct NextBuyCard: View {
     let suggestion: BuildSuggestion
     let iconURL: URL?
     let thenIconURL: URL?
+    var why: String? = nil
     @Environment(\.hudScale) private var k
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -87,17 +94,18 @@ struct NextBuyCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8 * k) {
             HStack(alignment: .capCenter) {
-                Text("Next buy").leagueLabel(scale: k, color: LeagueTheme.gold)
-                    .capCentered(size: 10 * k, weight: .semibold)
+                Text("Next buy").hudLabel(scale: k, color: LeagueTheme.gold)
+                    .capCentered(size: 12 * k, weight: .semibold)
                 Spacer(minLength: 4 * k)
                 if suggestion.isCounter {
-                    Text("Counter").leagueLabel(scale: k, color: LeagueTheme.teal)
-                        .capCentered(size: 10 * k, weight: .semibold)
+                    Text("Counter").hudLabel(scale: k, color: LeagueTheme.teal)
+                        .capCentered(size: 12 * k, weight: .semibold)
                 }
             }
 
             HStack(alignment: .center, spacing: 10 * k) {
-                ItemIcon(url: iconURL, size: 36 * k, frameColor: ready ? LeagueTheme.teal : LeagueTheme.gold)
+                ItemIcon(url: iconURL, size: 36 * k, frameColor: ready ? LeagueTheme.teal : LeagueTheme.gold,
+                         itemName: suggestion.next.name)
                 VStack(alignment: .leading, spacing: 3 * k) {
                     Text(suggestion.next.name)
                         .font(LeagueTheme.title(14 * k))
@@ -108,20 +116,20 @@ struct NextBuyCard: View {
                         GoldCoin().frame(width: 8 * k, height: 8 * k)
                             .alignmentGuide(.capCenter) { $0[VerticalAlignment.center] }
                         Text(suggestion.next.cost.formatted())
-                            .font(LeagueTheme.body(11.5 * k, .semibold))
+                            .font(LeagueTheme.body(12 * k, .semibold))
                             .monospacedDigit()
                             .foregroundStyle(LeagueTheme.gold)
-                            .capCentered(size: 11.5 * k, weight: .semibold)
+                            .capCentered(size: 12 * k, weight: .semibold)
                         Text("·")
-                            .font(LeagueTheme.body(11.5 * k, .regular))
+                            .font(LeagueTheme.body(12 * k, .regular))
                             .foregroundStyle(LeagueTheme.muted.opacity(0.6))
-                            .capCentered(size: 11.5 * k, weight: .regular)
+                            .capCentered(size: 12 * k, weight: .regular)
                         Text(ready ? "Ready to buy" : "\(suggestion.costRemaining.formatted()) to go")
-                            .font(LeagueTheme.body(11.5 * k, ready ? .semibold : .regular))
+                            .font(LeagueTheme.body(12 * k, ready ? .semibold : .regular))
                             .monospacedDigit()
                             .foregroundStyle(ready ? LeagueTheme.teal : LeagueTheme.muted)
                             .lineLimit(1)
-                            .capCentered(size: 11.5 * k, weight: ready ? .semibold : .regular)
+                            .capCentered(size: 12 * k, weight: ready ? .semibold : .regular)
                     }
                 }
                 // center the text block on the cap-height span (top of name caps -> price baseline),
@@ -135,10 +143,20 @@ struct NextBuyCard: View {
             GoldBar(progress: suggestion.goldProgress, ready: ready)
                 .frame(height: 4 * k)
 
-            if !suggestion.reasons.isEmpty {
+            if let why {
+                VStack(alignment: .leading, spacing: 2 * k) {
+                    Text("Why · " + why)
+                        .font(LeagueTheme.body(12 * k, .medium)).foregroundStyle(LeagueTheme.teal)
+                        .lineLimit(2).minimumScaleFactor(0.82)
+                    if let first = suggestion.reasons.first, first != "starting item", !why.contains(first) {
+                        Text(first).font(LeagueTheme.body(11 * k, .medium))
+                            .foregroundStyle(LeagueTheme.muted).lineLimit(1)
+                    }
+                }
+            } else if !suggestion.reasons.isEmpty {
                 FlowLayout(spacing: 4 * k, lineSpacing: 4 * k) {
                     ForEach(Array(suggestion.reasons.prefix(3).enumerated()), id: \.offset) { _, reason in
-                        LeagueChip(text: reason, k: k)
+                        LeagueChip(text: reason, k: k, size: 12)
                     }
                 }
             }
@@ -146,15 +164,15 @@ struct NextBuyCard: View {
             if let then = suggestion.then {
                 LeagueRule().opacity(0.7)
                 HStack(alignment: .capCenter, spacing: 7 * k) {
-                    Text("Then").leagueLabel(scale: k)
-                        .capCentered(size: 10 * k, weight: .semibold)
-                    ItemIcon(url: thenIconURL, size: 18 * k, frameColor: LeagueTheme.bronze)
+                    Text("Then").hudLabel(scale: k)
+                        .capCentered(size: 12 * k, weight: .semibold)
+                    ItemIcon(url: thenIconURL, size: 18 * k, frameColor: LeagueTheme.bronze, itemName: then.name)
                         .alignmentGuide(.capCenter) { $0[VerticalAlignment.center] }
                     Text(then.name)
-                        .font(LeagueTheme.body(11.5 * k, .medium))
+                        .font(LeagueTheme.body(12 * k, .medium))
                         .foregroundStyle(LeagueTheme.text.opacity(0.85))
                         .lineLimit(1)
-                        .capCentered(size: 11.5 * k, weight: .medium)
+                        .capCentered(size: 12 * k, weight: .medium)
                     Spacer(minLength: 0)
                 }
             }
@@ -173,18 +191,18 @@ struct AugmentsCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7 * k) {
-            Text("Augments").leagueLabel(scale: k, color: LeagueTheme.gold)
-                .capCentered(size: 10 * k, weight: .semibold)
+            Text("Augments").hudLabel(scale: k, color: LeagueTheme.gold)
+                .capCentered(size: 12 * k, weight: .semibold)
             LeagueRule().opacity(0.7)
             VStack(alignment: .leading, spacing: 6 * k) {
                 ForEach(Array(augments.enumerated()), id: \.element.id) { index, augment in
                     HStack(alignment: .capCenter, spacing: 8 * k) {
                         Text("\(index + 1)")
-                            .font(LeagueTheme.body(11 * k, .semibold))
+                            .font(LeagueTheme.body(12 * k, .semibold))
                             .monospacedDigit()
                             .foregroundStyle(LeagueTheme.gold)
                             .frame(width: 10 * k, alignment: .leading)
-                            .capCentered(size: 11 * k, weight: .semibold)
+                            .capCentered(size: 12 * k, weight: .semibold)
                         Text(augment.name)
                             .font(LeagueTheme.body(12 * k, .medium))
                             .foregroundStyle(LeagueTheme.text)
@@ -243,15 +261,15 @@ struct DamageMix: View {
         let ad = min(max(adShare, 0), 1)
         let adPct = Int((ad * 100).rounded())
         // optical vertical balance: text line boxes add ascender space above the caps and descender space
-        // below the baseline. measure both from the tallest/lowest text in the header (the 10.5 pt legend)
+        // below the baseline. measure both from the tallest/lowest text in the header (the 12 pt legend)
         // so the visible gaps are caps-top -> panel top = 8k, caps baseline -> bar top = 7k, bar -> panel bottom = 8k.
-        let legendFont = NSFont.systemFont(ofSize: 10.5 * k, weight: .semibold)
+        let legendFont = NSFont.systemFont(ofSize: 12 * k, weight: .semibold)
         let aboveCaps = legendFont.ascender - legendFont.capHeight   // line box top -> cap top
         let belowBaseline = -legendFont.descender                    // baseline -> line box bottom
         VStack(alignment: .leading, spacing: 8 * k - belowBaseline) {
             HStack(alignment: .capCenter) {
-                Text("Enemy damage").leagueLabel(scale: k).lineLimit(1)
-                    .capCentered(size: 10 * k, weight: .semibold)
+                Text("Damage mix").hudLabel(scale: k).lineLimit(1)
+                    .capCentered(size: 12 * k, weight: .semibold)
                 Spacer(minLength: 10 * k)
                 HStack(alignment: .capCenter, spacing: 10 * k) {
                     legend("AD", adPct, LeagueTheme.physical)
@@ -283,13 +301,13 @@ struct DamageMix: View {
             Rectangle().fill(color).frame(width: 6 * k, height: 6 * k)
                 .alignmentGuide(.capCenter) { $0[VerticalAlignment.center] }
             Text("\(title) \(pct)%")
-                .font(LeagueTheme.body(10.5 * k, .semibold))
+                .font(LeagueTheme.body(12 * k, .semibold))
                 .monospacedDigit()
                 .lineLimit(1)
                 .fixedSize()
                 .foregroundStyle(LeagueTheme.text.opacity(0.9))
                 .contentTransition(.numericText())
-                .capCentered(size: 10.5 * k, weight: .semibold)
+                .capCentered(size: 12 * k, weight: .semibold)
         }
     }
 }
@@ -302,7 +320,7 @@ struct SpikeRow: View {
     var body: some View {
         HStack(alignment: .capCenter, spacing: 8 * k) {
             Image(systemName: "bolt.fill")
-                .font(.system(size: 10 * k, weight: .bold))
+                .font(.system(size: 12 * k, weight: .bold))
                 .foregroundStyle(LeagueTheme.red)
                 .alignmentGuide(.capCenter) { $0[VerticalAlignment.center] }
             // one line when it fits; otherwise champion over the spike (split at the " · "), never cut mid-name.
@@ -317,8 +335,8 @@ struct SpikeRow: View {
             .capCentered(size: 12 * k, weight: .semibold)
             Spacer(minLength: 10 * k)
             Text("Spike")
-                .leagueLabel(scale: k, color: LeagueTheme.red)
-                .capCentered(size: 10 * k, weight: .semibold)
+                .hudLabel(scale: k, color: LeagueTheme.red)
+                .capCentered(size: 12 * k, weight: .semibold)
         }
         .padding(.horizontal, 10 * k)
         .padding(.vertical, 10 * k)
@@ -349,28 +367,34 @@ struct JunglerRow: View {
     let status: JunglerStatus
     @Environment(\.hudScale) private var k
 
+    private var highlighted: Bool { status.laneEvent != nil }
+    private var tint: Color { highlighted ? LeagueTheme.gold : LeagueTheme.muted }
+
     var body: some View {
         HStack(alignment: .capCenter, spacing: 6 * k) {
-            Image(systemName: status.isDead ? "moon.zzz.fill" : "eye.fill")
+            Image(systemName: highlighted ? "exclamationmark.triangle.fill" : status.isDead ? "moon.zzz.fill" : "eye.fill")
                 .font(.system(size: 9 * k, weight: .semibold))
-                .foregroundStyle(LeagueTheme.muted)
+                .foregroundStyle(tint)
                 .alignmentGuide(.capCenter) { $0[VerticalAlignment.center] }
-            Text(status.headline)
-                .font(LeagueTheme.body(10.5 * k, .medium))
-                .foregroundStyle(LeagueTheme.muted)
-                .lineLimit(1)
-                .capCentered(size: 10.5 * k, weight: .medium)
-            Spacer(minLength: 10 * k)
+            Text((highlighted ? "Caution · " : "") + status.headline)
+                .font(LeagueTheme.body(12 * k, .medium))
+                .foregroundStyle(tint)
+                .lineLimit(1).minimumScaleFactor(0.65)
+                .capCentered(size: 12 * k, weight: .medium)
+            Spacer(minLength: 4 * k)
             // same small tracked caps as "close" / "spike", so the stack reads as one system.
             Text(status.detail)
-                .leagueLabel(scale: k, color: LeagueTheme.muted)
+                .hudLabel(scale: k, color: tint)
                 .lineLimit(1)
                 .fixedSize()
-                .capCentered(size: 10 * k, weight: .semibold)
+                .capCentered(size: 12 * k, weight: .semibold)
         }
         .padding(.horizontal, 10 * k)
         .padding(.vertical, 10 * k)
-        .leaguePanel(scale: k, accent: LeagueTheme.muted.opacity(0.5))
+        .leaguePanel(scale: k, accent: tint.opacity(highlighted ? 1 : 0.5))
+        .overlay(alignment: .leading) {
+            if highlighted { Capsule().fill(tint).frame(width: 3 * k).padding(.vertical, 5 * k) }
+        }
         .accessibilityElement(children: .combine)
     }
 }
@@ -419,21 +443,21 @@ struct GoldLeadCard: View {
     var body: some View {
         // title + team lead, then a compact column per role (my role's label is gold, which is the lane lead).
         VStack(alignment: .leading, spacing: 6 * k) {
-            row("Item gold", "Team", lead.team)
+            row("Item value", "Team", lead.team)
             if lead.roles.count > 1 {
                 HStack(spacing: 0) {
                     ForEach(lead.roles, id: \.role) { r in
                         VStack(spacing: 2 * k) {
                             Text(Self.short(r.role))
-                                .leagueLabel(scale: k, color: r.isMe ? LeagueTheme.gold : LeagueTheme.muted)
-                                .capCentered(size: 10 * k, weight: .semibold)
+                                .hudLabel(scale: k, color: r.isMe ? LeagueTheme.gold : LeagueTheme.muted)
+                                .capCentered(size: 12 * k, weight: .semibold)
                             Text(Self.text(r.diff))
-                                .font(LeagueTheme.body(11 * k, .semibold))
+                                .font(LeagueTheme.body(12 * k, .semibold))
                                 .monospacedDigit()
                                 .foregroundStyle(Self.color(r.diff))
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.75)
-                                .capCentered(size: 11 * k, weight: .semibold)
+                                .capCentered(size: 12 * k, weight: .semibold)
                         }
                         .frame(maxWidth: .infinity)
                     }
@@ -444,18 +468,18 @@ struct GoldLeadCard: View {
         .padding(.vertical, 8 * k)
         .leaguePanel(scale: k)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Item gold, team \(Self.text(lead.team))" + (lead.lane.map { ", lane \(Self.text($0))" } ?? ""))
+        .accessibilityLabel("Item value, team \(Self.text(lead.team))" + (lead.lane.map { ", lane \(Self.text($0))" } ?? ""))
     }
 
     private func row(_ title: String?, _ label: String, _ diff: Int) -> some View {
         HStack(alignment: .capCenter) {
             if let title {
-                Text(title).leagueLabel(scale: k, color: LeagueTheme.gold)
-                    .capCentered(size: 10 * k, weight: .semibold)
+                Text(title).hudLabel(scale: k, color: LeagueTheme.gold)
+                    .capCentered(size: 12 * k, weight: .semibold)
             }
             Spacer(minLength: 4 * k)
-            Text(label).leagueLabel(scale: k)
-                .capCentered(size: 10 * k, weight: .semibold)
+            Text(label).hudLabel(scale: k)
+                .capCentered(size: 12 * k, weight: .semibold)
             Text(Self.text(diff))
                 .font(LeagueTheme.title(12 * k))
                 .tracking(-0.2 * k)
@@ -466,5 +490,83 @@ struct GoldLeadCard: View {
                 .contentTransition(.numericText())
                 .capCentered(size: 12 * k, weight: .semibold)
         }
+    }
+}
+
+struct LaneGuideCard: View {
+    let guide: LaneGuide
+    @Environment(\.hudScale) private var k
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4 * k) {
+            if let line = guide.roleLine {
+                Text(line).leagueLabel(scale: k, color: LeagueTheme.gold, size: 11).lineLimit(1)
+            }
+            Text(guide.stance).font(LeagueTheme.title(14 * k, .bold))
+                .foregroundStyle(guide.caution ? LeagueTheme.gold : LeagueTheme.teal)
+            Text(guide.reason).lineLimit(2)
+            if let focus = guide.focus {
+                Text(focus).foregroundStyle(LeagueTheme.teal).lineLimit(2)
+            }
+            ForEach(guide.notes, id: \.self) { note in
+                Text(note).foregroundStyle(LeagueTheme.gold).lineLimit(1)
+            }
+            if !guide.wards.isEmpty {
+                Divider()
+                Text("Ward priorities").leagueLabel(scale: k, color: LeagueTheme.teal)
+                ForEach(guide.wards, id: \.self) { Text($0).lineLimit(1) }
+            }
+        }
+        .font(LeagueTheme.body(12 * k, .medium))
+        .foregroundStyle(LeagueTheme.text)
+        .minimumScaleFactor(0.78)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(8 * k)
+        .leaguePanel(scale: k)
+    }
+}
+
+struct TeamPlanCard: View {
+    let plan: TeamBuildPlan
+    var expanded = false
+    @Environment(\.hudScale) private var k
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4 * k) {
+            Text("Team build · estimates").leagueLabel(scale: k, color: LeagueTheme.gold)
+            Text("Us · " + plan.ourMix).foregroundStyle(LeagueTheme.teal)
+            Text("Them · " + plan.theirMix)
+            ForEach(Array(plan.priorities.prefix(expanded ? plan.priorities.count : 2)), id: \.self) { line in
+                Text(line).lineLimit(2)
+            }
+        }
+        .font(LeagueTheme.body(12 * k, .medium))
+        .foregroundStyle(LeagueTheme.text)
+        .minimumScaleFactor(0.8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(8 * k)
+        .leaguePanel(scale: k)
+    }
+}
+
+struct EquipmentCard: View {
+    let plan: TeamBuildPlan
+    var expanded = false
+    @Environment(\.hudScale) private var k
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4 * k) {
+            Text("Equipped defenses").leagueLabel(scale: k, color: LeagueTheme.gold)
+            Text("Range and cooldowns unknown").foregroundStyle(LeagueTheme.muted)
+            ForEach(Array(plan.equipment.enumerated()), id: \.offset) { line in
+                Text(line.element).lineLimit(expanded ? 3 : 1)
+            }
+        }
+        .font(LeagueTheme.body(12 * k, .medium))
+        .foregroundStyle(LeagueTheme.text)
+        .minimumScaleFactor(0.76)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(8 * k)
+        .leaguePanel(scale: k)
     }
 }

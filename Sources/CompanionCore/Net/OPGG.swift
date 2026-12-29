@@ -222,8 +222,13 @@ public actor OPGGClient: BaseBuildSource {
         }
         guard let (data, response) = result,
               let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode)
-        else { return nil }
-        return Self.extractText(data)
+        else {
+            if !Task.isCancelled { await ProviderActivity.shared.record(success: false) }
+            return nil
+        }
+        let text = Self.extractText(data)
+        if !Task.isCancelled { await ProviderActivity.shared.record(success: text != nil) }
+        return text
     }
 
     private func makeRequest(tool: String, arguments: [String: Any]) -> URLRequest? {

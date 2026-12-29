@@ -1,5 +1,28 @@
 /// when the in-game overlay is visible. hidden by default; shown while any reason holds.
 public enum OverlayVisibility {
+    /// A stalled feed keeps session data for recovery. Never draw the last snapshot as live.
+    package enum Feed: Equatable { case inactive, stalled, live }
+
+    package static func feed(phase: AppPhase, status: ConnectionState, snapshot: LiveGameSnapshot?) -> Feed {
+        guard phase == .inGame else { return .inactive }
+        guard status == .connected else { return .stalled }
+        return TabGate.isActiveSnapshot(snapshot) ? .live : .inactive
+    }
+
+    package static func canPreview(phase: AppPhase) -> Bool {
+        switch phase {
+        case .client(.champSelect), .client(.gameStart), .client(.inProgress), .client(.reconnect), .inGame:
+            return false
+        default:
+            return true
+        }
+    }
+
+    /// Suspend drawing only. A live match continues to consume alert events while the player switches apps.
+    package static func isBackgroundGame(gameFrontmost: Bool, preview: Bool, demo: Bool) -> Bool {
+        !gameFrontmost && !preview && !demo
+    }
+
     public static func shouldShow(tabHeld: Bool, boostActive: Bool, deadWithGold: Bool) -> Bool {
         tabHeld || boostActive || deadWithGold
     }
