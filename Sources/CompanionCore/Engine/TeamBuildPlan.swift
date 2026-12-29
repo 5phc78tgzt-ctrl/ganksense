@@ -82,11 +82,13 @@ package struct TeamBuildPlan: Equatable, Sendable {
             }
         }
         if enemy.heavyCC { plan.append("Heavy CC · Tenacity for reducible effects") }
-        if enemy.adShare >= 0.6 { plan.append("Front line · Armor against physical damage") }
-        if enemy.adShare <= 0.4 { plan.append("Front line · MR against magic damage") }
+        let tags = engine.champions.champion(id: me.championID)?.tags ?? []
+        let frontline = tags.contains("Tank") || tags.contains("Fighter")
+        if frontline && enemy.adShare >= 0.6 { plan.append("Front line · Armor against physical damage") }
+        if frontline && enemy.adShare <= 0.4 { plan.append("Front line · MR against magic damage") }
         if enemy.armorStack >= 1.1 { plan.append("AD carries · Check armor penetration") }
         if enemy.mrStack >= 1.1 { plan.append("AP carries · Check magic penetration") }
-        if enemy.critCarry { plan.append("Front line · Consider crit reduction") }
+        if frontline && enemy.critCarry { plan.append("Front line · Consider crit reduction") }
         if enemy.shields >= 0.45 && carriers(.antiShield).isEmpty {
             plan.append("Shield threat · Check shield reduction on AD")
         }

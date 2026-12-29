@@ -26,7 +26,7 @@ enum LeagueTheme {
     }
 
     static func body(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
-        .system(size: size, weight: weight, design: .default)
+        .system(size: max(11, size), weight: weight, design: .default)
     }
 }
 
@@ -41,7 +41,15 @@ extension Color {
 }
 
 
+private struct HUDOpacity: EnvironmentKey {
+    static let defaultValue: Double? = nil
+}
+
 extension EnvironmentValues {
+    var hudOpacity: Double? {
+        get { self[HUDOpacity.self] }
+        set { self[HUDOpacity.self] = newValue }
+    }
     /// overlay size multiplier (settings › overlay › size). every overlay dimension is multiplied by it, so text
     /// is laid out at its final size and stays crisp (no `scaleeffect`).
     var hudScale: CGFloat {
@@ -83,7 +91,7 @@ extension View {
     }
 
     /// Pass sentence-case strings. HUD cards use a larger base size than the surrounding app.
-    func leagueLabel(scale k: CGFloat = 1, color: Color = LeagueTheme.muted, size: CGFloat = 10) -> some View {
+    func leagueLabel(scale k: CGFloat = 1, color: Color = LeagueTheme.muted, size: CGFloat = 11) -> some View {
         self.font(LeagueTheme.body(size * k, .semibold))
             .tracking(0.6 * k)
             .textCase(.uppercase)
@@ -96,11 +104,13 @@ private struct LeaguePanel: ViewModifier {
     let accent: Color
     let opacity: Double
     let shadow: Bool
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.hudOpacity) private var hudOpacity
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: LeagueTheme.cornerRadius * k, style: .circular)
-        let alpha = reduceTransparency ? max(opacity, 0.97) : opacity
+        let alpha = contrast == .increased || reduceTransparency ? 1 : (hudOpacity ?? opacity)
         content
             .background {
                 shape.fill(LinearGradient(colors: [LeagueTheme.navy.opacity(alpha), LeagueTheme.navyDeep.opacity(alpha)],

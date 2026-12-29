@@ -269,6 +269,8 @@ public struct ActivePlayer: Decodable, Sendable, Equatable {
     public var currentGold: Double?
     public var championStats: ChampionStats?
     public var fullRunes: Runes?
+    var spentPoints: Int?
+    private struct Learned: Decodable { let abilityLevel: Int }
 
     public init(summonerName: String? = nil, riotId: String? = nil, riotIdGameName: String? = nil,
                 riotIdTagLine: String? = nil, level: Int? = nil, currentGold: Double? = nil,
@@ -279,7 +281,7 @@ public struct ActivePlayer: Decodable, Sendable, Equatable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case summonerName, riotId, riotIdGameName, riotIdTagLine, level, currentGold, championStats, fullRunes
+        case summonerName, riotId, riotIdGameName, riotIdTagLine, level, currentGold, championStats, fullRunes, abilities
     }
 
     public init(from decoder: Decoder) throws {
@@ -292,6 +294,10 @@ public struct ActivePlayer: Decodable, Sendable, Equatable {
         currentGold = c.lenient(Double.self, .currentGold)
         championStats = c.lenient(ChampionStats.self, .championStats)
         fullRunes = c.lenient(Runes.self, .fullRunes)
+        if let ranks = c.lenient([String: Learned].self, .abilities) {
+            let levels = ["Q","W","E","R"].compactMap { ranks[$0]?.abilityLevel }.filter { (0...30).contains($0) }
+            if levels.count == 4 { spentPoints = levels.reduce(0,+) }
+        }
     }
 
     fileprivate var identifiers: [String] {
@@ -309,6 +315,7 @@ public struct GameEvent: Decodable, Sendable, Equatable {
     public var assisters: [String]
     public var result: String?
     public var dragonType: String?
+    var inhibitor: String?
 
     public init(id: Int, name: String, time: Double, killer: String? = nil, victim: String? = nil,
                 assisters: [String] = [], result: String? = nil) {
@@ -318,7 +325,7 @@ public struct GameEvent: Decodable, Sendable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case id = "EventID", name = "EventName", time = "EventTime"
-        case killer = "KillerName", victim = "VictimName", assisters = "Assisters", result = "Result", dragonType = "DragonType"
+        case killer = "KillerName", victim = "VictimName", assisters = "Assisters", result = "Result", dragonType = "DragonType", inhibitor = "InhibKilled"
     }
 
     public init(from decoder: Decoder) throws {
@@ -331,6 +338,7 @@ public struct GameEvent: Decodable, Sendable, Equatable {
         assisters = c.lenient([String].self, .assisters) ?? []
         result = c.lenient(String.self, .result)
         dragonType = c.lenient(String.self, .dragonType)
+        inhibitor = c.lenient(String.self, .inhibitor)
     }
 }
 

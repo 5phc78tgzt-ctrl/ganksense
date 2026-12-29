@@ -15,9 +15,9 @@ extension OverlayModule {
     package func automaticRail(anchor: OverlayAnchor) -> OverlayRail {
         let right: Bool
         switch self {
-        case .nextBuy, .jungler, .goal, .defense, .spells: right = true
+        case .nextBuy, .jungler, .goal, .defense, .spells, .timers: right = true
         case .spike: return .main
-        case .vision, .pace, .insights, .timers, .shopping, .damage, .gold, .coaching, .augments: right = false
+        case .vision, .pace, .insights, .shopping, .damage, .gold, .coaching, .augments: right = false
         }
         return right == (anchor != .leftUpper) ? .main : .opposite
     }
@@ -108,7 +108,8 @@ public struct OverlayRails: Equatable, Sendable {
     public init(cards: [OverlayModule], placements: [String: OverlayRail], anchor: OverlayAnchor,
                 visible: CGRect, requestedScale: CGFloat, width: CGFloat, padding: CGFloat,
                 scoreboard: Bool, timer: Bool, exactScale: CGFloat? = nil,
-                heights: [OverlayModule: CGFloat] = [:], reference: Set<OverlayModule>? = nil) {
+                heights: [OverlayModule: CGFloat] = [:], reference: Set<OverlayModule>? = nil, readable: Bool = false,
+                minimapLeft: Bool = false, hudSize: CGFloat = 1, safeTop: CGFloat = 0) {
         guard visible.width > 0, visible.height > 0, width > 0, padding >= 0 else { return }
         let scale = min(max(requestedScale, 0.6), 4.8)
         func onMain(_ card: OverlayModule) -> Bool {
@@ -150,6 +151,34 @@ public struct OverlayRails: Equatable, Sendable {
         let mainRoom = main.anchor == .leftUpper || (main.anchor == .topCenter && !reserveScoreboard) ? tall : short
         let otherRoom = opposite.anchor == .leftUpper ? tall : short
         let load = max(a / mainRoom, b / otherRoom)
+        if readable {
+            // Fixed scale across moments. Reserve space for target, chat and minimap.
+            let k = max(11.0 / 12, min(exactScale ?? requested, 1.6))
+            let pad = padding * k
+            func fit(_ stack: inout Stack, overhead: CGFloat) {
+                let left = stack.anchor == .leftUpper
+                let center = stack.anchor == .topCenter
+                let map = !center && left == minimapLeft
+                let top = max(safeTop + margin, visible.height * 0.14)
+                let bottom = visible.height * (map ? max(0.42, 0.42 * min(1.3, hudSize)) : 0.42)
+                let budget = max(0, (visible.height - bottom - top) / k - overhead)
+                var used: CGFloat = 0
+                stack.cards = stack.cards.filter { card in
+                    guard used + height(card) <= budget else { return false }
+                    used += height(card)
+                    return true
+                }
+                stack.scale = k
+                guard !stack.cards.isEmpty else { stack.frame = .zero; return }
+                let w = min(visible.width / 2, (width + 2 * padding) * k)
+                let h = (used + overhead) * k + 2 * pad
+                let x = center ? visible.midX - w / 2 : left ? visible.minX + margin - pad : visible.maxX - w - margin + pad
+                stack.frame = CGRect(x: x, y: visible.maxY - top - h + pad, width: w, height: h)
+            }
+            fit(&main, overhead: countdown)
+            fit(&opposite, overhead: 0)
+            return
+        }
         let shared = exactScale ?? (load > 0 ? min(requested, 1 / load) : requested)
         main.place(in: visible, scale: shared, width: width, padding: padding, referenceHeight: a)
         opposite.place(in: visible, scale: shared, width: width, padding: padding, referenceHeight: b)

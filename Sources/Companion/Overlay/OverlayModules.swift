@@ -34,7 +34,7 @@ struct GoalBadge: View {
                 .alignmentGuide(.capCenter) { d in d[VerticalAlignment.center] }
             Text(Self.shortTitle(progress.goal))
                 .hudLabel(scale: k, color: LeagueTheme.muted)
-                .lineLimit(1).minimumScaleFactor(0.85)
+                .lineLimit(1)
                 .capCentered(size: 12 * k, weight: .semibold)
             Spacer(minLength: 10 * k)
             HStack(alignment: .capCenter, spacing: 8 * k) {
@@ -147,7 +147,7 @@ struct NextBuyCard: View {
                 VStack(alignment: .leading, spacing: 2 * k) {
                     Text("Why · " + why)
                         .font(LeagueTheme.body(12 * k, .medium)).foregroundStyle(LeagueTheme.teal)
-                        .lineLimit(2).minimumScaleFactor(0.82)
+                        .lineLimit(2)
                     if let first = suggestion.reasons.first, first != "starting item", !why.contains(first) {
                         Text(first).font(LeagueTheme.body(11 * k, .medium))
                             .foregroundStyle(LeagueTheme.muted).lineLimit(1)
@@ -380,7 +380,7 @@ struct JunglerRow: View {
                 Text((highlighted ? "Caution · " : "") + status.headline)
                     .font(LeagueTheme.body(12 * k, .medium))
                     .foregroundStyle(tint)
-                    .lineLimit(1).minimumScaleFactor(0.65)
+                    .lineLimit(1)
                     .capCentered(size: 12 * k, weight: .medium)
                 Spacer(minLength: 4 * k)
                 Text(status.detail)
@@ -463,7 +463,7 @@ struct GoldLeadCard: View {
                                 .monospacedDigit()
                                 .foregroundStyle(Self.color(r.diff))
                                 .lineLimit(1)
-                                .minimumScaleFactor(0.75)
+
                                 .capCentered(size: 12 * k, weight: .semibold)
                         }
                         .frame(maxWidth: .infinity)
@@ -504,6 +504,7 @@ struct MatchInsightsCard: View {
     let insights: MatchInsights
     let comparison: String?
     var shopping = false
+    var showLast = true
     @Environment(\.hudScale) private var k
 
     private var heading: String {
@@ -525,13 +526,13 @@ struct MatchInsightsCard: View {
             if !insights.pace.isEmpty { Text(insights.pace) }
             if let comparison { Text(comparison).foregroundStyle(LeagueTheme.teal) }
             if let alive = insights.alive { Text(alive) }
-            if let last = insights.lastDeath { Text(last).foregroundStyle(LeagueTheme.gold) }
+            if showLast, let last = insights.lastDeath { Text(last).foregroundStyle(LeagueTheme.gold) }
         }
         .font(LeagueTheme.body(12 * k, .medium))
         .foregroundStyle(LeagueTheme.text)
         .monospacedDigit()
         .lineLimit(1)
-        .minimumScaleFactor(0.8)
+
         .padding(8 * k)
         .leaguePanel(scale: k)
         .accessibilityElement(children: .combine)
@@ -540,11 +541,13 @@ struct MatchInsightsCard: View {
 
 struct BuffTimerCard: View {
     let readings: [BuffReading]
+    var soul: String?
     @Environment(\.hudScale) private var k
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3 * k) {
             Text("Buffs & objectives · est.").leagueLabel(scale: k, color: LeagueTheme.gold)
+            if let soul { Text(soul).font(LeagueTheme.body(12 * k)).foregroundStyle(LeagueTheme.gold) }
             ForEach(readings, id: \.label) { timer in
                 HStack {
                     Text(timer.label)
@@ -589,7 +592,7 @@ struct LaneGuideCard: View {
         }
         .font(LeagueTheme.body(12 * k, .medium))
         .foregroundStyle(LeagueTheme.text)
-        .minimumScaleFactor(0.78)
+
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(8 * k)
         .leaguePanel(scale: k)
@@ -612,7 +615,7 @@ struct TeamPlanCard: View {
         }
         .font(LeagueTheme.body(12 * k, .medium))
         .foregroundStyle(LeagueTheme.text)
-        .minimumScaleFactor(0.8)
+
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(8 * k)
         .leaguePanel(scale: k)
@@ -634,7 +637,7 @@ struct EquipmentCard: View {
         }
         .font(LeagueTheme.body(12 * k, .medium))
         .foregroundStyle(LeagueTheme.text)
-        .minimumScaleFactor(0.76)
+
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(8 * k)
         .leaguePanel(scale: k)

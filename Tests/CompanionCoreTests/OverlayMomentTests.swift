@@ -7,7 +7,7 @@ import Testing
     #expect(OverlayMoment.resolve(tab: false, dead: false, time: 89, starting: true) == .start)
     #expect(OverlayMoment.resolve(tab: false, dead: false, time: 90, starting: true) == .alive)
     #expect(OverlayMoment.alive.modules(.everything).isEmpty)
-    #expect(OverlayMoment.dead.modules(.standard).contains(.gold))
+    #expect(OverlayMoment.dead.modules(.standard).contains(.insights))
     #expect(!OverlayMoment.dead.modules(.minimal).contains(.gold))
     #expect(OverlayMoment.tab.modules(.standard).contains(.gold))
     let order = OverlayModule.ordered([.gold, .gold])
@@ -38,7 +38,7 @@ import Testing
     let moment = OverlayMoment.resolve(tab: false, dead: info.dead, time: 216, starting: false)
     for preset in OverlayPreset.allCases {
         #expect(moment.modules(preset).contains(.insights))
-        #expect(OverlayMoment.tab.modules(preset).contains(.insights))
+        #expect(OverlayMoment.tab.modules(preset).contains(.gold))
     }
     #expect(!OverlayMoment.alive.modules(.everything).contains(.insights))
 }

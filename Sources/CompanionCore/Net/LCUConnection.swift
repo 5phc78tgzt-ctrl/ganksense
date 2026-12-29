@@ -159,3 +159,11 @@ extension LCUConnection: PaceSource {
         return await c.nextTierPace(role: role, queue: queue, tier: tier)
     }
 }
+
+extension LCUConnection {
+    func language() async -> String? {
+        guard let client = try? await connected(),
+              let data = await client.reviewData("/riotclient/region-locale") else { return nil }
+        return LCUClient.object(data)?["locale"] as? String
+    }
+}

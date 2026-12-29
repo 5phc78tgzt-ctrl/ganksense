@@ -101,10 +101,10 @@ private func snapshotForPace() throws -> LiveGameSnapshot {
         CoachingTip.select(game, lead: lead, pace: nil, threat: nil, matchup: nil, spike: nil, suggestion: nil)
     }
     #expect(tip(nil)?.title.contains("Lethal Tempo") == true)
-    #expect(tip(GoldLead(team: 0, lane: -900, roles: []))?.title == "Ashe +900g in items")
+    #expect(tip(GoldLead(team: 0, lane: -900, roles: []))?.title == "Ashe leads by 900g")
     game.allPlayers.append(game.allPlayers[1])
     #expect(tip(nil) == nil)
-    #expect(OverlayMoment.tab.modules(.standard).contains(.spells))
+    #expect(OverlayMoment.tab.modules(.everything).contains(.spells))
     #expect(OverlayMoment.dead.modules(.standard).contains(.coaching))
     #expect(!OverlayMoment.dead.modules(.minimal).contains(.coaching))
 }

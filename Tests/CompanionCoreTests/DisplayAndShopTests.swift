@@ -132,7 +132,7 @@ private let external = GameDisplay.Screen(id: 2, bounds: CGRect(x: -2560, y: -35
     #expect(info.dead && info.respawnSeconds == 5 && info.gold == 2020)
     #expect(info.alive == "Alive   Us 0  ·  Them 1")
     for preset in OverlayPreset.allCases {
-        #expect(OverlayMoment.shop.modules(preset).contains(.insights))
+        #expect(OverlayMoment.shop.modules(preset) == [.shopping,.nextBuy])
     }
     game.allPlayers[0].isDead = false
     game.allPlayers[0].respawnTimer = 0
@@ -202,7 +202,7 @@ private let external = GameDisplay.Screen(id: 2, bounds: CGRect(x: -2560, y: -35
     #expect(!saved.overlayEnabled && !saved.showWhileHoldingTab)
     settings.restoreGameHUD()
     #expect(settings.overlayEnabled && settings.showWhileHoldingTab && settings.showJunglerLine)
-    #expect(settings.persistentCards == [.vision, .jungler, .nextBuy, .goal, .pace, .damage])
+    #expect(settings.persistentCards == [.jungler, .nextBuy, .goal, .pace, .damage])
     #expect(settings.companionDisplay == "1" && settings.gameDisplay == "2")
     #expect(settings.overlayCorner == .leftUpper && settings.riftRails == saved.riftRails)
     let restored = settings

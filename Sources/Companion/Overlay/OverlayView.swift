@@ -30,6 +30,8 @@ struct OverlayContent: Equatable {
     var spells = [MatchRow]()
     var tip: CoachingTip?
     var timers = [BuffReading]()
+    var soul: String?
+    var nextLabel: String?
 
     var isEmpty: Bool {
         timers.isEmpty && insights == nil && goal == nil && suggestion == nil && adShare == nil && spike == nil && jungler == nil && augments.isEmpty
@@ -54,6 +56,8 @@ final class OverlayState {
     var content = OverlayContent()
     var moment = OverlayMoment.tab
     var preset = OverlayPreset.standard
+    var choices: [String:Bool] = [:]
+    var opacity = 0.86
     var order: [OverlayModule] = []
     /// visible (smart fade); the panel sits at alpha 0 otherwise.
     var active = false
@@ -75,12 +79,12 @@ final class OverlayState {
     func available(_ module: OverlayModule) -> Bool {
         let c = content
         switch module {
-        case .coaching: return c.tip != nil
+        case .coaching: return c.tip != nil && (moment != .dead || c.insights?.lastDeath != nil)
         case .pace: return c.pace != nil
         case .spells: return !c.spells.isEmpty
         case .insights: return c.insights != nil
         case .timers: return !c.timers.isEmpty || (moment == .tab && c.pickupDuration != nil)
-        case .vision: return c.guide != nil
+        case .vision: return c.guide != nil && moment != .dead
         case .defense: return c.plan?.equipment.isEmpty == false
         case .goal: return c.goal != nil
         case .nextBuy: return c.suggestion != nil
@@ -88,7 +92,10 @@ final class OverlayState {
         case .augments: return !c.augments.isEmpty
         case .damage: return c.adShare != nil || c.plan != nil
         case .spike: return c.spike != nil
-        case .jungler: return c.jungler != nil
+        case .jungler:
+            guard let jungle = c.jungler else { return false }
+            if case .noReport = jungle.state { return false }
+            return true
         case .gold: return c.goldLead != nil || c.comparison != nil
         }
     }
@@ -106,7 +113,10 @@ final class OverlayState {
         sizes[.shopping] = CGFloat(26 + 19 * ((content.shopping.first?.hasPrefix("Buy now:") == true ? 2 : 0) + content.shopping.count + (content.source == nil ? 0 : 1)))
         let controls = content.pickupDuration != nil ? 40 : 0
         let rows = content.timers.isEmpty ? 0 : 40 + 20 * content.timers.count
-        sizes[.timers] = CGFloat(controls + rows)
+        sizes[.timers] = moment == .dead ? 56 : CGFloat(controls + rows + (content.soul == nil ? 0 : 20))
+        sizes[.nextBuy] = moment == .shop ? 110 : 64
+        sizes[.shopping] = (sizes[.shopping] ?? 100) + 22
+        sizes[.insights] = 100
         return sizes
     }
 
@@ -119,20 +129,12 @@ final class OverlayState {
     }
 
     var visibleCards: [OverlayModule] {
-        var allowed = full ? moment.modules(preset) : []
-        if !showGold { allowed.remove(.gold) }
-        allowed.formUnion(pinned)
-        if let temporaryPin { allowed.insert(temporaryPin) }
-        if alerts[.goal] != nil { allowed.insert(.goal) }
-        if alerts[.spike] != nil { allowed.insert(.spike) }
-        if alerts[.jungler] != nil { allowed.insert(.jungler) }
-        if !full && alerts[.nextBuy] != nil { allowed.insert(.nextBuy) }
-        if content.guide?.notes.isEmpty == false ||
-            ((moment == .dead || moment == .shop) && content.guide?.controlWard != nil) {
-            allowed.insert(.vision)
-        }
-        if content.timers.contains(where: \.pickup) { allowed.insert(.timers) }
-        return OverlayModule.ordered(order).filter { allowed.contains($0) && available($0) }
+        var allowed = Set(OverlayModule.allCases.filter { available($0) })
+        if moment == .dead && content.timers.isEmpty { allowed.remove(.timers) }
+        var pins = moment == .alive || moment == .start ? pinned : pinned.subtracting(OverlayModule.recommended)
+        if let temporaryPin { pins.insert(temporaryPin) }
+        return moment.cards(preset: preset, ordered: order, pins: pins, available: allowed,
+                            custom: choices, alert: content.spike != nil && moment == .alive)
     }
 
 }
@@ -178,6 +180,7 @@ struct OverlayView: View {
         }
         .frame(width: LeagueTheme.moduleWidth * k)
         .environment(\.hudScale, k)
+        .environment(\.hudOpacity, state.opacity)
         .animation(spring, value: list)
         .animation(spring, value: content.suggestion?.next.id)
         .padding(OverlayLayout.shadowPadding * k)
@@ -231,11 +234,18 @@ struct OverlayView: View {
                         }
                     }
                 }
-                if !c.timers.isEmpty { BuffTimerCard(readings: c.timers) }
+                if state.moment == .dead {
+                    if let first = c.timers.first(where: { ["Dragon","Elder","Baron"].contains($0.label) }) {
+                        Text(first.label + " · " + first.clock)
+                            .font(LeagueTheme.body(12 * stack.scale)).foregroundStyle(LeagueTheme.gold)
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(8 * stack.scale)
+                            .leaguePanel(scale: stack.scale)
+                    }
+                } else if !c.timers.isEmpty { BuffTimerCard(readings: c.timers, soul: c.soul) }
             }
         case .insights:
             if let insights = c.insights {
-                MatchInsightsCard(insights: insights, comparison: c.liveComparison, shopping: state.moment == .shop)
+                MatchInsightsCard(insights: insights, comparison: c.liveComparison, shopping: state.moment == .shop, showLast: !stack.cards.contains(.coaching))
             }
         case .goal:
             if let goal = c.goal {
@@ -243,8 +253,22 @@ struct OverlayView: View {
             }
         case .nextBuy:
             if let s = c.suggestion {
-                NextBuyCard(suggestion: s, iconURL: c.nextIconURL, thenIconURL: c.thenIconURL, why: c.plan?.why)
-                    .alertCountdown(countdown(.nextBuy), color: LeagueTheme.gold)
+                VStack(alignment: .leading, spacing: 4 * stack.scale) {
+                    HStack {
+                        Text("Next buy").leagueLabel(scale: stack.scale, color: LeagueTheme.gold, size: 11)
+                        Spacer()
+                        Text(s.costRemaining == 0 ? "✓ Ready" : "\(s.costRemaining)g left")
+                            .foregroundStyle(s.costRemaining == 0 ? LeagueTheme.teal : LeagueTheme.gold)
+                            .font(LeagueTheme.body(12 * stack.scale, .medium))
+                    }
+                    Text(c.nextLabel ?? s.next.name).font(LeagueTheme.title(14 * stack.scale, .semibold)).lineLimit(1)
+                    if state.moment == .shop, let why = c.plan?.why ?? s.reasons.first {
+                        Text(why).font(LeagueTheme.body(12 * stack.scale)).lineLimit(2)
+                    }
+                }
+                .foregroundStyle(LeagueTheme.text)
+                .padding(8 * stack.scale)
+                .leaguePanel(scale: stack.scale)
             }
         case .augments:
             AugmentsCard(augments: c.augments)
@@ -255,8 +279,11 @@ struct OverlayView: View {
             else if let ad = c.adShare { DamageMix(adShare: ad) }
         case .spike:
             if let spike = c.spike {
-                SpikeRow(alert: spike)
-                    .alertCountdown(countdown(.spike), color: LeagueTheme.red)
+                Text(spike.text)
+                    .font(LeagueTheme.body(12 * stack.scale, .semibold))
+                    .foregroundStyle(spike.text.hasPrefix("⚠") ? LeagueTheme.red : LeagueTheme.teal)
+                    .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(8 * stack.scale).leaguePanel(scale: stack.scale)
             }
         case .jungler:
             if let jungler = c.jungler {
@@ -265,9 +292,12 @@ struct OverlayView: View {
             }
         case .shopping:
             VStack(alignment: .leading, spacing: 3 * stack.scale) {
+                if let gold = c.insights?.gold {
+                    Text("Shopping · \(gold)g").font(LeagueTheme.title(14 * stack.scale)).foregroundStyle(LeagueTheme.gold)
+                }
                 ForEach(Array(c.shopping.enumerated()), id: \.offset) { line in
                     Text(line.element).font(.system(size: 12 * stack.scale, weight: .medium))
-                        .lineLimit(line.element.hasPrefix("Buy now:") ? 3 : 1).minimumScaleFactor(0.85)
+                        .lineLimit(line.element.hasPrefix("Buy now:") ? 3 : 1)
                 }
                 if let source = c.source {
                     Text(source).foregroundStyle(LeagueTheme.muted)

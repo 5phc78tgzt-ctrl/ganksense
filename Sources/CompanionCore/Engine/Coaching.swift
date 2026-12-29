@@ -24,7 +24,7 @@ public struct CoachingTip: Equatable, Sendable {
             return Self(title: "\(abs(ahead)) fewer allies alive", text: "Even ground can be risky while outnumbered. Check respawns and wave position.")
         }
         if let diff = lead?.lane, diff <= -800, lane.count == 1 {
-            return Self(title: "\(lane[0].championName) +\(abs(diff))g in items",
+            return Self(title: "\(lane[0].championName) leads by \(abs(diff))g",
                         text: "Short trades near cover leave more room to disengage. Compare levels as well.")
         }
         if let diff = lead?.team, diff >= 2500 {

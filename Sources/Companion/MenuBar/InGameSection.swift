@@ -58,7 +58,7 @@ struct InGameSection: View {
 
             if let snapshot = coordinator.snapshot, snapshot.isSummonersRift || snapshot.isPracticeTool {
                 GlassSection {
-                    CardTitle("Buff estimates")
+                    DisclosureGroup("Buff estimates") {
                     Text("Mark a drop when you see it. Picking it up starts your buff timer.")
                         .font(.caption).foregroundStyle(Palette.secondaryText)
                     ForEach(Crest.allCases, id: \.self) { crest in
@@ -71,6 +71,7 @@ struct InGameSection: View {
                             Button("Camp") { coordinator.markBuff(crest, .camp) }
                             Button("Clear") { coordinator.markBuff(crest, .clear) }
                         }.controlSize(.small)
+                    }
                     }
                     if coordinator.liveStatus == .connected {
                         ForEach(coordinator.buffReadings, id: \.label) { timer in

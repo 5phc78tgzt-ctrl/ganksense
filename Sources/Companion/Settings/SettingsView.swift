@@ -182,19 +182,17 @@ struct SettingRow<Control: View>: View {
     @ViewBuilder var control: Control
 
     var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                if let hint {
-                    Text(hint)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Text(LocalizedStringKey(title))
+                Spacer(minLength: 4)
+                control.environment(\.settingTitle, title).accessibilityLabel(title)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            control
-                .frame(width: SettingsMetrics.controlColumn, alignment: .trailing)
+            if let hint {
+                Text(hint).font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
         .font(.body)
         .padding(.vertical, hint == nil ? 0 : 8)
@@ -202,16 +200,22 @@ struct SettingRow<Control: View>: View {
     }
 }
 
+private extension EnvironmentValues {
+    @Entry var settingTitle: String = "Setting"
+}
+
 private struct SettingSwitch: View {
+    @Environment(\.settingTitle) private var title
     @Binding var isOn: Bool
 
     var body: some View {
-        Toggle("", isOn: $isOn).labelsHidden().toggleStyle(.switch).controlSize(.small)
+        Toggle(title, isOn: $isOn).labelsHidden().toggleStyle(.switch).controlSize(.small)
     }
 }
 
 /// a numeric value with its stepper, right-aligned: "2 deaths ▲▼".
 private struct ValueStepper: View {
+    @Environment(\.settingTitle) private var title
     let text: String
     @Binding var value: Double
     let range: ClosedRange<Double>
@@ -225,7 +229,7 @@ private struct ValueStepper: View {
                 .monospacedDigit()
                 .contentTransition(reduceMotion ? .identity : .numericText(value: value))
                 .animation(reduceMotion ? nil : .snappy(duration: 0.18), value: value)
-            Stepper("", value: $value, in: range, step: step).labelsHidden()
+            Stepper(title, value: $value, in: range, step: step).labelsHidden()
         }
     }
 }
@@ -433,7 +437,7 @@ private struct OverlaySettings: View {
     var arrangeInGame: (() -> Void)? = nil
 
     var body: some View {
-        SettingsSection(header: "In game") {
+        SettingsSection(header: "HUD") {
             SettingRow(title: "Show overlay in game",
                        hint: "When off, the second display can still switch views on Tab.") {
                 SettingSwitch(isOn: model.setting(\.overlayEnabled))
@@ -443,7 +447,8 @@ private struct OverlaySettings: View {
                        hint: "Automatic follows League. If a full-screen game hides its window, choose the monitor where you play.") {
                 GameDisplayPicker(model: model)
             }
-            RowDivider()
+        }
+        SettingsSection(header: "Shortcuts") {
             SettingRow(title: "In-game quick settings",
                        hint: "During a live League game, press all three keys to open or close settings.") {
                 SettingSwitch(isOn: model.setting(\.quickHUD))
@@ -467,7 +472,7 @@ private struct OverlaySettings: View {
             }
             RowDivider()
             SettingRow(title: "Restore game HUD",
-                       hint: "Enable the HUD and Tab, and add the three suggested pins. Keeps your displays and extra cards.") {
+                       hint: "Enable the HUD and Tab, and add the two suggested pins. Keeps your displays and extra cards.") {
                 Button("Restore HUD") {
                     var settings = model.coordinator.settings
                     settings.restoreGameHUD()
@@ -490,19 +495,12 @@ private struct OverlaySettings: View {
                 }
                 .buttonStyle(.bordered)
             }
+        }
+        SettingsSection(header: "Cards") {
+            MomentGrid(model: model)
             RowDivider()
-            SettingRow(title: "Keep goal visible in lane") {
-                SettingSwitch(isOn: model.setting(\.pinGoal))
-            }
-            RowDivider()
-            SettingRow(title: "Keep pace visible in lane",
-                       hint: "CS, estimated gold and vision. Set fallback targets in the companion window.") {
-                SettingSwitch(isOn: model.setting(\.pinPace))
-            }
-            RowDivider()
-            SettingRow(title: "Keep coaching tips visible",
-                       hint: "One contextual tip during play. With this off, use Tab or the death view in Standard or Everything.") {
-                SettingSwitch(isOn: model.setting(\.pinTips))
+            SettingRow(title: "Skill priority", hint: "When you have an unspent point through level 11, show a matching OP.GG draft priority if available.") {
+                SettingSwitch(isOn: model.setting(\.skillReminder))
             }
             RowDivider()
             SettingRow(title: "Show enemy jungler line",
@@ -564,7 +562,15 @@ private struct OverlaySettings: View {
             duration("Buff held", \.heldSeconds, maximum: 300)
             duration("Camp respawn", \.campSeconds, maximum: 600)
         }
-        SettingsSection(header: "Appearance") {
+        SettingsSection(header: "Display") {
+            SettingRow(title: "Minimap on left") { SettingSwitch(isOn: model.setting(\.minimapLeft)) }
+            SettingRow(title: "League HUD scale") {
+                SliderControl(value: model.setting(\.leagueHUDSize), range: 0.7...1.3, step: 0.05)
+            }
+            SettingRow(title: "Card background") {
+                SliderControl(value: model.setting(\.panelOpacity), range: 0.6...1, step: 0.05)
+            }
+            RowDivider()
             SettingRow(title: "Content") {
                 Picker("Content", selection: model.setting(\.overlayPreset)) {
                     ForEach(OverlayPreset.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
@@ -581,7 +587,7 @@ private struct OverlaySettings: View {
             }
             RowDivider()
             SettingRow(title: "Main position") {
-                Picker("", selection: model.setting(\.overlayCorner)) {
+                Picker("Main position", selection: model.setting(\.overlayCorner)) {
                     ForEach(OverlayAnchor.allCases, id: \.self) { anchor in
                         Text(Self.title(anchor)).tag(anchor)
                     }
@@ -591,12 +597,12 @@ private struct OverlaySettings: View {
             }
             RowDivider()
             SettingRow(title: "Size") {
-                SliderControl(value: model.setting(\.overlayScale), range: 0.8...1.3, step: 0.05)
+                SliderControl(value: model.setting(\.overlayScale), range: 0.92...1.3, step: 0.02)
             }
             RowDivider()
             SettingRow(title: "Champ select banner",
                        hint: "Automatic uses a slim bar when the full banner would cover the League client, like on a laptop screen.") {
-                Picker("", selection: model.setting(\.bannerStyle)) {
+                Picker("Champ select banner", selection: model.setting(\.bannerStyle)) {
                     Text("Automatic").tag(BannerStyle.auto)
                     Text("Full").tag(BannerStyle.full)
                     Text("Slim").tag(BannerStyle.slim)
@@ -898,5 +904,48 @@ private struct HUDKeysEditor: View {
                 Text("Some shortcuts overlap. Assign a different key to each action.").foregroundStyle(.orange)
             }
         }.padding(.vertical, 8)
+    }
+}
+
+private struct MomentGrid: View {
+    let model: AppModel
+    let moments: [OverlayMoment] = [.alive,.shop,.dead,.tab]
+    let labels = ["Lane","Shop","Death","Tab"]
+
+    private func selection(_ card: OverlayModule, _ moment: OverlayMoment) -> Binding<Bool> {
+        let key = moment.rawValue + "." + card.rawValue
+        return Binding(get: {
+            let s = model.coordinator.settings
+            if moment == .alive { return s.persistentCards.contains(card) }
+            return s.cardMoments[key] ?? moment.modules(s.overlayPreset).contains(card)
+        }, set: { enabled in
+            var s = model.coordinator.settings
+            if moment == .alive {
+                if s.persistentCards.contains(card) != enabled { s.togglePin(card) }
+            } else { s.cardMoments[key] = enabled }
+            model.coordinator.updateSettings(s)
+        })
+    }
+
+    var body: some View {
+        DisclosureGroup("Cards by moment") {
+            Text("Lane pins come first. The overlay skips unavailable cards and lower rows when space is tight.")
+                .font(.caption).fixedSize(horizontal: false, vertical: true)
+            Grid(horizontalSpacing: 8, verticalSpacing: 6) {
+                GridRow {
+                    Text("Card").gridColumnAlignment(.leading)
+                    ForEach(labels,id:\.self) { Text($0) }
+                }.font(.caption)
+                ForEach(OverlayModule.allCases, id:\.self) { card in
+                    GridRow {
+                        Text(card.title).font(.callout)
+                        ForEach(moments.indices,id:\.self) { i in
+                            Toggle(card.title + " · " + labels[i], isOn: selection(card,moments[i]))
+                                .labelsHidden().toggleStyle(.checkbox)
+                        }
+                    }
+                }
+            }
+        }.padding(.vertical,8)
     }
 }

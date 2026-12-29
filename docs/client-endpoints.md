@@ -39,3 +39,5 @@ Match history uses the client game ID when available. Live recordings can also m
 team rosters and approximate start time. Local records retain notes and minute samples across reconnects.
 The live feed may omit queue and bot flags, so detection depends on the fields the client exposes.
 Only a supported League mode in a fresh ready check can use optional auto-accept. This includes KIWI.
+
+The app can read the locale from /riotclient/region-locale for the shopping HUD. It downloads the corresponding Data Dragon item names by patch. Internal item comparisons keep the original catalog and IDs. Missing localization falls back to English.

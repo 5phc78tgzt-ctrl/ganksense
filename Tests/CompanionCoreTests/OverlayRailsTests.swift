@@ -62,10 +62,12 @@ import Testing
         for tab in [true, false] {
             let normal = plan(pins, tab: tab)
             #expect(normal.main.scale == 1 && normal.opposite.scale == 1)
-            let busy = plan(OverlayModule.cards(forARAM: false, order: pins),
-                            ["vision": .opposite, "jungler": .main], tab: tab)
+            let busy = OverlayRails(cards: OverlayModule.cards(forARAM: false, order: pins),
+                                    placements: ["vision": .opposite, "jungler": .main], anchor: .rightUpper,
+                                    visible: CGRect(x: 0, y: 0, width: 1600, height: 900),
+                                    requestedScale: 1, width: 260, padding: 14, scoreboard: tab, timer: false, readable: true)
             #expect(busy.main.scale == busy.opposite.scale)
-            #expect(busy.main.scale > 0.5)
+            #expect(busy.main.scale * 12 >= 11)
             #expect(busy.main.cards.contains(.jungler))
             #expect(busy.opposite.cards.contains(.vision))
             #expect(!busy.main.frame.intersects(busy.opposite.frame))

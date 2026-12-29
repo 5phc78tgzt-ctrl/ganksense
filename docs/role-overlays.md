@@ -1,8 +1,8 @@
 # Role cards for Summoner’s Rift
 
-Open **Settings → Overlay → Arrange overlay**. The filled pins stay visible during play when data is available. **Suggested pins** restores play style and vision, the next item and recent enemy jungler events. A separate click on one visible card keeps it for the match until you click again or the data disappears. Card clicks pass through to League. Disable **Click cards to pin** if that conflicts with your controls.
+Open **Settings → Overlay → Cards by moment**. The next purchase and recent jungle reports appear in lane by default. Choose Play style and vision to add role-specific prompts. Hold the scoreboard key to click a temporary pin. Clicks pass through to League.
 
-With the suggested pins and **Show enemy jungler line** enabled, the enemy jungle row stays on screen throughout a foreground Rift match. It reports a timed event, an estimated respawn or **Location unknown**. A manual sighting takes priority for up to 90 seconds. A new event or death can clear it sooner. Earlier activity can stay visible with its age until a recorded death. A takedown against a laner tells you who was involved, not where the fight took place.
+The jungle report requires a relevant event, an estimated respawn or your manual mark. A recent objective can provide location evidence. A takedown identifies the champions involved. Keep checking League’s map for their actual positions.
 
 ## Read the card
 
@@ -68,3 +68,21 @@ A missed poll dims the current cards for up to three seconds after the last good
 In Settings → Overlay choose the scoreboard and shop keys that League uses. The mark shortcuts require Option. Avoid Option and a number if League uses that combination for self-casting. Hold the scoreboard key to click a temporary pin. The game still receives the click. Enter in a shop search leaves shopping open. The chat guard expires after 12 seconds or a death or respawn. Status shows the last observed scoreboard press. Reset overlay restores layouts and shortcuts without changing history or privacy.
 
 A recent objective event and a manual mark are location evidence. A fight involving another champion gives no reliable coordinate. The age beside the last location keeps increasing even after a later fight.
+
+## Moments and timers
+
+| Moment | Default content | Limit |
+| --- | --- | --- |
+| Lane | Next purchase and jungle report | 2 plus one short alert |
+| Shop | Budgeted basket and next item with context | 2 |
+| Death | Respawn and wallet, objective, one tip, shopping | 4 |
+| Standard Tab | Team item comparison, damage, timers, item and jungle | 6 |
+| Everything Tab | All available cards | Space permitting |
+
+An explicitly pinned card uses one of the slots. On smaller displays, lower priority cards can be omitted to maintain the minimum text size. Set the minimap side, League HUD scale and background opacity under Display. Increased Contrast takes precedence.
+
+The [26.1 patch notes](https://www.leagueoflegends.com/en-us/news/game-updates/patch-26-1-notes/) cover the [Swiftplay](https://wiki.leagueoflegends.com/en-us/Swiftplay) changes. Baron first spawns at 20 minutes in Classic and 12 in Swiftplay. In Swiftplay two elemental kills on one team give soul, only two elemental dragons spawn in total, and Elder replaces any remaining dragon at 15 minutes. A zero countdown means the public schedule says the objective is due. Missed events may make this inaccurate. Crest pickups always require your mark. No enemy cooldown is tracked.
+
+The HUD has one brief event slot. It can show a public objective, a numbers advantage, a component crossing the wallet threshold, a lane or jungle spike, or a remembered OP.GG skill priority when a point is unspent. The priority is the matching draft order. Disable this hint with Skill priority. No keystroke or ping is sent.
+
+CI exports fixture renders in the macos-preview-screens artifact. These are isolated SwiftUI views with neutral backgrounds. Check them against League on hardware before treating them as proof of window visibility.

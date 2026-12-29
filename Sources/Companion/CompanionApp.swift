@@ -42,6 +42,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if MenuBarIconSheet.renderIfRequested(ProcessInfo.processInfo.arguments) { NSApp.terminate(nil); return }
         NSApp.setActivationPolicy(.accessory)
+        #if DEBUG
+        if model.isDemo, let i = CommandLine.arguments.firstIndex(of: "--render-checks"),
+           CommandLine.arguments.indices.contains(i+1) {
+            Task { @MainActor in
+                do {
+                    try await OverlayController(model:model).renderChecks(at:URL(fileURLWithPath:CommandLine.arguments[i+1]))
+                    exit(EXIT_SUCCESS)
+                } catch {
+                    print("Could not render fixtures: \(error)")
+                    exit(EXIT_FAILURE)
+                }
+            }
+            return
+        }
+        #endif
         model.start()
         let statusItem = StatusItemController(model: model)
         self.statusItem = statusItem

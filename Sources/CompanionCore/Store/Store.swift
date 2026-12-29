@@ -23,6 +23,11 @@ public struct Settings: Codable, Sendable, Equatable {
     public var gameDisplay = ""
     public var showShopOverlay = true
     public var quickHUD = true
+    public var cardMoments = [String: Bool]()
+    public var minimapLeft = false
+    public var leagueHUDSize = 1.0
+    public var panelOpacity = 0.86
+    public var skillReminder = true
     public var shortcutKeys: [String: Int] = [:]
     public var hudMenuShortcut: HUDMenuShortcut = .commandOptionComma
     public var laneShortcuts = false
@@ -43,6 +48,11 @@ public struct Settings: Codable, Sendable, Equatable {
         let defaults = Settings()
         overlayEnabled = defaults.overlayEnabled
         shortcutKeys = [:]
+        cardMoments = [:]
+        panelOpacity = defaults.panelOpacity
+        minimapLeft = false
+        leagueHUDSize = 1
+        skillReminder = true
         quickHUD = defaults.quickHUD
         hudMenuShortcut = defaults.hudMenuShortcut
         gameDisplay = defaults.gameDisplay
@@ -190,7 +200,7 @@ public struct Settings: Codable, Sendable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case schemaVersion, shortcutKeys
+        case schemaVersion, shortcutKeys, minimapLeft, leagueHUDSize, panelOpacity, cardMoments, skillReminder
         case pinnedCards, laneShortcuts, clickToPin, wardAllRoles
         case gameDisplay, quickHUD, hudMenuShortcut, showShopOverlay, overlayPreset, riftOrder, aramOrder, companionDisplay
         case highlightLaneEvents, showObjectiveTimers, buffShortcuts, pickupSeconds, heldSeconds, campSeconds
@@ -215,6 +225,12 @@ public struct Settings: Codable, Sendable, Equatable {
         laneShortcuts = (try? c.decode(Bool.self, forKey: .laneShortcuts)) ?? false
         clickToPin = (try? c.decode(Bool.self, forKey: .clickToPin)) ?? true
         wardAllRoles = (try? c.decode(Bool.self, forKey: .wardAllRoles)) ?? false
+        if !c.contains(.schemaVersion), pinnedCards == [.vision, .jungler, .nextBuy] { pinnedCards = OverlayModule.recommended }
+        cardMoments = (try? c.decode([String: Bool].self, forKey: .cardMoments)) ?? [:]
+        minimapLeft = (try? c.decode(Bool.self, forKey: .minimapLeft)) ?? false
+        skillReminder = (try? c.decode(Bool.self, forKey: .skillReminder)) ?? true
+        leagueHUDSize = min(1.3, max(0.7, (try? c.decode(Double.self, forKey: .leagueHUDSize)) ?? 1))
+        panelOpacity = min(1, max(0.6, (try? c.decode(Double.self, forKey: .panelOpacity)) ?? 0.86))
         shortcutKeys = ((try? c.decode([String: Int].self, forKey: .shortcutKeys)) ?? [:]).filter { (0...127).contains($0.value) }
         quickHUD = (try? c.decode(Bool.self, forKey: .quickHUD)) ?? true
         hudMenuShortcut = (try? c.decode(HUDMenuShortcut.self, forKey: .hudMenuShortcut)) ?? d.hudMenuShortcut

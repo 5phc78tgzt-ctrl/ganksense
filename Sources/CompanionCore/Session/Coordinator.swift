@@ -45,6 +45,8 @@ public final class Coordinator {
     public internal(set) var suggestion: BuildSuggestion?
     public internal(set) var threat: ThreatProfile?
     package internal(set) var teamPlan: TeamBuildPlan?
+    package internal(set) var liveAlert: SpikeAlert?
+    package internal(set) var dragonSummary: String?
     public internal(set) var buffReadings = [BuffReading]()
 
     public func markBuff(_ crest: Crest, _ action: BuffMark) {
@@ -108,6 +110,10 @@ public final class Coordinator {
     /// the record itself stays in `records` either way (see latest reviewable record).
     public internal(set) var pendingReview: GameRecord?
     public internal(set) var itemCatalog: ItemCatalog?
+    @ObservationIgnored var namesTask: Task<Void,Never>?
+    @ObservationIgnored var namesVersion: String?
+    package internal(set) var localItemNames = [Int:String]()
+    package func displayItem(_ item: ItemRef) -> String { localItemNames[item.id] ?? item.name }
     /// primary likely-cause counts over the deaths of the 20 most recent games (death analyzer; "unclear" included).
     public internal(set) var deathCauseStats: [DeathCause: Int] = [:]
     /// patterns over the last 10 games with a result; nil below 3 games. recomputed only when records change.
@@ -318,6 +324,7 @@ public final class Coordinator {
 
     /// cancels every task (app termination, tests).
     public func stop() {
+        namesTask?.cancel()
         stopEvents()
         reviewLoader.cancel()
         cancelImport()

@@ -11,6 +11,10 @@ struct PaceCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3 * k) {
             Text(pace.title).leagueLabel(scale: k, color: LeagueTheme.gold, size: 11)
+            if !pace.rows.contains(where: { $0.target != nil }) {
+                Text(pace.rows.compactMap { row in row.current.map { row.metric + " " + String($0) } }
+                    .joined(separator: " · ")).font(LeagueTheme.body(12 * k)).lineLimit(2)
+            } else {
             Grid(alignment: .trailing, horizontalSpacing: 8 * k, verticalSpacing: 3 * k) {
                 GridRow {
                     Text("Stat").gridColumnAlignment(.leading)
@@ -40,7 +44,8 @@ struct PaceCard: View {
             .font(LeagueTheme.body(12 * k, .medium))
             .monospacedDigit()
             .lineLimit(1)
-            .minimumScaleFactor(0.75)
+
+            }
             if expanded {
                 Text(pace.detail).font(.caption).foregroundStyle(LeagueTheme.gold)
                 Text("Gold ≈ wallet + equipped items. Sales and consumables affect the estimate. Linear targets use full-game rates.")
@@ -69,7 +74,7 @@ struct SpellLoadouts: View {
                 }
                 .font(LeagueTheme.body(12 * k, .medium))
                 .lineLimit(1)
-                .minimumScaleFactor(0.75)
+
             }
         }
         .padding(8 * k)

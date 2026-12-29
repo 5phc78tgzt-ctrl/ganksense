@@ -218,26 +218,27 @@ final class OverlayController {
                 nextIconURL: c.suggestion.flatMap { model.itemIconURL($0.next.id) },
                 thenIconURL: c.suggestion?.then.flatMap { model.itemIconURL($0.id) },
                 adShare: snapshot.enemies.isEmpty ? nil : c.threat.map { ($0.adShare * 100).rounded() / 100 },
-                spike: c.spikeAlerts.first,
+                spike: c.liveAlert,
                 jungler: c.jungleIndicator,
                 augments: snapshot.isHowlingAbyss ? c.augments : [],
                 goldLead: c.goldLead)
             if let suggestion = c.suggestion, let catalog = c.itemCatalog, let me = snapshot.me {
+                content.nextLabel = c.displayItem(suggestion.next)
                 let gold = snapshot.activePlayer?.currentGold ?? 0
                 let parts = ShoppingPlan.components(target: suggestion.next.id, catalog: catalog,
                                                     inventory: me.items.map(\.itemID))
-                if suggestion.costRemaining == 0 { content.shopping = ["Can buy now · " + suggestion.next.name] }
+                if suggestion.costRemaining == 0 { content.shopping = ["Can buy now · " + c.displayItem(suggestion.next)] }
                 else {
                     let budget = Int(exactly: gold.rounded(.down)) ?? 0
                     let now = ShoppingPlan.affordable(parts, gold: budget)
                     if now.isEmpty {
-                        content.shopping = parts.prefix(3).map { $0.name + " · " + String($0.cost) }
+                        content.shopping = parts.prefix(3).map { c.displayItem($0) + " · " + String($0.cost) }
                     } else {
                         let amount = now.reduce(0) { $0 + $1.cost }
-                        content.shopping = ["Buy now: " + now.map(\.name).joined(separator: " + ") + " = \(amount)g"]
+                        content.shopping = ["Buy now: " + now.map { c.displayItem($0) }.joined(separator: " + ") + " = \(amount)g"]
                     }
                 }
-                if let extra = suggestion.optionalComponent { content.shopping.append("Optional · " + extra.name) }
+                if let extra = suggestion.optionalComponent { content.shopping.append("Optional · " + c.displayItem(extra)) }
                 if let build = c.baseBuild {
                     content.source = (build.source == .opgg ? "OP.GG" : "Built-in") + " · " + build.patch
                 }
@@ -250,6 +251,7 @@ final class OverlayController {
             content.liveComparison = c.liveComparison
             if c.liveStatus == .connected {
                 content.timers = c.buffReadings
+                content.soul = c.dragonSummary
                 if !snapshot.isHowlingAbyss, settings.clickToPin { content.pickupDuration = settings.pickupSeconds }
                 content.pace = c.livePace
                 content.tip = c.liveTip
@@ -258,7 +260,6 @@ final class OverlayController {
             content.comparison = c.personalComparison
             content.guide = c.laneGuide
             content.plan = c.teamPlan
-            detectTriggers(content: content)
             set(\.content, content)
             // Keep the original alert deadlines and trigger history. Returning to League must not replay old alerts.
             guard !background else {
@@ -391,14 +392,25 @@ final class OverlayController {
         if let i = args.firstIndex(of: "--overlay-scale"), i + 1 < args.count, let v = Double(args[i + 1]), v.isFinite {
             exactScale = CGFloat(min(max(v, 0.6), 1.6))
         }
+        var placements = aram ? settings.aramRails : settings.riftRails
+        if state.moment == .dead {
+            for card in [OverlayModule.shopping,.timers] where !state.pinned.contains(card) && state.temporaryPin != card {
+                if (placements[card.rawValue] ?? .automatic) == .automatic {
+                    placements[card.rawValue] = (settings.overlayCorner == .leftUpper) == (card == .timers) ? .main : .opposite
+                }
+            }
+        }
+        let screen = NSScreen.screens.first { GameScreen.displayID($0) == area.display }
         let rails = OverlayRails(cards: state.visibleCards,
-                                placements: aram ? settings.aramRails : settings.riftRails,
+                                placements: placements,
                                 anchor: settings.overlayCorner, visible: area.visible,
                                 requestedScale: CGFloat(settings.overlayScale) * Self.screenFactor(area),
                                 width: LeagueTheme.moduleWidth, padding: OverlayLayout.shadowPadding,
                                 scoreboard: state.moment == .tab || state.moment == .shop || tab.shopOpen,
                                 timer: state.previewEndsAt != nil,
-                                exactScale: exactScale, heights: state.cardHeights, reference: state.layoutReference)
+                                exactScale: exactScale, heights: state.cardHeights, reference: state.layoutReference,
+                                readable: true, minimapLeft: settings.minimapLeft, hudSize: CGFloat(settings.leagueHUDSize),
+                                safeTop: screen?.safeAreaInsets.top ?? 0)
         set(\.rails, rails)
         let changedDisplay = targetDisplay != area.display
         targetDisplay = area.display
@@ -455,29 +467,6 @@ final class OverlayController {
             }
             AppLog.app.notice("Overlay \(self.state.active ? "visible" : "hidden (alpha 0)", privacy: .public)")
         }
-    }
-
-    private func detectTriggers(content: OverlayContent) {
-        if let goal = content.goal, goal.state != lastGoalState,
-           goal.state == .achieved || goal.state == .failed { alert(.goal, seconds: 4) }
-        lastGoalState = content.goal?.state
-        let nextID = content.suggestion?.next.id
-        if let nextID, nextID != lastNextID { alert(.nextBuy, seconds: 4) }
-        lastNextID = nextID
-
-        let spikeID = content.spike?.id
-        if let spikeID, spikeID != lastSpikeID {
-            alert(.spike, seconds: Double(Coordinator.spikeAlertDuration.components.seconds))
-        }
-        lastSpikeID = spikeID
-
-        // a fresh sighting (new place, seen just now) or the jungler's death pops the line; age ticks don't.
-        let junglerKey = content.jungler.flatMap(Self.alertKey)
-        let event = content.jungler?.laneEvent
-        let fresh = event != nil && event != lastLaneEvent
-        if let event { lastLaneEvent = event }
-        if let junglerKey, fresh || junglerKey != lastJunglerKey { alert(.jungler, seconds: 4) }
-        if content.jungler == nil || junglerKey != nil { lastJunglerKey = junglerKey }
     }
 
     private func resetEdges() {
@@ -551,8 +540,10 @@ final class OverlayController {
         let pinned = settings.persistentCards
         if let card = state.temporaryPin, !settings.clickToPin || !state.available(card) { state.temporaryPin = nil }
         let hasPin = state.temporaryPin != nil || pinned.contains { state.available($0) }
-        let marked = state.content.guide?.notes.isEmpty == false
-        if full || hasPin || marked || !alertTimers.isEmpty || state.content.timers.contains(where: \.pickup) {
+        let marked = state.content.spike != nil
+        set(\.choices, settings.cardMoments)
+        set(\.opacity, settings.panelOpacity)
+        if full || hasPin || marked || !alertTimers.isEmpty {
             collapseTask?.cancel(); collapseTask = nil
             var transaction = Transaction()
             transaction.disablesAnimations = raise
@@ -691,10 +682,11 @@ final class OverlayController {
         else { content.timers = [.init(label: "Blue pickup", seconds: 32, pickup: true),
                                  .init(label: "Dragon", seconds: 148, pickup: false)] }
         if let suggestion = p.suggestion {
-            content.shopping = ShoppingPlan.components(target: suggestion.next.id, catalog: p.itemCatalog,
+            let parts = ShoppingPlan.components(target: suggestion.next.id, catalog: p.itemCatalog,
                                                        inventory: p.snapshot.me?.items.map(\.itemID) ?? [])
-                .prefix(3).map { $0.name + " · " + String($0.cost) }
-            if let alternative = suggestion.then { content.shopping.append("Also consider " + alternative.name) }
+            let now = ShoppingPlan.affordable(parts, gold: content.insights?.gold ?? 0)
+            content.shopping = now.isEmpty ? parts.prefix(3).map { $0.name + " · " + String($0.cost) }
+                : ["Buy now: " + now.map(\.name).joined(separator: " + ") + " = " + String(now.reduce(0) { $0 + $1.cost }) + "g"]
             content.source = "Sample · " + v
         }
         return content
@@ -763,3 +755,78 @@ private final class OverlayPanel: GamePanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 }
+
+#if DEBUG
+extension OverlayController {
+    /// Render production views using bundled fixtures only. No live client or screen capture.
+    func renderChecks(at directory: URL) async throws {
+        guard model.isDemo, let sample = await PreviewData.overlay() else { throw CocoaError(.fileReadCorruptFile) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        for size in [CGSize(width:1440,height:900), CGSize(width:1920,height:1080),
+                     CGSize(width:1512,height:982), CGSize(width:2560,height:1440), CGSize(width:3440,height:1440)] {
+            for color in [ColorScheme.light,.dark] {
+                let capture = HUDCapture(directory: directory, size: size, color: color)
+                for moment in [OverlayMoment.alive,.shop,.dead,.tab] {
+                    previewMoment = moment
+                    let hud = OverlayState()
+                    hud.content = content(from: sample)
+                    hud.content.spike = nil
+                    hud.content.pickupDuration = 240
+                    hud.moment = moment
+                    hud.full = moment != .alive
+                    hud.active = true
+                    hud.pinned = OverlayModule.recommended
+                    hud.rails = OverlayRails(cards: hud.visibleCards,
+                        placements: moment == .dead ? ["shopping": .main, "timers": .opposite] : [:],
+                        anchor: .rightUpper, visible: CGRect(origin:.zero,size:size),
+                        requestedScale: max(1,size.height/900), width: LeagueTheme.moduleWidth,
+                        padding: OverlayLayout.shadowPadding, scoreboard: moment == .tab, timer: false,
+                        heights: hud.cardHeights, reference: hud.layoutReference, readable: true)
+                    guard !(hud.rails.main.cards + hud.rails.opposite.cards).isEmpty else {
+                        throw CocoaError(.fileReadCorruptFile)
+                    }
+                    try capture.write(moment == .alive ? "lane" : moment.rawValue) {
+                        ZStack {
+                            ForEach([false,true], id:\.self) { opposite in
+                                let frame = (opposite ? hud.rails.opposite : hud.rails.main).frame
+                                if !frame.isEmpty {
+                                    OverlayView(state: hud, opposite: opposite)
+                                        .frame(width:frame.width,height:frame.height)
+                                        .position(x:frame.midX,y:size.height-frame.midY)
+                                }
+                            }
+                        }.frame(width:size.width,height:size.height)
+                    }
+                }
+                try capture.write("quick") {
+                    InGameSettings(model:model,action:{ _ in }).frame(width:300,height:320)
+                        .background(LeagueTheme.navyDeep).padding(18)
+                        .frame(maxWidth:.infinity,alignment:.trailing)
+                }
+                // TFT check scenes join this matrix in the TFT package.
+            }
+        }
+    }
+}
+
+@MainActor
+struct HUDCapture {
+    let directory: URL
+    let size: CGSize
+    let color: ColorScheme
+
+    func write<Content: View>(_ name: String, @ViewBuilder _ content: () -> Content) throws {
+        let view = content().frame(width:size.width,height:size.height)
+            .background(color == .dark ? Color(white:0.14) : Color(white:0.87))
+            .environment(\.colorScheme,color)
+        let renderer = ImageRenderer(content:view)
+        renderer.scale = 1
+        guard let image = renderer.cgImage, image.width == Int(size.width), image.height == Int(size.height),
+              let data = NSBitmapImageRep(cgImage:image).representation(using:.png,properties:[:]) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        let suffix = "\(Int(size.width))x\(Int(size.height))-" + (color == .dark ? "dark" : "light")
+        try data.write(to: directory.appendingPathComponent(name + "-" + suffix + ".png"))
+    }
+}
+#endif

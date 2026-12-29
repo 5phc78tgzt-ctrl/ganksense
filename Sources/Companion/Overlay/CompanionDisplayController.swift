@@ -260,7 +260,7 @@ private struct CompanionBoard: View {
     /// Keep a predictable reading order and fit the whole overview without scrolling.
     private var overview: some View {
         GeometryReader { proxy in
-            let scale = min(proxy.size.width / 936, proxy.size.height / 410, 1.15)
+            let scale = min(proxy.size.width / 936, proxy.size.height / 410)
             Group {
                 if c.phase == .client(.champSelect) {
                     HStack(alignment: .top, spacing: 16) {

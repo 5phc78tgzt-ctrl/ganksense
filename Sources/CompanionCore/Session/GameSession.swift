@@ -24,6 +24,8 @@ final class GameSession {
     var jungler = JunglerTracker()
     var laneNotebook = LaneNotebook()
     var timers = BuffTimers()
+    var signals = HUDAlerts()
+    var freshSpikes = [SpikeAlert]()
     private(set) var paceMinutes = [Int: PaceSample]()
     var paceTimelineDirty = true
     var paceRole: Role?

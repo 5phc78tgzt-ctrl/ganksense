@@ -27,7 +27,7 @@ public enum OverlayModule: String, CaseIterable, Codable, Sendable {
         }
     }
 
-    package static let recommended: Set<Self> = [.vision, .jungler, .nextBuy]
+    package static let recommended: Set<Self> = [.jungler, .nextBuy]
 
     public static func ordered(_ saved: [Self]) -> [Self] {
         var seen = Set<Self>()
@@ -35,7 +35,7 @@ public enum OverlayModule: String, CaseIterable, Codable, Sendable {
     }
 }
 
-public enum OverlayMoment: Sendable, Equatable {
+public enum OverlayMoment: String, Sendable, Equatable {
     case alive, tab, dead, shop, start
 
     public static func resolve(tab: Bool, dead: Bool, time: Double, starting: Bool, shop: Bool = false) -> Self {
@@ -50,12 +50,29 @@ public enum OverlayMoment: Sendable, Equatable {
         switch self {
         case .alive: []
         case .start: [.nextBuy]
-        case .shop: [.insights, .nextBuy, .shopping]
-        case .dead where preset == .minimal: [.insights, .timers, .nextBuy, .shopping]
-        case .dead where preset == .standard: [.insights, .timers, .nextBuy, .shopping, .augments, .spike, .damage, .gold, .pace, .coaching]
-        case .tab where preset == .minimal: [.insights, .timers, .goal, .nextBuy, .gold, .pace]
-        default: Set(OverlayModule.allCases)
+        case .shop: [.nextBuy, .shopping]
+        case .dead where preset == .minimal: [.insights, .shopping]
+        case .dead: [.insights, .timers, .coaching, .shopping]
+        case .tab where preset == .minimal: [.timers, .nextBuy, .gold]
+        case .tab where preset == .standard: [.gold, .damage, .timers, .nextBuy, .jungler]
+        case .tab: Set(OverlayModule.allCases)
         }
+    }
+
+    package func cards(preset: OverlayPreset, ordered: [OverlayModule], pins: Set<OverlayModule>,
+                       available: Set<OverlayModule>, custom: [String: Bool], alert: Bool) -> [OverlayModule] {
+        let cap = switch self {
+        case .alive, .shop, .start: 2
+        case .dead: 4
+        case .tab: preset == .everything ? Int.max : 6
+        }
+        let base = modules(preset)
+        let order = OverlayModule.ordered(ordered).filter { available.contains($0) }
+        let pinned = order.filter { pins.contains($0) }
+        let rest = order.filter { !pins.contains($0) && (custom[rawValue + "." + $0.rawValue] ?? base.contains($0)) }
+        var result = Array((pinned + rest).prefix(cap))
+        if alert, available.contains(.spike), !result.contains(.spike) { result.append(.spike) }
+        return result
     }
 }
 

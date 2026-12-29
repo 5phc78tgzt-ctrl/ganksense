@@ -25,9 +25,9 @@ struct PopoverView: View {
                 if let version = model.availableUpdate, coordinator.phase != .inGame {
                     GlassSection { UpdateRow(model: model, version: version) }
                 }
-                TFTMenuButton(model: model)
                 section
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
+                TFTMenuButton(model: model)
             }
         }
         .padding(12)

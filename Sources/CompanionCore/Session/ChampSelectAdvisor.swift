@@ -13,6 +13,12 @@ public final class ChampSelectAdvisor {
         var sleep: @Sendable (Duration) async throws -> Void
     }
 
+    @ObservationIgnored private var savedSkills: (champion: String, role: Role, order: [String])?
+    func skillPriority(_ me: Player) -> [String] {
+        guard let savedSkills, savedSkills.champion == me.championID,
+              me.position.flatMap(Role.init(livePosition:)) == savedSkills.role else { return [] }
+        return savedSkills.order
+    }
     public private(set) var advice: ChampionAdvice?
     /// display name of the champion `advice` belongs to.
     public private(set) var adviceChampion: String?
@@ -157,6 +163,9 @@ public final class ChampSelectAdvisor {
     func leftChampSelect(keepMatchup: Bool) {
         guard !previewing else { return }
         if keepMatchup {
+            if let advice, let myChampionID, let role {
+                savedSkills = (myChampionID, role, advice.skillMax)
+            }
             clearAdvice()
             unavailable = []
             allies = []
@@ -166,6 +175,7 @@ public final class ChampSelectAdvisor {
     }
 
     func reset() {
+        savedSkills = nil
         guard !previewing else { return }
         if isARAM { isARAM = false }
         if role != nil { role = nil }

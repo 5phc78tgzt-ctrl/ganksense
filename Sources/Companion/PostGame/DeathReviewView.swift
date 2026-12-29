@@ -17,7 +17,7 @@ struct DeathReviewView: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    static let width: CGFloat = 440
+    static let width: CGFloat = 640
     static let padding: CGFloat = 22
     /// vertical gap above and below every divider, and above the footer.
     static let gap: CGFloat = 16
@@ -30,11 +30,11 @@ struct DeathReviewView: View {
             LeagueScrollView {
                 VStack(alignment: .leading, spacing: Self.gap) {
                     goalSection
+                    LeagueRule()
+                    deathsSection
                     if !record.isVoid {
                         ReviewInsights(record: record, coordinator: coordinator)
                     }
-                    LeagueRule()
-                    deathsSection
                 }
             }
             .frame(height: detailHeight)

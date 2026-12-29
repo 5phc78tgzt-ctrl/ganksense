@@ -239,6 +239,14 @@ extension Coordinator {
         let lead = settings.showGoldLead ? GoldLead.compute(snapshot: s, catalog: itemCatalog) : nil
         if lead != goldLead { goldLead = lead }
         updateLaneGuide(game, s)
+        if dragonSummary != game.timers.dragonSummary { dragonSummary = game.timers.dragonSummary }
+        var parts = [ItemRef]()
+        if let catalog = itemCatalog, let suggestion, let me = s.me {
+            parts = ShoppingPlan.components(target: suggestion.next.id, catalog: catalog, inventory: me.items.map(\.itemID))
+        }
+        let skills = settings.useOPGG && settings.skillReminder ? s.me.map(advisor.skillPriority) ?? [] : []
+        let signal = game.signals.update(s, timers: readings, parts: parts, spikes: game.freshSpikes, jungle: line, skills: skills)
+        if signal != liveAlert { liveAlert = signal }
         updateGoal(game)
     }
 
@@ -253,6 +261,7 @@ extension Coordinator {
         ensureBaseBuild(game, snapshot: s, engine: engine)
         ensureAugments(game, snapshot: s, engine: engine)
         let alerts = game.spikes.update(s, catalog: engine.catalog)
+        game.freshSpikes = alerts
         game.logSpikes(alerts, at: gameTime)
         enqueueSpikes(alerts)
         // Revalidate the saved queue once the inventory is available.
@@ -395,6 +404,8 @@ extension Coordinator {
     }
 
     func clearPlayerOutputs() {
+        liveAlert = nil
+        dragonSummary = nil
         pollGap = nil
         lastFrameTime = nil
         advisor.reset()

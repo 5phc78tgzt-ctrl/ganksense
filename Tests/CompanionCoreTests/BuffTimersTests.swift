@@ -5,6 +5,7 @@ import Testing
     var s = try loadSnapshot("allgamedata_midgame")
     var clock = BuffTimers()
     var settings = Settings()
+    settings.showObjectiveTimers = false
     settings.pickupSeconds = 45
     clock.mark(.red, .dropped, at: 900)
     clock.mark(.blue, .dropped, at: 901)

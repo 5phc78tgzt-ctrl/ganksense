@@ -135,6 +135,15 @@ private struct LaneChart: View {
 }
 
 private struct DeathMap: View {
+    // Broad map regions only, using the same normalized SR extent as the timeline plot.
+    private static func region(x: Double, y: Double) -> String {
+        if x < 3000 && y < 3000 { return "Blue base area" }
+        if x > 12000 && y > 12000 { return "Red base area" }
+        if abs(x - y) < 1400 { return "Mid lane area" }
+        if abs(x + y - 15000) < 1400 { return x < y ? "Upper river" : "Lower river" }
+        return x < y ? "Top side" : "Bot side"
+    }
+
     let locations: [ReviewTimeline.Location]
     @State private var selected = 0
 
@@ -173,7 +182,7 @@ private struct DeathMap: View {
                 .labelsHidden()
                 if locations.indices.contains(selected) {
                     let point = locations[selected]
-                    Text("Timeline · x \(point.x), y \(point.y)")
+                    Text("Timeline · " + Self.region(x: Double(point.x), y: Double(point.y)))
                         .font(LeagueTheme.body(11))
                         .foregroundStyle(LeagueTheme.muted)
                 }

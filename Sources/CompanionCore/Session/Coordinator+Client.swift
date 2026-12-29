@@ -36,6 +36,9 @@ extension Coordinator {
     var lcuReportsGameStarted: Bool { lcuPhase == .inProgress || lcuPhase == .gameStart }
 
     func beginClientSession() {
+        namesTask?.cancel()
+        namesVersion = nil
+        localItemNames = [:]
         client = nil
         tiltFailures = 0
         tiltRetry = .distantPast
@@ -278,6 +281,16 @@ extension Coordinator {
             return
         }
         guard !Task.isCancelled, revision == eventRevision else { return }
+        if let source = client as? LCUConnection, let dataDragon, let version = itemCatalog?.version, version != namesVersion {
+            namesVersion = version
+            namesTask?.cancel()
+            namesTask = Task { [weak self] in
+                guard let locale = await source.language(), locale != "en_US", !Task.isCancelled,
+                      let names = try? await dataDragon.names(version: version, language: locale),
+                      !Task.isCancelled, let self, self.itemCatalog?.version == version else { return }
+                if names != self.localItemNames { self.localItemNames = names }
+            }
+        }
         listen(client)
         clientStatus = .connected
         checkingGameMode = false

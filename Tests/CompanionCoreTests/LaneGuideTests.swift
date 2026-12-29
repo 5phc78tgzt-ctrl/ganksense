@@ -73,7 +73,7 @@ private func laneGame() throws -> LiveGameSnapshot {
     #expect(click.sample(pressed: true, over: .jungler) == .jungler)
     #expect(click.sample(pressed: true, over: .jungler) == nil)
     var s = Settings()
-    #expect(s.persistentCards == [.vision, .jungler, .nextBuy])
+    #expect(s.persistentCards == [.jungler, .nextBuy])
     s.persistentCards = [.goal, .shopping]
     let copy = try JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(s))
     #expect(copy.persistentCards == [.goal, .shopping] && copy.pinGoal)
@@ -96,7 +96,7 @@ private func laneGame() throws -> LiveGameSnapshot {
     var timers = BuffTimers()
     let s = try JSONDecoder().decode(Settings.self, from: Data(#"{"pickupSeconds":60}"#.utf8))
     #expect(s.pickupSeconds == 240)
-    #expect(timers.readings(game, settings: s).isEmpty)
+    #expect(!timers.readings(game, settings: s).contains(where: { $0.pickup }))
     timers.mark(.blue, .dropped, at: 410)
     #expect(timers.readings(game, settings: s).first?.clock == "4:00")
     game.gameData?.gameTime = 649
