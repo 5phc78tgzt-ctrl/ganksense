@@ -13,6 +13,15 @@ struct ClientSection: View {
                     .transition(.opacity)
             }
 
+            if let note = coordinator.draftReminder {
+                GlassSection {
+                    VStack(alignment: .leading, spacing: 4) {
+                        CardTitle("Your note")
+                        Text(verbatim: note).font(.callout).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+
             if model.inChampSelect, model.bannerDismissed {
                 GlassSection { ChampSelectRow(model: model) }
             }

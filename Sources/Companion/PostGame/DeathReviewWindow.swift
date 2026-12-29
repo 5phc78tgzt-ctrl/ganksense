@@ -77,7 +77,7 @@ final class DeathReviewWindow: NSObject, NSWindowDelegate {
     private func present(_ record: GameRecord, animated: Bool) {
         shownID = record.id
         let rows = DeathReviewView.rows(fitting: (targetScreen?.visibleFrame.height ?? 900) * 0.88)
-        let host = NSHostingController(rootView: DeathReviewView(record: record, patternLine: mode == .preview ? previewPatternLine : coordinator.patterns?.reviewLine, maxRows: rows) { [weak self] in self?.userClosed() })
+        let host = NSHostingController(rootView: DeathReviewView(record: record, patternLine: mode == .preview ? previewPatternLine : coordinator.patterns?.reviewLine, maxRows: rows, noteOwner: mode == .preview ? nil : coordinator) { [weak self] in self?.userClosed() })
         // sized once from the content; letting the hosting view drive the size can loop layout.
         host.sizingOptions = []
         let fit = host.sizeThatFits(in: NSSize(width: DeathReviewView.width, height: 4000))

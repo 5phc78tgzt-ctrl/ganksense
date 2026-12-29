@@ -9,7 +9,10 @@ struct DeathReviewView: View {
     let record: GameRecord
     var patternLine: String?
     var maxRows = DeathReviewView.scrollThreshold
+    var noteOwner: Coordinator? = nil
     let onDone: () -> Void
+    @State private var editingNote = false
+    @State private var noteText = ""
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -193,6 +196,33 @@ struct DeathReviewView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
+            if let noteOwner, !record.isVoid, let role = record.role {
+                Button("Your note") {
+                    noteText = noteOwner.records.first { $0.id == record.id }?.note ?? ""
+                    editingNote = true
+                }
+                .popover(isPresented: $editingNote) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(record.champion + " · " + role.rawValue.uppercased() + (record.noteOpponent.map { " vs " + $0 } ?? ""))
+                            .font(.headline)
+                        TextField("Remember for next time", text: $noteText, axis: .vertical)
+                            .lineLimit(2...5)
+                            .onChange(of: noteText) { _, text in noteText = String(text.prefix(GameRecord.noteLimit)) }
+                        Text("Stored with this game on your Mac. Avoid personal details.").font(.caption)
+                        HStack {
+                            Button("Remove", role: .destructive) {
+                                noteOwner.saveNote("", for: record.id)
+                                editingNote = false
+                            }
+                            Spacer()
+                            Button("Save") {
+                                noteOwner.saveNote(noteText, for: record.id)
+                                editingNote = false
+                            }
+                        }
+                    }.frame(width: 300).padding()
+                }
+            }
             Button(action: onDone) { Text("Done") }
                 .buttonStyle(LeagueButtonStyle())
                 .keyboardShortcut(.defaultAction)
