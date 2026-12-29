@@ -49,7 +49,7 @@ private actor TFTClientFixture: ClientSource, TFTSource, MatchmakingSource {
         let dedicated = "com.riotgames.league.teamfighttactics"
         var state = TFTState()
         #expect(!state.showReference(frontmostID: game, enabled: true, hasPin: true))
-        #expect(state.showReference(frontmostID: dedicated, enabled: true, hasPin: true))
+        #expect(!state.showReference(frontmostID: dedicated, enabled: true, hasPin: true))
         state.update(session: try tftFixture(TFTSession.self, tftInProgress), phase: .inProgress)
         #expect(state.showReference(frontmostID: game, enabled: true, hasPin: true))
         #expect(!state.showReference(frontmostID: game, enabled: false, hasPin: true))

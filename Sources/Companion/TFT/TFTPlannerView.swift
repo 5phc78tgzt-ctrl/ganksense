@@ -14,7 +14,7 @@ struct TFTPlannerView: View {
     }
 
     @Bindable var reference: TFTReference
-    @State private var section = Section.economy
+    @State private var section = Section.team
     @State private var resetting = false
 
     var body: some View {
@@ -122,7 +122,7 @@ struct TFTPlannerView: View {
             }
             holders
             Divider()
-            field("Board", "Unit A*2, Unit B", $reference.plan.board)
+            TFTPracticeTiles(reference:reference)
             field("Bench", "One name per copy", $reference.plan.bench)
             field("Shop", "Current choices", $reference.plan.shop)
             field("Wish list", "Units in your plan", $reference.plan.wishList)
@@ -132,9 +132,15 @@ struct TFTPlannerView: View {
 
     private var holders: some View {
         Group {
-            Picker("Carry type", selection: $reference.plan.carry) {
-                ForEach(TFTPlan.Carry.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+            Toggle("Use catalog role",isOn:$reference.plan.automaticRole)
+            if reference.plan.automaticRole {
+                Text("Carry type · " + reference.plan.effectiveCarry(reference.catalog).rawValue)
+            } else {
+                Picker("Carry type", selection: $reference.plan.carry) {
+                    ForEach(TFTPlan.Carry.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+                }
             }
+            if let warning = reference.plan.tankWarning(reference.catalog) { hint(warning) }
             HStack {
                 field("Carry", "Name", $reference.plan.carryName, single: true)
                 field("Tank", "Name", $reference.plan.tankName, single: true)
@@ -262,16 +268,6 @@ struct TFTPlannerView: View {
             Text(verbatim: line)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if let text = TFTReferenceNote.pinText(line) {
-                Button {
-                    reference.setPin(text, source: .plan)
-                } label: {
-                    Image(systemName: reference.pin == text ? "pin.fill" : "pin")
-                }
-                .buttonStyle(.plain)
-                .help("Pin this snapshot to the TFT overlay")
-                .accessibilityLabel("Pin \(line)")
-            }
         }
     }
 }

@@ -337,7 +337,8 @@ public actor OPGGClient: BaseBuildSource {
             if obj["error"] != nil { return nil }
             guard let result = obj["result"] as? [String: Any] else { continue }
             if result["isError"] as? Bool == true { return nil }
-            if let body = result["structuredContent"] as? [String: Any], body["data"] != nil,
+            if let body = result["structuredContent"],
+               (body as? [String:Any])?["data"] != nil || body is [Any],
                let json = try? JSONSerialization.data(withJSONObject: body) {
                 return String(data: json, encoding: .utf8)
             }

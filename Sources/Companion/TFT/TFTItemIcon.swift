@@ -20,7 +20,9 @@ final class TFTArtwork {
     }
 
     func load(_ catalog: TFTCatalog) {
-        let entries = Array(catalog.itemArtwork)
+        var urls = catalog.itemArtwork
+        for unit in catalog.units.prefix(250) { urls[unit.id] = unit.portrait }
+        let entries = Array(urls)
         guard !loading, !entries.isEmpty else { return }
         loading = true
         request = Task { [weak self] in

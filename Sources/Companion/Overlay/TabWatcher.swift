@@ -316,7 +316,7 @@ enum HUDKeys {
                                    ("Red collected", kVK_ANSI_3), ("Blue collected", kVK_ANSI_4)]
     static let lane: [Binding] = [("Top", kVK_ANSI_5), ("Mid", kVK_ANSI_6), ("Bot", kVK_ANSI_7),
                                   ("Missing", kVK_ANSI_S), ("Ward", kVK_ANSI_H), ("Clear marks", kVK_ANSI_0)]
-    static let all: [Binding] = [("Scoreboard", kVK_Tab), ("Shop", kVK_ANSI_P)] + buffs + lane
+    static let all: [Binding] = [("Scoreboard", kVK_Tab), ("Shop", kVK_ANSI_P)] + buffs + lane + [("TFT page", kVK_ANSI_T)]
     // Physical macOS virtual key codes (HIToolbox/Events.h). No text or event stream recorded.
     static let keys: [Binding] = [("Tab", kVK_Tab), ("Space", kVK_Space)] +
         Array(zip("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".map(String.init),

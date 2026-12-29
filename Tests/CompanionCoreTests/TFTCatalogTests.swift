@@ -108,7 +108,7 @@ import Testing
         #expect(reopened.catalog == next)
         reopened.reset()
         #expect(reopened.catalog == TFTCatalog.bundled && reopened.fetched == nil)
-        writeGarbage(store, file: "tft-catalog-v1.json")
+        writeGarbage(store, file: "tft-catalog-v2.json")
         let corrupted = TFTCatalogCache(directory: store.directory)
         #expect(corrupted.catalog == TFTCatalog.bundled && !corrupted.restored)
     }
@@ -138,4 +138,16 @@ import Testing
             #expect(throws: TFTCatalog.CatalogError.self) { try TFTCatalog.decode(payload(input)) }
         }
     }
+}
+
+@Test func currentPluginPathsAndAutomaticCarrier() throws {
+    #expect(TFTItemArt.url(for: "tft/plugins/gamefeatures/set_19/content/traits/_traiticons/iconitem/t_bodyguard_emblem.png") != nil)
+    #expect(TFTItemArt.url(for: "tft/plugins/../escape.png") == nil)
+    #expect(TFTItemArt.url(for: "tft/plugins/x.png?url=https://example.com") == nil)
+    var plan = TFTPlan()
+    plan.carryName = "Ahri"
+    let catalog = try #require(TFTCatalog.bundled)
+    #expect(plan.itemOptions(catalog: catalog).first?.name == "Spear of Shojin")
+    #expect(LeagueProcess.identify(bundleID: "com.riotgames.league.teamfighttactics", executable: nil) != nil)
+    #expect(LeagueProcess.identify(bundleID: nil, executable: "TFTClient-Mac-Shipping") != nil)
 }

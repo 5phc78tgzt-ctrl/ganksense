@@ -42,7 +42,7 @@ final class LeagueProcessWatcher: LeagueProcessWatching {
             switch Self.kind(bundleID: app.bundleIdentifier, executable: app.executableURL?.lastPathComponent) {
             case .client?: client = true
             case .game?: game = true
-            case nil: break
+            case .tft?, nil: break
             }
         }
         if let last, last.client == client, last.game == game { return }

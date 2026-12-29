@@ -30,7 +30,7 @@ public struct TFTCatalogCache {
     public private(set) var saveFailed = false
 
     public init(directory: URL?) {
-        file = directory?.appendingPathComponent("tft-catalog-v1.json")
+        file = directory?.appendingPathComponent("tft-catalog-v2.json")
         guard let file,
               let info = try? file.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]),
               info.isRegularFile == true, let size = info.fileSize, size <= Self.limit,

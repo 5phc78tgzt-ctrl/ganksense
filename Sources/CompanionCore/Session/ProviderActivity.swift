@@ -16,7 +16,7 @@ public final class ProviderActivity {
     }
 
     enum Resource: Sendable {
-        case items(Role?), advice(Role?), matchup(Role), augments, scout, test, testAdvice, testMatchup
+        case items(Role?), advice(Role?), matchup(Role), augments, tft, scout, test, testAdvice, testMatchup
 
         var isProbe: Bool {
             switch self {
@@ -31,6 +31,7 @@ public final class ProviderActivity {
             case let .advice(role): "Runes and counters · " + (role?.rawValue.uppercased() ?? "ARAM")
             case let .matchup(role): "Matchup · " + role.rawValue.uppercased()
             case .augments: "ARAM augments"
+            case .tft: "TFT comps"
             case .scout: "Scout pool"
             case .test: "Test · Jinx ADC items"
             case .testAdvice: "Test · Jinx ADC runes and counters"

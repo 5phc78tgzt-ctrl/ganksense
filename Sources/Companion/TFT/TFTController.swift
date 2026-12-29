@@ -5,6 +5,9 @@ import SwiftUI
 /// Shared by the regular window, the optional second display and the overlay. Only the public set tables are cached.
 @MainActor @Observable
 final class TFTReference {
+    let book: TFTBook
+    var locked = false
+    var hasPin: Bool { book.selected != nil || (!pin.isEmpty && pinSource != .plan) }
     var plan = TFTPlan()
     let artwork = TFTArtwork()
     // Slot numbers follow the entries in the Board field. Replacing a name keeps its location.
@@ -20,12 +23,14 @@ final class TFTReference {
     var cacheFailed: Bool { data.saveFailed }
 
     init(cacheDirectory: URL? = nil) {
+        book = TFTBook(directory: cacheDirectory)
         data = TFTCatalogCache(directory: cacheDirectory)
     }
 
     func forgetDownloads() {
         stop()
         if pinSource != .library { clear() }
+        book.reset()
         data.reset()
         refreshFailed = false
     }
@@ -38,15 +43,17 @@ final class TFTReference {
 
     /// One public static catalog request. No board, player or opponent information is sent.
     func refresh() {
-        guard !refreshing else { return }
+        guard !refreshing, !locked else { return }
         refreshing = true
         refreshFailed = false
         request = Task { [weak self] in
             let result = try? await TFTCatalog.fetch()
             guard let self, !Task.isCancelled else { return }
+            guard !self.locked else { self.refreshing = false; self.request = nil; return }
             let previous = self.catalog
             self.refreshFailed = !self.data.update(result)
             if self.catalog != previous {
+                self.book.reset()
                 self.artwork.clear()
                 if self.pinSource != .library { self.clear() }
             }
@@ -71,6 +78,7 @@ final class TFTReference {
     }
 
     func stop() {
+        book.stop()
         setDaily(false)
         artwork.clear()
         request?.cancel()
@@ -80,6 +88,7 @@ final class TFTReference {
 
     func setPin(_ text: String, source: PinSource = .library) {
         guard let value = TFTReferenceNote.pinText(text) else { return }
+        book.select(nil)
         pin = value
         pinSource = source
     }
@@ -94,6 +103,7 @@ final class TFTReference {
     var rightEdge = true
     func clear() {
         enabled = false
+        book.select(nil)
         pin = ""
         pinSource = .library
     }
@@ -108,6 +118,7 @@ final class TFTController {
     private var active = false
     private var previewTask: Task<Void, Never>?
     private var previewPanel: TFTPinPanel?
+    private var pagingTask: Task<Void,Never>?
     private var positionTask: Task<Void, Never>?
 
     init(model: AppModel) {
@@ -127,6 +138,7 @@ final class TFTController {
         host.autoresizingMask = [.width, .height]
         container.addSubview(host)
         panel.contentView = container
+        observe(NSWorkspace.shared.notificationCenter, NSWorkspace.didLaunchApplicationNotification)
         observe(NSWorkspace.shared.notificationCenter, NSWorkspace.didActivateApplicationNotification)
         observe(NSWorkspace.shared.notificationCenter, NSWorkspace.didTerminateApplicationNotification)
         observe(NSWorkspace.shared.notificationCenter, NSWorkspace.activeSpaceDidChangeNotification)
@@ -161,8 +173,12 @@ final class TFTController {
     }
 
     private func pinFrame(_ area: NSRect) -> NSRect {
-        let size = NSSize(width: 254, height: 156)
-        let x = model.tftReference.rightEdge ? area.maxX - size.width - 18 : area.minX + 18
+        let book = model.tftReference.book
+        let comp = book.selected != nil && previewPanel == nil
+        let size = comp ? NSSize(width:260,height:book.page == 0 ? 56 : min(410,area.height * 0.58))
+                        : NSSize(width:254,height:156)
+        let offset = comp ? min(160,area.width * 0.11) : 18
+        let x = model.tftReference.rightEdge ? area.maxX - size.width - offset : area.minX + offset
         return NSRect(x: x, y: area.midY - size.height / 2, width: size.width, height: size.height)
     }
 
@@ -174,6 +190,7 @@ final class TFTController {
     }
 
     func stop() {
+        stopPaging()
         active = false
         model.previewTFTPin = nil
         endSample()
@@ -185,12 +202,44 @@ final class TFTController {
         observers.removeAll()
     }
 
+    private func stopPaging() {
+        pagingTask?.cancel()
+        pagingTask = nil
+    }
+
+    private func watchPages() {
+        guard model.tftReference.book.selected != nil else { stopPaging(); return }
+        guard pagingTask == nil else { return }
+        pagingTask = Task { [weak self] in
+            var previous = false
+            while !Task.isCancelled {
+                do { try await Task.sleep(for:.milliseconds(45)) } catch { return }
+                guard let self, self.panel.isVisible, let app = NSWorkspace.shared.frontmostApplication,
+                      self.model.coordinator.tft.showReference(frontmostID:app.bundleIdentifier,
+                                                             enabled:self.model.tftReference.enabled,hasPin:true)
+                else { self?.pagingTask = nil; return }
+                let code = self.model.coordinator.settings.shortcutKeys["TFT page"] ?? 17
+                let mods = CGEventSource.flagsState(.combinedSessionState)
+                let down = mods.intersection([.maskCommand,.maskAlternate,.maskControl,.maskShift]) == .maskAlternate
+                    && CGEventSource.keyState(.combinedSessionState,key:CGKeyCode(code))
+                if down && !previous {
+                    let book = self.model.tftReference.book
+                    book.page = (book.page + 1) % 5
+                    self.refresh()
+                }
+                previous = down
+            }
+        }
+    }
+
     private func track() {
         guard active else { return }
         withObservationTracking {
             _ = model.coordinator.tft
             _ = model.coordinator.phase
             _ = model.tftReference.enabled
+            _ = model.tftReference.book.selected
+            _ = model.coordinator.settings.useOPGG
             _ = model.tftReference.pin
             _ = model.tftReference.rightEdge
         } onChange: { [weak self] in
@@ -201,18 +250,30 @@ final class TFTController {
 
     private func refresh() {
         let reference = model.tftReference
+        let state = model.coordinator.tft
+        let standalone = NSWorkspace.shared.runningApplications.contains {
+            LeagueProcess.identify(bundleID:$0.bundleIdentifier,executable:$0.executableURL?.lastPathComponent) == .tft
+        }
+        let locked = [.gameStart,.inProgress,.reconnect].contains(state.phase) || (standalone && !state.active)
+        if reference.locked != locked {
+            reference.locked = locked
+            if locked { reference.book.stop() }
+        }
+        if !model.coordinator.settings.useOPGG { reference.book.stop() }
+        reference.book.observe(state,catalog:reference.catalog)
         if previewPanel != nil {
             if model.canPreviewOverlays { return }
             endSample()
         }
         guard active, let app = NSWorkspace.shared.frontmostApplication, !app.isTerminated,
               model.coordinator.tft.showReference(frontmostID: app.bundleIdentifier,
-                                                   enabled: reference.enabled, hasPin: !reference.pin.isEmpty)
+                                                   enabled: reference.enabled, hasPin: reference.hasPin)
         else {
+            stopPaging()
             positionTask?.cancel()
             positionTask = nil
             panel.orderOut(nil)
-            let reason = reference.pin.isEmpty ? "Choose a note or plan to pin" :
+            let reason = !reference.hasPin ? "Choose a comp, recipe or note to pin" :
                 (!reference.enabled ? "Show pin in TFT is off" : "Waiting for a foreground TFT game")
             model.overlayDiagnostics.record(.tft, reason)
             return
@@ -245,6 +306,7 @@ final class TFTController {
         let level = min(Int(CGShieldingWindowLevel()) + 1, Int(CGWindowLevelForKey(.maximumWindow)))
         if panel.level.rawValue != level { panel.level = NSWindow.Level(rawValue: level) }
         panel.orderFrontRegardless()
+        watchPages()
         model.overlayDiagnostics.record(.tft, "Shown in a foreground TFT game")
     }
 
@@ -284,6 +346,14 @@ private struct TFTPinCard: View {
     let reference: TFTReference
 
     var body: some View {
+        if let deck = reference.book.selected {
+            TFTCompactDeck(deck:deck,book:reference.book).environment(\.tftArtwork,reference.artwork)
+        } else {
+            note
+        }
+    }
+
+    private var note: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 8) {
                 if let item = TFTItemArt.item(in: reference.pin, catalog: reference.catalog) {
@@ -322,76 +392,48 @@ struct TFTWorkspace: View {
     @ViewBuilder private var content: some View {
         @Bindable var reference = model.tftReference
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 16) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Label(state.active ? "TFT session detected" : "Teamfight Tactics", systemImage: "square.grid.3x3")
-                        .font(.headline)
-                    Toggle("Show pin in TFT", isOn: $reference.enabled)
-                        .toggleStyle(.switch).disabled(reference.pin.isEmpty)
-                    Picker("Screen edge", selection: $reference.rightEdge) {
-                        Text("Left").tag(false)
-                        Text("Right").tag(true)
-                    }
-                    .pickerStyle(.segmented).frame(maxWidth: 250)
-                    .disabled(reference.pin.isEmpty)
-                }
+            HStack {
+                Label("Teamfight Tactics",systemImage:"square.grid.3x3").font(.headline)
                 Spacer()
-                if reference.pin.isEmpty {
-                    Text("Pin a plan line, recipe or note, then turn on the overlay. Pins are snapshots and last until you quit.")
-                        .font(.callout).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(width: 254, alignment: .leading)
-                } else {
-                    TFTPinCard(reference: reference)
-                    Button { reference.clear() } label: { Image(systemName: "xmark.circle") }
-                        .buttonStyle(.plain).help("Remove pin").accessibilityLabel("Remove pin")
-                }
-            }
-            .padding(.horizontal, 16)
+                Toggle("Show pin in TFT",isOn:$reference.enabled).disabled(!reference.hasPin)
+                Picker("Edge",selection:$reference.rightEdge) {
+                    Text("Left").tag(false)
+                    Text("Right").tag(true)
+                }.pickerStyle(.segmented).frame(width:175)
+                Button("Clear") { reference.clear() }.disabled(!reference.hasPin || reference.locked)
+            }.padding(.horizontal,16)
+            if let deck = reference.book.selected {
+                let key = model.coordinator.settings.shortcutKeys["TFT page"] ?? 17
+                let name = HUDKeys.keys.first { $0.code == key }?.name ?? "?"
+                Text(deck.name + " · ⌥ " + name + " cycles Board, Items, Plan, Formation and collapse · Settings → Overlay")
+                    .font(.callout)
+            } else if reference.hasPin { Text(reference.pin).lineLimit(2) }
             TabView {
-                TFTPlannerView(reference: reference)
-                    .tabItem { Label("Planner", systemImage: "list.bullet.rectangle") }
-                TFTCatalogView(reference: reference)
-                    .tabItem { Label("Set data", systemImage: "square.stack.3d.up") }
-                TFTLibraryView(currentPin: reference.pin) { text in
-                    reference.setPin(text)
-                }.tabItem { Label("Library", systemImage: "books.vertical") }
-                TFTResultView(result: state.lastResult)
-                    .tabItem { Label("Last finish", systemImage: "flag.checkered") }
+                TFTCompsView(model:model).tabItem { Text("Comps") }
+                VStack {
+                    if !reference.locked, model.coordinator.settings.useOPGG, let catalog = reference.catalog, catalog.itemNames != nil {
+                        Menu("Find OP.GG item holders") {
+                            ForEach(catalog.items) { item in
+                                Button(item.name) { reference.book.fetch(model,item:item.id) }
+                            }
+                        }
+                        Text(reference.book.carriers.joined(separator:" · ")).font(.callout)
+                    }
+                    TFTLibraryView(currentPin:reference.pin) { text in reference.setPin(text) }
+                }.tabItem { Text("Items") }
+                TFTCatalogView(reference:reference).disabled(reference.locked).tabItem { Text("Set data") }
+                TFTResultsView(book:reference.book).tabItem { Text("Results") }
+                Group {
+                    if reference.locked {
+                        ContentUnavailableView("Practice is paused",systemImage:"pause.circle",
+                            description:Text("Practice is available before a match or after closing an unconfirmed TFT client."))
+                    } else { TFTPlannerView(reference:reference) }
+                }.tabItem { Text("Practice") }
             }
             .environment(\.tftArtwork, reference.artwork)
         }
         .padding(.vertical, 12)
-        .frame(minWidth: 590, minHeight: 680)
-    }
-}
-
-private struct TFTResultView: View {
-    let result: TFTResult?
-    var body: some View {
-        if let result, let rank = result.placement {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Placement #\(rank)").font(.title2.bold())
-                Text("Last confirmed finish in this client session. No TFT history is saved.")
-                    .foregroundStyle(.secondary)
-                let pieces = result.localPlayer.boardPieces ?? []
-                if pieces.isEmpty { Text("Final board unavailable") }
-                List(Array(pieces.enumerated()), id: \.offset) { _, piece in
-                    HStack {
-                        Text(piece.name ?? "Unknown unit").fontWeight(.medium)
-                        if let level = piece.level, (1...4).contains(level) {
-                            Text(String(repeating: "★", count: level)).foregroundStyle(.orange)
-                        }
-                        Spacer()
-                        Text(piece.items?.compactMap(\.name).joined(separator: " · ") ?? "")
-                            .foregroundStyle(.secondary)
-                    }.padding(.vertical, 5)
-                }
-            }.padding()
-        } else {
-            ContentUnavailableView("No confirmed finish", systemImage: "flag.checkered",
-                description: Text("Play a TFT game with the League client open. Results appear when the client supplies a matching game ID and placement."))
-        }
+        .frame(minWidth: 590, minHeight: 640)
     }
 }
 

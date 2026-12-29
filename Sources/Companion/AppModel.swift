@@ -378,6 +378,7 @@ final class AppModel {
 
     func deleteAllData() async -> Bool {
         closeReview?()
+        tftReference.book.erase()
         tftReference.forgetDownloads()
         coordinator.purgeHistory()
         await coordinator.flushPersistence()
@@ -389,7 +390,7 @@ final class AppModel {
                 return false
             }
         }
-        guard !coordinator.storageIssues.contains(.purge) else { return false }
+        guard !tftReference.book.historyError, !coordinator.storageIssues.contains(.purge) else { return false }
         AppLog.app.notice("Deleted game history and caches")
         return true
     }

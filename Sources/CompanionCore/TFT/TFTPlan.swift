@@ -27,6 +27,24 @@ public struct TFTPlan: Equatable, Sendable {
     public var style = Style.standard
     public var threat = Threat.mixed
     public var carry = Carry.physical
+    public var automaticRole = true
+
+    private func unit(_ name: String, _ catalog: TFTCatalog?) -> TFTCatalog.Unit? {
+        catalog?.units.first { $0.id == name || Self.key($0.name) == Self.key(name) }
+    }
+
+    package func effectiveCarry(_ catalog: TFTCatalog?) -> Carry {
+        guard automaticRole, let role = unit(carryName, catalog)?.role?.lowercased() else { return carry }
+        if role.contains("fighter") || role.contains("assassin") || role.contains("tank") { return .fighter }
+        if role.contains("caster") || role.contains("magic") || role.hasPrefix("ap") { return .caster }
+        return .physical
+    }
+
+    package func tankWarning(_ catalog: TFTCatalog?) -> String? {
+        guard let role = unit(tankName, catalog)?.role?.lowercased(),
+              !["tank", "front", "fighter", "juggernaut", "bruiser"].contains(where: role.contains) else { return nil }
+        return "Check the tank choice · this unit has no frontline role."
+    }
     public var carryName = ""
     public var tankName = ""
     public var board = ""
@@ -55,11 +73,17 @@ public struct TFTPlan: Equatable, Sendable {
     }
 
     public func cards(catalog: TFTCatalog? = nil) -> [Card] {
+        if automaticRole {
+            var resolved = self
+            resolved.carry = effectiveCarry(catalog)
+            resolved.automaticRole = false
+            return resolved.cards(catalog: catalog)
+        }
         let team = Team(self, catalog: catalog)
         let items = itemOptions(catalog: catalog)
         return [
             Card("Economy", economy(team)),
-            Card("Team", teamOptions(team)),
+            Card("Team", teamOptions(team, catalog: catalog)),
             Card("Matchup", matchup),
             Card("Items", crafting(items)),
             Card("Carousel & anvils", selections(items, team: team)),
@@ -235,7 +259,7 @@ public struct TFTPlan: Equatable, Sendable {
         return "\(style.rawValue) example · \(stage)-\(round) level \(typical)\(next) · entered level \(level)"
     }
 
-    private func teamOptions(_ team: Team) -> [String] {
+    private func teamOptions(_ team: Team, catalog: TFTCatalog?) -> [String] {
         var rows = [String]()
         // Keep every trait and target visible even if the group needs several pins.
         func list(_ label: String, _ values: [String], separator: String) {
@@ -249,7 +273,7 @@ public struct TFTPlan: Equatable, Sendable {
             }
             if line != label { rows.append(line) }
         }
-        let traits = team.traits.keys.sorted().map { "\($0) ×\(team.traits[$0] ?? 0)" }
+        let traits = team.traits.keys.sorted().map { catalog?.progress($0, team.traits[$0] ?? 0) ?? "\($0) ×\(team.traits[$0] ?? 0)" }
         list("Distinct units · ", traits, separator: " · ")
         if team.incomplete { rows.append("Partial count · check *2 / *3 suffixes and catalog coverage. Only known units add traits.") }
         list("One copy away · ", team.close.compactMap { team.names[$0] }, separator: ", ")
@@ -320,7 +344,7 @@ public struct TFTPlan: Equatable, Sendable {
             if let trait = traits.first(where: { Self.key(name).hasPrefix(Self.key($0) + " ") }) {
                 let count = team.traits[trait] ?? 0
                 let planned = team.wants.filter { !team.field.contains($0) && team.units[$0]?.traits.contains(trait) == true }
-                return "\(name) · \(trait) ×\(count) on board · \(planned.count) planned additions · check next breakpoint"
+                return "\(name) · \(catalog?.progress(trait, count) ?? trait) on board · \(planned.count) planned additions"
             }
             let matches = effects[Self.key(name)] ?? []
             let detail = matches.count == 1 ? matches.first?.detail : nil

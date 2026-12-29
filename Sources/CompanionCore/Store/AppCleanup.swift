@@ -53,7 +53,7 @@ public enum AppCleanup {
         guard fm.fileExists(atPath: root.path) else { return }
         let info = try root.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
         guard info.isDirectory == true, info.isSymbolicLink == false else { return }
-        for name in ["ddragon", "opgg", "icons", "tft-catalog-v1.json"] {
+        for name in ["ddragon", "opgg", "icons", "tft-catalog-v1.json", "tft-catalog-v2.json", "tft-meta-v1.json"] {
             try remove(root.appendingPathComponent(name))
         }
     }

@@ -9,7 +9,7 @@ package enum TFTItemArt {
 
     package static func url(for path: String) -> URL? {
         let path = path.lowercased()
-        guard path.utf8.count <= 200, path.hasPrefix("assets/"),
+        guard path.utf8.count <= 200, path.hasPrefix("assets/") || path.hasPrefix("tft/plugins/"),
               let ext = ["tex", "dds", "png"].first(where: { path.hasSuffix("." + $0) }) else { return nil }
         let stem = path.dropLast(ext.count + 1)
         guard stem.split(separator: "/", omittingEmptySubsequences: false).allSatisfy({ part in

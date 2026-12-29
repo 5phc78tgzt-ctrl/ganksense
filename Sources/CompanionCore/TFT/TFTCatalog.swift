@@ -12,6 +12,11 @@ public struct TFTCatalog: Equatable, Codable, Sendable {
         public let cost: Int
         public let traits: [String]
         public var role: String?
+        public var range: Int?
+        public var squareIcon: String?
+        public var tileIcon: String?
+        public var traitIDs: [String]?
+        public var portrait: URL? { [squareIcon, tileIcon].compactMap { $0.flatMap(TFTItemArt.url) }.first }
     }
 
     public struct Item: Identifiable, Hashable, Codable, Sendable {
@@ -32,6 +37,7 @@ public struct TFTCatalog: Equatable, Codable, Sendable {
         public let id: String
         public let name: String
         public let detail: String?
+        public var tier: Int?
     }
 
     public let version: String
@@ -40,7 +46,17 @@ public struct TFTCatalog: Equatable, Codable, Sendable {
     public let traits: [String]
     public let augments: [Augment]
     // Keep source metadata separate from the localized version label and local fetch time.
-    var sourceSet: Int?
+    package var sourceSet: Int?
+    package var traitNames: [String: String]?
+    package var thresholds: [String: [Int]]?
+    package var itemNames: [String: String]?
+
+    package func progress(_ name: String, _ count: Int) -> String {
+        guard let id = traitNames?.first(where: { $0.value == name })?.key,
+              let levels = thresholds?[id], let target = levels.first(where: { $0 >= count }) ?? levels.last
+        else { return "\(name) ×\(count)" }
+        return "\(name) \(count)/\(target)"
+    }
     var sourceModified: Date?
     var iconPaths: [String: String]?
 
@@ -54,6 +70,8 @@ public struct TFTCatalog: Equatable, Codable, Sendable {
         let version: String
         let units: [Unit]
         let augments: [String: [String]]
+        let traitNames: [String: String]?
+        let thresholds: [String: [Int]]?
     }
 
     public static let bundled: TFTCatalog? = {
@@ -68,7 +86,8 @@ public struct TFTCatalog: Equatable, Codable, Sendable {
             return Augment(id: name, name: name, detail: tags.isEmpty ? nil : "Keywords · " + tags.joined(separator: " · "))
         }
         return TFTCatalog(version: snapshot.version, units: snapshot.units, items: items,
-                          traits: Set(snapshot.units.flatMap(\.traits)).sorted(), augments: augments)
+                          traits: Set(snapshot.units.flatMap(\.traits)).sorted(), augments: augments,
+                          sourceSet: 19, traitNames: snapshot.traitNames, thresholds: snapshot.thresholds)
     }()
 
     enum CatalogError: Error { case unavailable, incomplete, ambiguous }
@@ -105,6 +124,14 @@ public struct TFTCatalog: Equatable, Codable, Sendable {
         else { throw CatalogError.incomplete }
 
         let validTraits = Set(traits.compactMap { label($0["name"]) })
+        var traitNames = [String: String](), traitIDs = [String: String](), levels = [String: [Int]]()
+        for row in traits {
+            guard let id = label(row["apiName"]), let name = label(row["name"]) else { continue }
+            traitNames[id] = name
+            traitIDs[name] = id
+            let effects = row["effects"] as? [Object] ?? []
+            levels[id] = Set(effects.compactMap { number($0["minUnits"]) }.filter { (1...99).contains($0) }).sorted()
+        }
         var units = [Unit]()
         var seen = Set<String>()
         for row in champions {
@@ -112,14 +139,18 @@ public struct TFTCatalog: Equatable, Codable, Sendable {
                   let cost = number(row["cost"]), (1...10).contains(cost),
                   let names = row["traits"] as? [String], !names.isEmpty,
                   validTraits.isSuperset(of: names), seen.insert(id).inserted else { continue }
-            units.append(Unit(id: id, name: name, cost: cost, traits: names, role: label(row["role"])))
+            units.append(Unit(id: id, name: name, cost: cost, traits: names, role: label(row["role"]),
+                              range: number((row["stats"] as? Object)?["range"]),
+                              squareIcon: row["squareIcon"] as? String, tileIcon: row["tileIcon"] as? String,
+                              traitIDs: names.compactMap { traitIDs[$0] }))
         }
         // Some sets have variants with one display name. Disambiguate with their traits.
         let counts = Dictionary(grouping: units, by: \.name)
         units = units.map { unit in
             guard (counts[unit.name]?.count ?? 0) > 1 else { return unit }
             let name = unit.name + " (" + unit.traits.joined(separator: ", ") + ")"
-            return Unit(id: unit.id, name: name, cost: unit.cost, traits: unit.traits, role: unit.role)
+            return Unit(id: unit.id, name: name, cost: unit.cost, traits: unit.traits, role: unit.role, range: unit.range,
+                        squareIcon: unit.squareIcon, tileIcon: unit.tileIcon, traitIDs: unit.traitIDs)
         }
         var index = [String: Object]()
         let included = Set(itemIDs + augmentIDs)
@@ -142,7 +173,7 @@ public struct TFTCatalog: Equatable, Codable, Sendable {
         let augments = Set(augmentIDs).sorted().compactMap { id -> Augment? in
             guard let row = index[id], let name = label(row["name"]),
                   row["isAugment"] as? Bool != false else { return nil }
-            return Augment(id: id, name: name, detail: tooltip(row["desc"] as? String))
+            return Augment(id: id, name: name, detail: tooltip(row["desc"] as? String), tier: number(row["tier"]))
         }
         // A prior live feed shipped a set with two playable champions. Never claim a
         // refresh succeeded if the normal roster or its central tables are missing.
@@ -166,10 +197,13 @@ public struct TFTCatalog: Equatable, Codable, Sendable {
             let key = TFTItemArt.key(name)
             if relevantNames.contains(key), icons[key] == nil { icons[key] = path }
         }
+        let allowed = Set(itemIDs)
         return TFTCatalog(version: version, units: units.sorted { $0.name < $1.name },
                           items: items.sorted { ($0.name, $0.id) < ($1.name, $1.id) }, traits: validTraits.sorted(),
                           augments: augments.sorted { $0.name < $1.name },
-                          sourceSet: latest, sourceModified: sourceModified, iconPaths: icons.isEmpty ? nil : icons)
+                          sourceSet: latest, traitNames: traitNames, thresholds: levels,
+                          itemNames: index.filter { allowed.contains($0.key) }.compactMapValues { label($0["name"]) },
+                          sourceModified: sourceModified, iconPaths: icons.isEmpty ? nil : icons)
     }
 
     private static func number(_ raw: Any?) -> Int? {

@@ -11,6 +11,8 @@ struct SetupStatusView: View {
     @State private var testing = false
     @State private var result: String?
     @State private var test: Task<Void, Never>?
+    @State private var tftStatus = "Not checked"
+    @State private var checkingTFT = false
     @State private var copied = false
 
     private var coordinator: Coordinator { model.coordinator }
@@ -48,6 +50,18 @@ struct SetupStatusView: View {
             }
         }
         SettingsSection(header: "Connection status") {
+            SettingRow(title: "Standalone TFT", hint: tftStatus) {
+                Button("Check TFT") {
+                    guard let app = NSWorkspace.shared.runningApplications.first(where: {
+                        LeagueProcess.identify(bundleID: $0.bundleIdentifier, executable: $0.executableURL?.lastPathComponent) == .tft
+                    }) else { tftStatus = "Not running"; return }
+                    checkingTFT = true
+                    Task {
+                        tftStatus = await LCUCredentials.tftDiagnostic(pid: app.processIdentifier)
+                        checkingTFT = false
+                    }
+                }.disabled(checkingTFT)
+            }
             SettingRow(title: "League client") { Text(coordinator.clientStatus.rawValue) }
             RowDivider()
             SettingRow(title: "Live game") {

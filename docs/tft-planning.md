@@ -35,3 +35,11 @@ The snapshot includes no third-party artwork, source code, tooltip prose, guides
 | [Mac Tactician](https://github.com/RyoPg/mac-tactician/blob/60ff1fb37955f99f80f5213f56aeeca96bd62c12/README.md) | Composition trends, item holders, side-by-side augment comparisons and automatic screen recognition | Compare entered options and search public set data. No screen recognition, inferred opposing board, fight predictions, automatic purchases or live rankings. |
 
 These are published descriptions. The apps were not installed or tested for this review. [Riot’s open request about TFT live data](https://github.com/RiotGames/developer-relations/issues/373) describes missing shop, bench and battle information. A reliable supported Mac feed for these fields has not been verified. This planner uses manually entered scenarios. Check [Riot’s current TFT developer requirements](https://developer.riotgames.com/docs/tft) before broader distribution.
+
+## Comps
+
+The optional OP.GG MCP requests use the public deck list in English, a selected champion ID for item triples or a selected item ID for holders. They never include account identifiers, a personal board or match data. The last validated list is cached for 24 hours and rechecked against the current set. A changed catalog clears the selection. Items without a verified recipe show only their names. The catalog cache is now tft-catalog-v2.json.
+
+The offline roster includes Set 19.2 portrait paths and trait breakpoints from [the public Set 19 snapshot](https://github.com/AbdyTekin/tft-emblem-tactics/blob/main/lib/data/set19.json) at Git blob 83fe4e69c3c32308b6aa9036f5f9c65b4a7f56a5. Artwork is fetched from CommunityDragon only by explicit request.
+
+The example reroll level follows the intended cost of a three-star core unit. Example placement uses roles and attack range. Neither depends on a live board, opponents, gold, health or a shop. No augment performance data is requested or displayed.

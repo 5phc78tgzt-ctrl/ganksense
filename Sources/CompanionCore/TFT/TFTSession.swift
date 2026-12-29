@@ -147,12 +147,11 @@ public struct TFTState: Equatable, Sendable {
         lastResult = result
     }
 
-    /// The dedicated game can also run without an accessible League client. Only the player's
-    /// own pin may appear there. The shared League game requires an explicit active TFT session.
+    /// Both windows can appear before a match. Require a confirmed TFT session.
     public func showReference(frontmostID: String?, enabled: Bool, hasPin: Bool) -> Bool {
         guard enabled, hasPin else { return false }
         switch frontmostID?.lowercased() {
-        case "com.riotgames.league.teamfighttactics": return !active || phase == .inProgress
+        case "com.riotgames.league.teamfighttactics": return phase == .inProgress
         case "com.riotgames.leagueoflegends.gameclient": return phase == .inProgress
         default: return false
         }

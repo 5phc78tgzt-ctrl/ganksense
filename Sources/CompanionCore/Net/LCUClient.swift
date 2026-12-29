@@ -13,7 +13,11 @@ public struct LCUCredentials: Sendable, Equatable {
 
     /// looks for a line containing league client with `--app-port=` and `--remoting-auth-token=`.
     public static func parseProcessArgs(_ s: String) -> LCUCredentials? {
-        for line in s.split(whereSeparator: \.isNewline) where line.contains("LeagueClient") {
+        parse(s, executable: "LeagueClient")
+    }
+
+    private static func parse(_ s: String, executable: String) -> LCUCredentials? {
+        for line in s.split(whereSeparator: \.isNewline) where line.contains(executable) {
             var port: Int?
             var token: String?
             for arg in line.split(separator: " ") {
@@ -27,16 +31,35 @@ public struct LCUCredentials: Sendable, Equatable {
 
     /// reads the client's port and token from its command line, so no file of the league app is touched.
     public static func discover() -> LCUCredentials? {
+        discoverTFT(pid: nil)
+    }
+
+    private static func discoverTFT(pid: Int32?) -> LCUCredentials? {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/ps")
-        p.arguments = ["-axww", "-o", "args"]
+        p.arguments = pid.map { ["-ww", "-p", String($0), "-o", "args="] } ?? ["-axww", "-o", "args"]
         let pipe = Pipe()
         p.standardOutput = pipe
         p.standardError = FileHandle.nullDevice
         do { try p.run() } catch { return nil }
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         p.waitUntilExit()
-        return parseProcessArgs(String(decoding: data, as: UTF8.self))
+        return parse(String(decoding: data, as: UTF8.self), executable: pid == nil ? "LeagueClient" : "TFTClient-Mac-Shipping")
+    }
+
+    /// Only probe the process selected by the user. Do not retain response bodies or credentials.
+    package static func tftDiagnostic(pid: Int32) async -> String {
+        guard pid > 0, let credentials = discoverTFT(pid: pid), (1...65535).contains(credentials.port),
+              credentials.port != 2999 else { return "Running · no local API detected" }
+        let client = LCUClient(credentials: credentials)
+        defer { client.invalidate() }
+        func status(_ path: String) async -> String {
+            guard let code = try? await client.get(path).1 else { return "unreachable" }
+            return String(code)
+        }
+        let flow = await status("/lol-gameflow/v1/session")
+        let result = await status("/lol-end-of-game/v1/tft-eog-stats")
+        return "Running · session " + flow + " · final stats " + result
     }
 }
 

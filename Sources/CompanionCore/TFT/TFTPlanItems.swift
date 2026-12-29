@@ -16,6 +16,7 @@ extension TFTPlan {
     /// The catalog controls every pairing. Named examples affect explanation and order only.
     /// Unknown or changed recipes are never reconstructed using the older bundled ingredients.
     func itemOptions(catalog: TFTCatalog?) -> [Option] {
+        let carry = effectiveCarry(catalog)
         let damage: [String] = switch carry {
         case .physical: ["Guinsoo’s Rageblade", "Infinity Edge", "Last Whisper", "Deathblade", "Kraken’s Fury", "Giant Slayer"]
         case .caster: ["Spear of Shojin", "Jeweled Gauntlet", "Blue Buff", "Rabadon’s Deathcap",

@@ -13,7 +13,7 @@ Works in Summoner's Rift games (draft, ranked, blind, quickplay, Clash), the Pra
 </tr>
 </table>
 
-**Teamfight Tactics** is available in the same menu bar app. Open the [TFT planner](docs/teamfight-tactics.md) to compare a manually entered team, shop, economy, formation, items and augments. Pin a reference on the game screen, use a second monitor or check the last confirmed finish. Optional set data refresh and the overlay are experimental.
+**Teamfight Tactics** opens [Comps, Items, Set data, Results and Practice](docs/teamfight-tactics.md) in the same app. Prepare a static plan before a match. Cycle pages with Option + T and see the full plan on a second display.
 
 Open the **display icon** in the menu bar popover for a resizable companion window. See [draft, shopping and overlay controls](docs/companion-comparison.md) and [OP.GG troubleshooting](docs/companion-comparison.md#if-opgg-appears-inactive).
 
@@ -123,7 +123,7 @@ ganksense only uses Riot's official local APIs and public static data. It does n
 
 - **Local data** in `~/Library/Application Support/ganksense` includes your settings, date, champion, role, queue, result, goals, KDA, CS, gold estimates, gold earned, crowd control, vision score, aggregate pace comparisons and rank changes. Game records can include minute samples of CS, estimated gold and vision, team champions, spells and positions, event times, deaths, killer champions, death locations and lane gold and XP differences. The app does not extract player names for storage. Your private matchup notes are saved as typed. Avoid personal details on shared Macs.
 - **Riot:** public item and champion data from `ddragon.leagueoflegends.com`.
-- **TFT** plans stay in memory until you quit. Optional **Set data → Refresh** and **Daily until quit** download public data from CommunityDragon without sending your plan. Only the validated public set tables and download date are cached for offline use.
+- **TFT** practice and pins stay in memory. Optional CommunityDragon requests download the public catalog and images. With OP.GG enabled, requesting public comps or alternatives sends the language or the chosen unit or item ID. Validated decks are cached for 24 hours. Results saves your own game IDs, placements, boards, items, chosen comps and dates locally in a separate file. Clear it under Results or delete all history and caches.
 - **ganksense.app** provides the latest public release information once a day. The request contains no data about you or your games, though like any web request it shows your IP address. You can turn it off with "Check for updates" in Settings > General.
 - **OP.GG** (only with "Use OP.GG builds" on): your champion, role and game mode for builds; the lane opponent for matchup tips; the ARAM augment list. When you open a player's row on the scout card, that player's Riot ID and region are sent once to load their champion pool. Nothing from OP.GG is cached under a player's name.
 - **League client:** the app reads your lobby, champ select and match history from the local client. It writes to the client only to accept a match (if auto-accept is on) and to apply a rune page, spells and an item set on click. Item sets are saved as a collection. The app preserves other sets, checks for concurrent edits and verifies the result. A custom set named ganksense blocks import.

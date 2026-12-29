@@ -29,7 +29,8 @@ jobs:
       - name: Render fixture screens
         run: |
           "$(swift build --show-bin-path)/ganksense" --demo --render-checks "$RUNNER_TEMP/screens"
-          test "$(find "$RUNNER_TEMP/screens" -name '*.png' | wc -l)" -eq 50
+          test "$(find "$RUNNER_TEMP/screens" -name '*.png' | wc -l)" -eq 80
+          swift scripts/check-render.swift "$RUNNER_TEMP"/screens/quick-*.png
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: macos-preview-screens

@@ -803,7 +803,7 @@ extension OverlayController {
                         .background(LeagueTheme.navyDeep).padding(18)
                         .frame(maxWidth:.infinity,alignment:.trailing)
                 }
-                // TFT check scenes join this matrix in the TFT package.
+                try renderTFTChecks(capture)
             }
         }
     }
@@ -819,9 +819,31 @@ struct HUDCapture {
         let view = content().frame(width:size.width,height:size.height)
             .background(color == .dark ? Color(white:0.14) : Color(white:0.87))
             .environment(\.colorScheme,color)
-        let renderer = ImageRenderer(content:view)
-        renderer.scale = 1
-        guard let image = renderer.cgImage, image.width == Int(size.width), image.height == Int(size.height),
+        let image: CGImage?
+        if name == "quick" {
+            // AppKit controls need a real hosting view. Draw only our own offscreen view.
+            let host = NSHostingView(rootView:view)
+            let bounds = CGRect(origin:.zero,size:size)
+            let window = NSWindow(contentRect:bounds,styleMask:.borderless,backing:.buffered,defer:false)
+            window.isReleasedWhenClosed = false
+            window.appearance = NSAppearance(named:color == .dark ? .darkAqua : .aqua)
+            window.contentView = host
+            host.frame = bounds
+            host.layoutSubtreeIfNeeded()
+            guard let bitmap = NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:Int(size.width),
+                    pixelsHigh:Int(size.height),bitsPerSample:8,samplesPerPixel:4,hasAlpha:true,
+                    isPlanar:false,colorSpaceName:.deviceRGB,bytesPerRow:0,bitsPerPixel:0) else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            bitmap.size = size
+            host.cacheDisplay(in:bounds,to:bitmap)
+            image = bitmap.cgImage
+        } else {
+            let renderer = ImageRenderer(content:view)
+            renderer.scale = 1
+            image = renderer.cgImage
+        }
+        guard let image, image.width == Int(size.width), image.height == Int(size.height),
               let data = NSBitmapImageRep(cgImage:image).representation(using:.png,properties:[:]) else {
             throw CocoaError(.fileWriteUnknown)
         }
