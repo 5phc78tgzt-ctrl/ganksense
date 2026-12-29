@@ -4,6 +4,7 @@ import Testing
 @Suite struct PersonalPaceTests {
     private func game(_ id: Int, champion: String = "Jinx", cs: Int = 61) -> GameRecord {
         var record = sampleRecord(id: "\(id)")
+        record.date = record.date.addingTimeInterval(-Double(abs(id - 3)))
         record.champion = champion
         record.checkpoints = [5: .init(cs: 21, gold: 2000), 10: .init(cs: cs, gold: 4000)]
         return record
@@ -24,7 +25,7 @@ import Testing
         var replay = live()
         replay.allPlayers[0].scores.creepScore = 80
         session.ingest(replay, gameTime: 603)
-        replay.allPlayers[0].scores.hasCreepScore = false
+        replay.allPlayers[0].hasCreepScore = false
         session.ingest(replay, gameTime: 900)
         session.ingest(live(), gameTime: 1200)
         let record = session.makeRecord(finalSnapshot: live(time: 1500), goal: nil, catalog: nil)

@@ -47,7 +47,7 @@ final class GameSession {
     /// takes a ready summoner's rift snapshot of this game: deaths are keyed by event id, so replays never double-count.
     func ingest(_ s: LiveGameSnapshot, gameTime: Double, catalog: ItemCatalog? = nil) {
         if let minute = FarmCheckpoint.minute(at: gameTime), checkpoints[minute] == nil, s.isRecordable,
-           let me = s.me, me.scores.hasCreepScore {
+           let me = s.me, me.hasCreepScore {
             checkpoints[minute] = FarmCheckpoint(cs: me.scores.creepScore, gold: FarmCheckpoint.gold(s, me, catalog))
         }
         suspended = false
@@ -84,7 +84,8 @@ final class GameSession {
         var record = GameRecord(id: id, date: startDate, champion: champion, role: role, win: win,
                           goalResult: goalResult, deaths: sortedDeaths, durationSec: duration, isVoid: isVoid,
                           context: GameContext(snapshot: last, spikes: spikeLog))
-        if let scores = last.me?.scores, scores.hasCreepScore {
+        if let me = last.me, me.hasCreepScore {
+            let scores = me.scores
             record.score = Scoreline(kills: scores.kills, deaths: scores.deaths,
                                      assists: scores.assists, cs: scores.creepScore)
         }

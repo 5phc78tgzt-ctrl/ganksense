@@ -114,8 +114,6 @@ public struct Scores: Decodable, Sendable, Equatable {
     public var deaths: Int
     public var assists: Int
     public var creepScore: Int
-    /// The live API can briefly omit scores during reconnects. A missing CS is different from zero.
-    var hasCreepScore = true
     public var wardScore: Double
 
     public init(kills: Int = 0, deaths: Int = 0, assists: Int = 0, creepScore: Int = 0, wardScore: Double = 0) {
@@ -129,9 +127,7 @@ public struct Scores: Decodable, Sendable, Equatable {
         kills = c.lenient(Int.self, .kills) ?? 0
         deaths = c.lenient(Int.self, .deaths) ?? 0
         assists = c.lenient(Int.self, .assists) ?? 0
-        let cs = c.lenient(Int.self, .creepScore)
-        hasCreepScore = cs != nil
-        creepScore = cs ?? 0
+        creepScore = c.lenient(Int.self, .creepScore) ?? 0
         wardScore = c.lenient(Double.self, .wardScore) ?? 0
     }
 }
@@ -144,6 +140,8 @@ public struct Player: Decodable, Sendable, Equatable {
     public var items: [PlayerItem]
     public var runes: Runes?
     public var scores: Scores
+    /// The live API can briefly omit scores during reconnects. A missing CS is different from zero.
+    var hasCreepScore = true
     public var summonerName: String?
     public var riotId: String?
     public var riotIdGameName: String?
@@ -195,9 +193,9 @@ public struct Player: Decodable, Sendable, Equatable {
         level = c.lenient(Int.self, .level) ?? 0
         items = (c.lenient([Lossy<PlayerItem>].self, .items) ?? []).compactMap(\.value)
         runes = c.lenient(Runes.self, .runes)
-        let decoded = c.lenient(Scores.self, .scores)
-        scores = decoded ?? Scores()
-        if decoded == nil { scores.hasCreepScore = false }
+        scores = c.lenient(Scores.self, .scores) ?? Scores()
+        let rawScores = try? c.nestedContainer(keyedBy: Scores.CodingKeys.self, forKey: .scores)
+        hasCreepScore = rawScores?.lenient(Int.self, .creepScore) != nil
         summonerName = c.lenient(String.self, .summonerName)
         riotId = c.lenient(String.self, .riotId)
         riotIdGameName = c.lenient(String.self, .riotIdGameName)
