@@ -71,7 +71,15 @@ struct SettingsView: View {
     @ViewBuilder private func content(_ page: SettingsTab) -> some View {
         switch page {
         case .general: GeneralSettings(model: model)
-        case .status: SetupStatusView(model: model)
+        case .status:
+            // Keep the window stable when the diagnostic timeline expands.
+            ScrollView {
+                VStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing) {
+                    SetupStatusView(model: model)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(height: min(570, max(340, (NSScreen.main?.visibleFrame.height ?? 800) - 190)))
         case .overlay: OverlaySettings(model: model)
         case .goals: GoalSettings(model: model)
         case .tilt: TiltSettingsView(model: model)

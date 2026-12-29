@@ -7,11 +7,14 @@ struct SetupStatusView: View {
     let model: AppModel
     @State private var notifications = "Checking"
     @State private var windowFound = false
-    @State private var lastAnswer: Date?
-    @State private var failed = false
+    @State private var showAll = false
+    @State private var testing = false
+    @State private var result: String?
+    @State private var test: Task<Void, Never>?
     @State private var copied = false
 
     private var coordinator: Coordinator { model.coordinator }
+    private var activity: ProviderActivity { coordinator.providerActivity }
 
     var body: some View {
         if !coordinator.settings.setupComplete {
@@ -58,11 +61,25 @@ struct SetupStatusView: View {
                     .disabled(model.showOverlayPreview == nil)
             }
             RowDivider()
-            SettingRow(title: "OP.GG") {
-                if !coordinator.settings.useOPGG { Text("Off") }
-                else if failed { Text("Request failed · " + coordinator.buildStatus) }
-                else if let lastAnswer { Text("Last reply \(lastAnswer, style: .relative) ago") }
-                else { Text("No requests yet") }
+            SettingRow(title: "OP.GG", hint: coordinator.settings.useOPGG ? activity.summary + " since launch" : "Off") {
+                if !coordinator.settings.useOPGG {
+                    Button("Use OP.GG") { finish(useOnline: true) }
+                        .disabled(!coordinator.settings.setupComplete)
+                        .help("Send champion, role, mode and matchup queries to OP.GG")
+                }
+                else if activity.failed { Text("Last lookup failed") }
+                else if let lastAnswer = activity.lastAnswer { Text("Last usable reply \(lastAnswer, style: .relative) ago") }
+                else { Text(coordinator.buildStatus) }
+            }
+            if coordinator.settings.useOPGG {
+                RowDivider()
+                SettingRow(title: "Check OP.GG", hint: "Tests Jinx ADC items, runes, counters and a matchup with Ashe. No cache or account data.") {
+                    Button(testing ? "Checking…" : "Test OP.GG") { checkProvider() }.disabled(testing || model.isDemo)
+                }
+                if let result {
+                    Text(result)
+                        .font(.caption).padding(10)
+                }
             }
             RowDivider()
             SettingRow(title: "Notifications", hint: notifications) {
@@ -73,6 +90,7 @@ struct SetupStatusView: View {
                 }
             }
         }
+        if coordinator.settings.useOPGG || !activity.entries.isEmpty { activitySection }
         HStack {
             Button("Refresh") { Task { await refresh() } }
             Spacer()
@@ -80,12 +98,61 @@ struct SetupStatusView: View {
                 let text = SetupStatus.diagnostics(version: AppModel.appVersion ?? "dev",
                     os: ProcessInfo.processInfo.operatingSystemVersionString, client: coordinator.clientStatus,
                     live: coordinator.liveStatus, mode: coordinator.currentMode,
-                    online: coordinator.settings.useOPGG, failed: failed, windowFound: windowFound)
+                    online: coordinator.settings.useOPGG, failed: activity.failed, windowFound: windowFound)
+                    + "\n" + coordinator.providerStatus + "\n" + activity.report
                 NSPasteboard.general.clearContents()
                 copied = NSPasteboard.general.setString(text, forType: .string)
             }
         }
         .task { await refresh() }
+        .onChange(of: coordinator.settings.useOPGG) { _, enabled in
+            if !enabled { test?.cancel(); testing = false; result = nil }
+        }
+        .onDisappear { test?.cancel(); testing = false }
+    }
+
+    private var activitySection: some View {
+        SettingsSection(header: "OP.GG activity", footer: "The latest \(ProviderActivity.limit) events stay in memory until you quit. Copy diagnostics includes these events without player names or response text.") {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(coordinator.providerStatus).font(.subheadline.weight(.semibold))
+                if let summary = activity.matchSummary {
+                    Text(summary).foregroundStyle(.secondary)
+                }
+                if coordinator.settings.useOPGG && activity.entries.isEmpty {
+                    Text("No requests yet. Hover a champion in League or use Test OP.GG above.")
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(Array(activity.entries.suffix(showAll ? activity.entries.count : 5).reversed())) { entry in
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text(entry.date.formatted(date: .omitted, time: .standard))
+                            .monospacedDigit().foregroundStyle(.secondary)
+                        Text(entry.message).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                if activity.entries.count > 5 {
+                    Button(showAll ? "Show fewer" : "Show all \(activity.entries.count) events") { showAll.toggle() }
+                        .buttonStyle(.link)
+                }
+            }
+            .font(.caption)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 10)
+            .textSelection(.enabled)
+        }
+    }
+
+    private func checkProvider() {
+        guard coordinator.settings.useOPGG, !testing else { return }
+        testing = true
+        result = nil
+        test = Task { @MainActor in
+            let client = OPGGClient(cacheDir: FileManager.default.temporaryDirectory, patch: "unknown", activity: activity)
+            guard !Task.isCancelled, coordinator.settings.useOPGG else { return }
+            let summary = await client.testRecommendations()
+            guard !Task.isCancelled else { return }
+            result = summary
+            testing = false
+        }
     }
 
     private func finish(useOnline: Bool) {
@@ -98,8 +165,6 @@ struct SetupStatusView: View {
     private func refresh() async {
         copied = false
         windowFound = GameScreen.gameWindowBounds() != nil
-        lastAnswer = await ProviderActivity.shared.lastAnswer
-        failed = await ProviderActivity.shared.failed
         guard Bundle.main.bundleIdentifier != nil else { notifications = "Unavailable"; return }
         let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
         switch status {

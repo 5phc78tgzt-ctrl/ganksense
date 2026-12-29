@@ -1,17 +1,5 @@
 import Foundation
 
-/// Reports real network attempts only. Cache hits, URLs, IDs and error payloads never enter diagnostics.
-public actor ProviderActivity {
-    public static let shared = ProviderActivity()
-    public private(set) var lastAnswer: Date?
-    public private(set) var failed = false
-
-    func record(success: Bool) {
-        failed = !success
-        if success { lastAnswer = Date() }
-    }
-}
-
 public enum ConnectionState: String, Sendable {
     case absent = "Not running"
     case waiting = "Waiting for a response"

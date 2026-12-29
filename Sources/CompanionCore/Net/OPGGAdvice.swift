@@ -17,36 +17,59 @@ extension OPGGClient: ChampSelectAdviceSource {
     ]
 
     public func advice(championID: String, role: Role) async -> ChampionAdvice? {
+        await analysis(championID: championID, role: role, test: false)
+    }
+
+    /// Three uncached lookups using fixed champions. No user or scout identity is needed.
+    public func testRecommendations() async -> String {
+        async let items = testConnection()
+        async let advice = analysis(championID: "Jinx", role: .adc, test: true)
+        async let guide = matchup(championID: "Jinx", championName: "Jinx", opponentID: "Ashe",
+                                  opponentName: "Ashe", role: .adc, test: true)
+        let (build, page, tip) = await (items, advice, guide)
+        return [build ? "Items available" : "No items",
+                page?.runes != nil ? "runes available" : "no runes",
+                "\(page?.counters.count ?? 0) counters",
+                tip != nil ? "matchup available" : "no matchup"].joined(separator: " · ")
+    }
+
+    private func analysis(championID: String, role: Role, test: Bool) async -> ChampionAdvice? {
         let file = cacheFile(championID: championID, name: "\(role.rawValue)_advice")
-        if let cached: ChampionAdvice = Self.readCache(file, maxAge: Self.cacheMaxAge) { return cached }
-        let arguments: [String: Any] = [
+        return await load(test ? .testAdvice : .advice(role), file: test ? nil : file,
+                          tool: "lol_get_champion_analysis", arguments: [
             "champion": Self.opggName(championID),
             "position": role.rawValue,
             "game_mode": "ranked",
             "desired_output_fields": Self.adviceFields,
-        ]
-        guard let text = await fetchText(tool: "lol_get_champion_analysis", arguments: arguments),
-              let parsed = try? OPGGParser.parse(text),
-              let advice = Self.advice(from: parsed.root, headers: parsed.headers)
-        else { return Self.readCache(file) }
-        Self.writeCache(advice, to: file)
-        return advice
+        ], details: { advice in
+            .advice(runes: advice.runes != nil, spells: !advice.spellNames.isEmpty,
+                    skills: !advice.skillMax.isEmpty, counters: advice.counters.count)
+        }) { text in
+            let parsed = try OPGGParser.parse(text)
+            return Self.advice(from: parsed.root, headers: parsed.headers)
+        }
     }
 
     public func matchupTip(championID: String, championName: String, opponentID: String, opponentName: String,
                            role: Role) async -> MatchupTip? {
+        await matchup(championID: championID, championName: championName, opponentID: opponentID,
+                      opponentName: opponentName, role: role, test: false)
+    }
+
+    private func matchup(championID: String, championName: String, opponentID: String, opponentName: String,
+                         role: Role, test: Bool) async -> MatchupTip? {
         let file = cacheFile(championID: championID, name: "vs3_\(opponentID)_\(role.rawValue)")
-        if let cached: MatchupTip = Self.readCache(file, maxAge: Self.cacheMaxAge) { return cached }
-        let arguments: [String: Any] = [
+        return await load(test ? .testMatchup : .matchup(role), file: test ? nil : file,
+                          tool: "lol_get_lane_matchup_guide", arguments: [
             "my_champion": Self.opggName(championID),
             "opponent_champion": Self.opggName(opponentID),
             "position": role.rawValue,
-        ]
-        guard let text = await fetchText(tool: "lol_get_lane_matchup_guide", arguments: arguments),
-              let tip = Self.matchupTip(fromJSON: text, mine: championName, opponent: opponentName)
-        else { return Self.readCache(file) }
-        Self.writeCache(tip, to: file)
-        return tip
+        ], details: { tip in
+            .matchup(runes: tip.runes != nil, items: !tip.coreItemIDs.isEmpty)
+        }) { text in
+            try Self.matchupTip(fromObject: JSONSerialization.jsonObject(with: Data(text.utf8)),
+                                mine: championName, opponent: opponentName)
+        }
     }
 
     static let maxCounters = 8
@@ -64,7 +87,7 @@ extension OPGGClient: ChampSelectAdviceSource {
     ]
 
     /// maps the champion analysis tree by header field name (the field order differs per class).
-    /// nil when it carries neither a valid rune page nor any counter.
+    /// Keep spells and skills even if no valid rune page or counter was returned.
     static func advice(from root: OPGGValue, headers: [String: [String]]) -> ChampionAdvice? {
         guard let rootRecord = Record(root, headers),
               let data = rootRecord["data"].flatMap({ Record($0, headers) }) else { return nil }
@@ -117,14 +140,18 @@ extension OPGGClient: ChampSelectAdviceSource {
             counters = Array(counters.prefix(maxCounters))
         }
 
-        guard runes != nil || !counters.isEmpty else { return nil }
+        guard runes != nil || !counters.isEmpty || !skills.isEmpty || !spells.isEmpty else { return nil }
         return ChampionAdvice(runes: runes, spellNames: spells, skillMax: skills, counters: counters)
     }
 
     /// the lane matchup guide is plain json, not the op.gg dsl. `lane_advantage_champion` names the favored
     /// champion (display name), "EVEN", or is null (mirror matchups, thin data): then there is no verdict.
     static func matchupTip(fromJSON text: String, mine: String, opponent: String) -> MatchupTip? {
-        guard let object = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
+        try? matchupTip(fromObject: JSONSerialization.jsonObject(with: Data(text.utf8)), mine: mine, opponent: opponent)
+    }
+
+    private static func matchupTip(fromObject json: Any, mine: String, opponent: String) -> MatchupTip? {
+        guard let object = json as? [String: Any],
               let data = object["data"] as? [String: Any],
               let edge = data["lane_advantage_champion"] as? String else { return nil }
         func norm(_ s: String) -> String { s.lowercased().filter { $0.isLetter || $0.isNumber } }
