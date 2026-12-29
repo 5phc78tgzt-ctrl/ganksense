@@ -5,29 +5,7 @@ import CompanionCore
 /// menu bar glyphs: template images (black on clear) that the menu bar tints for light, dark and highlighted
 /// states. the one accent, the azure in-game dot, is a separate layer on the status button (status item controller).
 enum MenuBarIcon {
-    enum State: Equatable {
-        case asleep, client, queue, matchFound, inGame
-
-        init(_ phase: AppPhase) {
-            switch phase {
-            case .asleep: self = .asleep
-            case .client(.matchmaking): self = .queue
-            case .client(.readyCheck): self = .matchFound
-            case .client, .postGame: self = .client
-            case .inGame: self = .inGame
-            }
-        }
-
-        var accessibilityLabel: String {
-            switch self {
-            case .asleep: "\(AppInfo.name), League closed"
-            case .client: "\(AppInfo.name), League open"
-            case .queue: "\(AppInfo.name), searching for a match"
-            case .matchFound: "\(AppInfo.name), match found"
-            case .inGame: "\(AppInfo.name), in game"
-            }
-        }
-    }
+    typealias State = MenuBarState
 
     /// 18 pt tall like system items; the eye glyph is wider than tall, so every state gets the same 22 pt canvas
     /// and the status item keeps one width across phases.
