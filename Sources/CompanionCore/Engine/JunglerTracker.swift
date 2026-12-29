@@ -1,24 +1,25 @@
-/// an informational "enemy jungler last seen" line. built only from live client data (kill feed, objective
-/// events, dead state); it never claims a position. all fields are coarse on purpose so the value (and the
-/// hud text) changes rarely: age buckets and 5 s respawn steps.
+/// Enemy jungle activity from public events and separately labelled player marks.
+/// The event age is relative to the game clock. It does not imply a current location.
 public struct JunglerStatus: Sendable, Hashable {
     public enum Place: Sendable, Hashable {
         case top, mid, bot, fighting, dragon, baron, topSide
     }
 
     public enum Age: Sendable, Hashable {
-        case justNow, underMinute, aboutMinute
+        case justNow, underMinute, aboutMinute, older
 
         var phrase: String {
             switch self {
             case .justNow: "just now"
             case .underMinute: "<1 min ago"
             case .aboutMinute: "1 min ago"
+            case .older: "Earlier event"
             }
         }
     }
 
     public enum State: Sendable, Hashable {
+        case noReport, marked(String)
         case dead(seconds: Int)
         case seen(Place, Age)
     }
@@ -40,6 +41,8 @@ public struct JunglerStatus: Sendable, Hashable {
 
     public var headline: String {
         switch state {
+        case .noReport: champion.isEmpty ? "Enemy JG" : "Enemy JG · " + champion
+        case .marked(let lane): "Your JG mark · " + lane
         case .dead: "\(champion) dead"
         case .seen(.top, _): "\(champion) vs top laner"
         case .seen(.mid, _): "\(champion) vs mid laner"
@@ -57,6 +60,8 @@ public struct JunglerStatus: Sendable, Hashable {
             return "\(time / 60):" + (seconds < 10 ? "0" : "") + "\(seconds) · \(ageSeconds)s ago"
         }
         return switch state {
+        case .noReport: "Location unknown"
+        case .marked: "Your mark"
         case .dead(let s): "back in ~\(s) s"
         case .seen(_, let age): age.phrase
         }
@@ -77,7 +82,7 @@ public struct JunglerTracker: Sendable {
 
     public init() {}
 
-    public mutating func update(_ snapshot: LiveGameSnapshot, highlight: Bool = true) -> JunglerStatus? {
+    public mutating func update(_ snapshot: LiveGameSnapshot, highlight: Bool = true, includeHistory: Bool = false) -> JunglerStatus? {
         guard let jungler = Self.enemyJungler(in: snapshot) else { return nil }
         let name = jungler.championName
         if jungler.isDead {
@@ -91,9 +96,18 @@ public struct JunglerTracker: Sendable {
         }
         let now = snapshot.gameData?.gameTime ?? 0
 
+        guard (0...86400).contains(now) else { return nil }
         var best: (time: Double, place: JunglerStatus.Place, event: GameEvent)?
-        for e in snapshot.events {
-            guard e.time > 0, e.time <= now, now - e.time <= Self.maxAge else { continue }
+        var lastDeath: Double = 0
+        for e in snapshot.events.reversed() {
+            guard e.time > 0, e.time <= now, includeHistory || now - e.time <= Self.maxAge,
+                  e.time > lastDeath, e.time >= (best?.time ?? 0) else { continue }
+            if e.name == "ChampionKill", player(e.victim) == jungler {
+                lastDeath = e.time
+                if let prior = best, prior.time <= lastDeath { best = nil }
+                continue
+            }
+            guard e.name == "ChampionKill" || Self.objectiveEvents[e.name] != nil else { continue }
             // only an event the jungler took part in: a teammate's dragon says nothing about them.
             guard player(e.killer) == jungler || e.assisters.contains(where: { player($0) == jungler }) else { continue }
             var place: JunglerStatus.Place?
@@ -107,7 +121,7 @@ public struct JunglerTracker: Sendable {
         }
         guard let best else { return nil }
         let age = max(now - best.time, 0)
-        let bucket: JunglerStatus.Age = age < 30 ? .justNow : age < 60 ? .underMinute : .aboutMinute
+        let bucket: JunglerStatus.Age = age < 30 ? .justNow : age < 60 ? .underMinute : age <= Self.maxAge ? .aboutMinute : .older
         var status = JunglerStatus(champion: name, state: .seen(best.place, bucket))
         status.eventTime = best.time
         status.ageSeconds = Int(age)

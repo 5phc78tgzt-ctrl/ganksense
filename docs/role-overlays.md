@@ -2,6 +2,8 @@
 
 Open **Settings → Overlay → Arrange overlay**. The filled pins stay visible during play when data is available. **Suggested pins** restores play style and vision, the next item and recent enemy jungler events. A separate click on one visible card keeps it for the match until you click again or the data disappears. Card clicks pass through to League. Disable **Click cards to pin** if that conflicts with your controls.
 
+With the suggested pins and **Show enemy jungler line** enabled, the enemy jungle row stays on screen throughout a foreground Rift match. It reports a timed event, an estimated respawn or **Location unknown**. A manual sighting takes priority for up to 90 seconds. A new event or death can clear it sooner. Earlier activity can stay visible with its age until a recorded death. A takedown against a laner tells you who was involved, not where the fight took place.
+
 ## Read the card
 
 | Position | Live comparison | What to check next |

@@ -132,3 +132,22 @@ private func laneGame() throws -> LiveGameSnapshot {
     #expect(info("JUNGLE")?.roleLine?.contains("Epic events 1") == true)
     #expect(info("")?.roleLine == nil)
 }
+
+@Test func jungleRowRemainsWithoutSightingsAndMarksHaveADeadline() throws {
+    var game = try laneGame()
+    var notes = LaneNotebook()
+    let unknown = try #require(notes.indicator(game, event: nil))
+    #expect(unknown.state == .noReport && unknown.champion == "Vi" && unknown.laneEvent == nil)
+    notes.mark(.bot, now: 410)
+    game.gameData?.gameTime = 415
+    let line = try #require(notes.indicator(game, event: nil))
+    #expect(line.state == .marked("Bot") && line.detail == "6:50 · 5s ago")
+    #expect(notes.indicator(game, event: .init(champion: "Vi", state: .dead(seconds: 5)))?.isDead == true)
+    var event = JunglerStatus(champion: "Vi", state: .seen(.dragon, .justNow))
+    event.eventTime = 414
+    #expect(notes.indicator(game, event: event) == event)
+    game.gameData?.gameTime = 500
+    #expect(notes.indicator(game, event: nil)?.state == .noReport)
+    game.gameData?.mapNumber = 12
+    #expect(notes.indicator(game, event: nil) == nil)
+}

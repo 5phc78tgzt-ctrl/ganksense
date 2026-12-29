@@ -72,3 +72,17 @@ private func snapshot(_ event: GameEvent, now: Double) -> LiveGameSnapshot {
     s.gameData?.gameTime = 866
     #expect(tracker.update(s)?.laneEvent == nil)
 }
+
+@Test func historicalJungleActivityIsTimedAndNeverWarnsAfterRespawn() throws {
+    var tracker = JunglerTracker()
+    var game = snapshot(.init(id: 1, name: "DragonKill", time: 361, killer: "Jungler"), now: 501)
+    #expect(tracker.update(game) == nil)
+    let report = tracker.update(game, includeHistory: true)
+    let line = try #require(report)
+    #expect(line.state == .seen(.dragon, .older))
+    #expect(line.detail == "6:01 · 140s ago" && line.laneEvent == nil)
+    game.events.append(.init(id: 2, name: "ChampionKill", time: 473, killer: "Me", victim: "Jungler"))
+    #expect(tracker.update(game, includeHistory: true) == nil)
+    game.events.reverse()
+    #expect(tracker.update(game, includeHistory: true) == nil)
+}

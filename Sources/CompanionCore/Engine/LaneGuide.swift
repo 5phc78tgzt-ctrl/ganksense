@@ -43,6 +43,23 @@ package struct LaneNotebook {
         }
     }
 
+    /// Keep a labelled row even before the first event. A fresh player mark takes
+    /// precedence over earlier activity, never over a death or a newer event.
+    package func indicator(_ game: LiveGameSnapshot, event: JunglerStatus?) -> JunglerStatus? {
+        guard game.isSummonersRift || game.isPracticeTool, game.me != nil,
+              let now = game.gameData?.gameTime, (0.01...86400).contains(now) else { return nil }
+        let enemy = JunglerTracker.enemyJungler(in: game)
+        let name = enemy?.championName ?? ""
+        if let seen = sighting, enemy?.isDead != true, event?.isDead != true,
+           seen.time >= (event?.eventTime ?? 0), (0..<90).contains(now - seen.time) {
+            var line = JunglerStatus(champion: name, state: .marked(seen.lane.rawValue))
+            line.eventTime = seen.time
+            line.ageSeconds = Int(now - seen.time)
+            return line
+        }
+        return event ?? JunglerStatus(champion: name, state: .noReport)
+    }
+
     package mutating func guide(_ game: LiveGameSnapshot, lead: GoldLead?, jungler: JunglerStatus?,
                                 objective: String?, support: Bool) -> LaneGuide? {
         guard game.isSummonersRift || game.isPracticeTool, let me = game.me,

@@ -177,7 +177,7 @@ final class OverlayController {
                 thenIconURL: c.suggestion?.then.flatMap { model.itemIconURL($0.id) },
                 adShare: c.threat.map { ($0.adShare * 100).rounded() / 100 },
                 spike: c.spikeAlerts.first,
-                jungler: c.jungler,
+                jungler: c.jungleIndicator,
                 augments: snapshot.isHowlingAbyss ? c.augments : [],
                 goldLead: c.goldLead)
             if let suggestion = c.suggestion, let catalog = c.itemCatalog, let me = snapshot.me {
@@ -372,7 +372,7 @@ final class OverlayController {
         switch j.state {
         case .dead: "\(j.champion) dead"
         case .seen(let place, .justNow): "\(j.champion) \(place)"
-        case .seen: nil
+        case .seen, .marked, .noReport: nil
         }
     }
 

@@ -390,7 +390,7 @@ private struct OverlaySettings: View {
             }
             RowDivider()
             SettingRow(title: "Show enemy jungler line",
-                       hint: "From the kill feed and objectives only, never positions.") {
+                       hint: "Shows your latest mark or a timed event. Without a report, the position stays unknown.") {
                 SettingSwitch(isOn: model.setting(\.showJunglerLine))
             }
             RowDivider()
