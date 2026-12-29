@@ -155,6 +155,7 @@ public struct GameRecord: Codable, Sendable, Identifiable, Equatable {
 
 /// Safe to display directly. File names, account names and system errors stay out of the UI.
 public enum StorageIssue: String, Sendable, CaseIterable {
+    case settingsRead = "Couldn’t load settings. Online builds are off until you review settings."
     case settings = "Couldn’t save settings. Check disk space and try again."
     case history = "Game history may be incomplete or unsaved. Check disk space and folder access."
     case purge = "Couldn’t delete all game history. Check folder access and try again."
@@ -195,15 +196,26 @@ public actor Store {
     private var recordsURL: URL { directory.appendingPathComponent("records.json") }
 
     public func loadSettings() -> Settings {
-        guard let data = try? Data(contentsOf: settingsURL),
-              let s = try? JSONDecoder().decode(Settings.self, from: data) else { return Settings() }
-        return s
+        do {
+            let data = try Data(contentsOf: settingsURL)
+            let settings = try JSONDecoder().decode(Settings.self, from: data)
+            issues.remove(.settingsRead)
+            return settings
+        } catch CocoaError.fileReadNoSuchFile {
+            issues.remove(.settingsRead)
+            return Settings()
+        } catch {
+            // Corruption or a permissions error is different from a first launch.
+            issues.insert(.settingsRead)
+            return Settings()
+        }
     }
 
     public func save(_ s: Settings) {
         do {
             try write(s, to: settingsURL)
             issues.remove(.settings)
+            issues.remove(.settingsRead)
         } catch {
             issues.insert(.settings)
         }

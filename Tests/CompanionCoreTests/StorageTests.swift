@@ -2,6 +2,36 @@ import Testing
 @testable import CompanionCore
 
 @Suite struct StorageTests {
+    @MainActor @Test func unreadablePreferencesDoNotEnableOnlineBuilds() async throws {
+        let store = makeTempStore()
+        defer { try? unblockStorage(store) }
+        _ = await store.loadSettings()
+        #expect(await store.issues.isEmpty)
+        writeGarbage(store, file: "settings.json")
+        let coordinator = makeCoordinator(live: ControlledLive(), store: store)
+        coordinator.start()
+        defer { coordinator.stop() }
+        await coordinator.waitForSettings()
+        #expect(coordinator.storageIssues.contains(.settingsRead))
+        #expect(!coordinator.settings.useOPGG)
+        coordinator.updateSettings(coordinator.settings)
+        await coordinator.flushPersistence()
+        #expect(!coordinator.storageIssues.contains(.settingsRead))
+        #expect(await !reopenStore(store).loadSettings().useOPGG)
+    }
+
+    @Test func failedSettingsAccessIsReportedUntilReload() async throws {
+        let store = makeTempStore()
+        defer { try? unblockStorage(store) }
+        try blockStorageFile(store, "settings.json")
+        _ = await store.loadSettings()
+        #expect(await store.issues.contains(.settingsRead))
+        try unblockStorage(store, "settings.json")
+        await reopenStore(store).save(Settings(overlayScale: 1.2))
+        #expect(await store.loadSettings().overlayScale == 1.2)
+        #expect(await store.issues.isEmpty)
+    }
+
     @MainActor @Test func reportsFailedSettingsAndPurgeUntilEachSucceeds() async throws {
         let store = makeTempStore()
         defer { try? unblockStorage(store) }

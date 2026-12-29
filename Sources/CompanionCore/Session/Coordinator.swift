@@ -312,7 +312,9 @@ public final class Coordinator {
 
 private extension Coordinator {
     func bootstrap() async {
-        let loaded = await store.loadSettings()
+        var loaded = await store.loadSettings()
+        // A missing file uses the usual first-run defaults. A failed read must not undo opt-out.
+        if await store.issues.contains(.settingsRead) { loaded.useOPGG = false }
         if !settingsTouched {
             settings = loaded
             if settings.goal == nil, let goal = defaultGoal { settings.goal = goal }
