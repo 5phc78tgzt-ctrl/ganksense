@@ -10,7 +10,7 @@ public struct CounterBuildEngine: Sendable {
         .stasis: 0.6, .spellShield: 0.5, .antiCrit: 0.6, .antiShield: 0.6, .lifeline: 0.5,
     ]
 
-    static let maxFinishedItems = 6
+    static let itemSlots = 0..<6
     static let finishedCostThreshold = 2200
     static let bootsMinGameTime = 300.0
     static let bootsBasePriority = 0.95
@@ -229,8 +229,12 @@ public struct CounterBuildEngine: Sendable {
     }
 
     func ranked(_ ctx: Context) -> [Candidate] {
-        let finishedOwned = ctx.owned.filter { Self.isFinished($0) && !$0.tags.contains("Boots") }
-        if finishedOwned.count >= Self.maxFinishedItems { return [] }
+        // boots count too, unless they sit outside the six item slots (bot lane's quest moves them out).
+        // unfinished items don't: they are built into the next one or sold.
+        let taken = ctx.me.items.filter { owned in
+            Self.itemSlots.contains(owned.slot) && catalog.item(owned.itemID).map(Self.isFinished) == true
+        }
+        if taken.count >= Self.itemSlots.count { return [] }
 
         let ownedIDs = Set(ctx.owned.map(\.id))
         let priority = basePriorities(ctx.base)
