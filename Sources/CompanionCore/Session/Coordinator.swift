@@ -115,7 +115,6 @@ public final class Coordinator {
     @ObservationIgnored private var gameRunning = false
     @ObservationIgnored private var client: ClientSource?
     @ObservationIgnored private var lcuPhase: GameflowPhase?
-    @ObservationIgnored private var clientSessionStart: Date?
     @ObservationIgnored private var matches: [MatchSummary]?
     @ObservationIgnored private var tiltFetchedForClient = false
     /// the client showed a post-game phase and has not yet returned to a pre-game one: history is re-fetched then.
@@ -342,7 +341,6 @@ private extension Coordinator {
     var lcuReportsGameStarted: Bool { lcuPhase == .inProgress || lcuPhase == .gameStart }
 
     func beginClientSession() {
-        clientSessionStart = now()
         client = nil
         tiltFetchedForClient = false
         refreshCatalogsFromNetwork()
@@ -843,8 +841,7 @@ private extension Coordinator {
 
     func evaluateTilt() {
         guard let matches else { return }
-        let status = TiltGuard.evaluate(matches: matches, sessionStart: clientSessionStart, now: now(),
-                                        settings: settings.tilt)
+        let status = TiltGuard.evaluate(matches: matches, now: now(), settings: settings.tilt)
         tilt = status
         let kind: String? = switch status.reason {
         case .lossStreak?: "lossStreak"
