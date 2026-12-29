@@ -6,10 +6,7 @@ struct OverlayDiagnosticsView: View {
     let model: AppModel
     @State private var copied = false
     private var diagnostics: OverlayDiagnostics { model.overlayDiagnostics }
-    private var canPreview: Bool {
-        let c = model.coordinator
-        return c.phase != .inGame && c.phase != .client(.champSelect)
-    }
+    private var canPreview: Bool { model.canPreviewOverlays }
 
     var body: some View {
         SettingsSection(header: "Overlay activity",

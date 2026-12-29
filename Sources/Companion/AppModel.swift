@@ -91,9 +91,13 @@ final class AppModel {
     /// the champ select banner with sample data (settings demo, or --popover-preview champselect).
     var champSelectPreview = false
 
-    /// settings: shows the banner with sample data until it's closed or a real champ select starts.
+    var canPreviewOverlays: Bool {
+        OverlayVisibility.canPreview(phase: coordinator.phase)
+    }
+
+    /// Keep sample advice out of real drafts and games.
     func startBannerDemo() {
-        guard !champSelectPreview, coordinator.phase != .client(.champSelect) else { return }
+        guard !champSelectPreview, canPreviewOverlays else { return }
         runeApply = nil
         bannerDismissed = false
         bannerExpanded = false

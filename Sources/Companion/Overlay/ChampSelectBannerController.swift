@@ -53,17 +53,17 @@ final class ChampSelectBannerController {
 
     private func observe() {
         let advisor = model.coordinator.advisor
-        let (inChampSelect, hasContent, dismissed, _, realChampSelect) = withObservationTracking {
+        let (inChampSelect, hasContent, dismissed, _, canPreview) = withObservationTracking {
             (model.inChampSelect,
              advisor.advice?.runes != nil || advisor.matchup != nil || !advisor.banIdeas.isEmpty,
              model.bannerDismissed,
              model.bannerExpanded,
-             model.coordinator.phase == .client(.champSelect))
+             model.canPreviewOverlays)
         } onChange: { [weak self] in
             Task { @MainActor in self?.observe() }
         }
-        // the settings demo ends when it's closed or a real champ select starts (not in the preview process).
-        if previewClient == nil, model.champSelectPreview, dismissed || realChampSelect {
+        // A reconnect or a direct game launch can bypass champion select.
+        if previewClient == nil, model.champSelectPreview, dismissed || !canPreview {
             model.endBannerDemo()
             return
         }

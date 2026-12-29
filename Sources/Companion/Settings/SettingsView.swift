@@ -418,7 +418,7 @@ private struct OverlaySettings: View {
                 if model.champSelectPreview { model.endBannerDemo() } else { model.startBannerDemo() }
             }
             .buttonStyle(.bordered)
-            .disabled(model.coordinator.phase == .client(.champSelect) || model.coordinator.phase == .inGame)
+            .disabled(!model.canPreviewOverlays)
             .help("The champ select banner with sample data, above the League client or where it would be")
             if let end = model.overlayPreviewEndsAt {
                 TimelineView(.periodic(from: .now, by: 0.25)) { context in
@@ -429,7 +429,7 @@ private struct OverlaySettings: View {
             } else {
                 Button("Show overlay preview") { model.showOverlayPreview?() }
                     .buttonStyle(.bordered)
-                    .disabled(model.showOverlayPreview == nil || model.coordinator.phase == .inGame)
+                    .disabled(model.showOverlayPreview == nil || !model.canPreviewOverlays)
             }
         }
     }
@@ -571,7 +571,7 @@ private struct CardOrder: View {
     }
 
     private func preview() {
-        guard model.coordinator.phase != .inGame else { return }
+        guard model.canPreviewOverlays else { return }
         model.previewLayout?(aram, moment)
     }
 
@@ -608,7 +608,7 @@ private struct CardOrder: View {
                     Text("While dead").tag(OverlayMoment.dead)
                 }.pickerStyle(.segmented)
                 Button("Show for 5s", action: preview)
-                    .disabled(model.previewLayout == nil || model.coordinator.phase == .inGame)
+                    .disabled(model.previewLayout == nil || !model.canPreviewOverlays)
             }
             Text("Cards appear when the selected preset and game data allow them.")
                 .font(.caption).foregroundStyle(.secondary)

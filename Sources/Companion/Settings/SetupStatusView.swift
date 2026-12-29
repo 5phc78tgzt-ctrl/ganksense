@@ -55,7 +55,7 @@ struct SetupStatusView: View {
             RowDivider()
             SettingRow(title: "Overlay", hint: windowFound ? "Game window found" : "Game window not found") {
                 Button("Show for 5 s") { model.showOverlayPreview?() }
-                    .disabled(model.showOverlayPreview == nil)
+                    .disabled(model.showOverlayPreview == nil || !model.canPreviewOverlays)
             }
             RowDivider()
             SettingRow(title: "OP.GG") {
