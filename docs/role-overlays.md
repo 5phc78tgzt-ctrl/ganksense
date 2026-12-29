@@ -18,6 +18,14 @@ A positive CS or level difference means you lead your role opponent. The app omi
 
 Support gets two ward priorities by default. Early suggestions cover entrances and bot brush. Later, prepare the route toward the objective with a teammate. When pressured, choose cover on your side first. Enable **Ward advice for every role** for other positions. The app cannot see your coordinates, available ward charges or existing enemy wards.
 
+## Why an item is suggested
+
+**Next buy** explains the item against visible builds, champions and the current purchase plan. The **Team builds and damage** card compares estimated physical and magic damage on each side. Its AD and AP percentages describe a model based on champions, items and kills. They are not damage-meter readings. Pin this card or hold Tab with the Standard preset.
+
+When healing is a concern, check who already carries Grievous Wounds. Applying it again to the same target does not stack the reduction. A second source can help if your existing carrier cannot reach another fight or target. Check the application condition in the item tooltip. The app only labels anti-heal missing when it can read all five inventories. Armor, MR, penetration, crit reduction and tenacity prompts are conditional. Tenacity cannot shorten every control effect.
+
+**Defensive tools** shows known items and spells on you and living enemies. It includes passive defenses, which can be unavailable after use. This is a loadout list, not proximity or cooldown detection. At 25% health or below, the role card can remind you to check up to two active items or defensive spells, such as Zhonya’s, Locket, Redemption, Mikael’s, QSS, Heal or Barrier. Check range, cast delays and cooldowns yourself. The app never sends gameplay input.
+
 ## Manual reminders
 
 Enable **Lane shortcuts** to use these while League has focus. They never send game input. League may also act on these keys.

@@ -140,6 +140,7 @@ public struct Player: Decodable, Sendable, Equatable {
     public var items: [PlayerItem]
     public var runes: Runes?
     public var scores: Scores
+    var hasInventory = true
     var hasCreepScore = true
     var hasWardScore = true
     var hasTakedowns = true
@@ -192,7 +193,9 @@ public struct Player: Decodable, Sendable, Equatable {
         rawChampionName = c.lenient(String.self, .rawChampionName)
         team = c.lenient(Team.self, .team) ?? .unknown
         level = c.lenient(Int.self, .level) ?? 0
-        items = (c.lenient([Lossy<PlayerItem>].self, .items) ?? []).compactMap(\.value)
+        let inventory = c.lenient([Lossy<PlayerItem>].self, .items)
+        items = inventory?.compactMap(\.value) ?? []
+        hasInventory = inventory?.count == items.count && items.allSatisfy { $0.itemID > 0 }
         runes = c.lenient(Runes.self, .runes)
         scores = c.lenient(Scores.self, .scores) ?? Scores()
         let rawScores = try? c.nestedContainer(keyedBy: Scores.CodingKeys.self, forKey: .scores)

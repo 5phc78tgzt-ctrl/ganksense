@@ -207,6 +207,7 @@ final class OverlayController {
                 content.shopping = [heading] + Array(content.shopping.prefix(3))
             }
             content.guide = c.laneGuide
+            content.plan = c.teamPlan
             detectTriggers(content: content)
             set(\.content, content)
             // Keep the original alert deadlines and trigger history. Returning to League must not replay old alerts.

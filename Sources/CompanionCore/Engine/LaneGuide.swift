@@ -82,9 +82,8 @@ package struct LaneNotebook {
         var hp: Double?
         if let health = stats?.currentHealth, let maxHP = stats?.maxHealth, maxHP > 0,
            health > 0, health <= maxHP { hp = health / maxHP }
-        if !game.localPlayerDead, let hp, hp <= 0.25,
-           let item = me.items.first(where: { $0.itemID == 3157 && (0..<6).contains($0.slot) }) {
-            notes.insert("Zhonya’s · Slot \(item.slot + 1) · Check cooldown", at: 0)
+        if !game.localPlayerDead, let hp, hp <= 0.25, let option = DefensiveTools.lowHealth(me) {
+            notes.insert(option, at: 0)
         }
         let enemies = game.enemies
         let opponents = enemies.filter { role != nil && $0.position.flatMap(Role.init(livePosition:)) == role }

@@ -19,7 +19,8 @@ extension OverlayModule {
         case .nextBuy: 210
         case .shopping: 114
         case .augments: 156
-        case .damage: 52
+        case .damage: 152
+        case .defense: 172
         case .spike: 64
         case .gold: 122
         }

@@ -85,6 +85,7 @@ struct NextBuyCard: View {
     let suggestion: BuildSuggestion
     let iconURL: URL?
     let thenIconURL: URL?
+    var why: String? = nil
     @Environment(\.hudScale) private var k
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -141,7 +142,17 @@ struct NextBuyCard: View {
             GoldBar(progress: suggestion.goldProgress, ready: ready)
                 .frame(height: 4 * k)
 
-            if !suggestion.reasons.isEmpty {
+            if let why {
+                VStack(alignment: .leading, spacing: 2 * k) {
+                    Text("Why · " + why)
+                        .font(LeagueTheme.body(12 * k, .medium)).foregroundStyle(LeagueTheme.teal)
+                        .lineLimit(2).minimumScaleFactor(0.82)
+                    if let first = suggestion.reasons.first, first != "starting item", !why.contains(first) {
+                        Text(first).font(LeagueTheme.body(11 * k, .medium))
+                            .foregroundStyle(LeagueTheme.muted).lineLimit(1)
+                    }
+                }
+            } else if !suggestion.reasons.isEmpty {
                 FlowLayout(spacing: 4 * k, lineSpacing: 4 * k) {
                     ForEach(Array(suggestion.reasons.prefix(3).enumerated()), id: \.offset) { _, reason in
                         LeagueChip(text: reason, k: k, size: 12)
@@ -508,6 +519,51 @@ struct LaneGuideCard: View {
         .font(LeagueTheme.body(12 * k, .medium))
         .foregroundStyle(LeagueTheme.text)
         .minimumScaleFactor(0.78)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(8 * k)
+        .leaguePanel(scale: k)
+    }
+}
+
+struct TeamPlanCard: View {
+    let plan: TeamBuildPlan
+    var expanded = false
+    @Environment(\.hudScale) private var k
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4 * k) {
+            Text("Team build · estimates").leagueLabel(scale: k, color: LeagueTheme.gold)
+            Text("Us · " + plan.ourMix).foregroundStyle(LeagueTheme.teal)
+            Text("Them · " + plan.theirMix)
+            ForEach(Array(plan.priorities.prefix(expanded ? plan.priorities.count : 2)), id: \.self) { line in
+                Text(line).lineLimit(2)
+            }
+        }
+        .font(LeagueTheme.body(12 * k, .medium))
+        .foregroundStyle(LeagueTheme.text)
+        .minimumScaleFactor(0.8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(8 * k)
+        .leaguePanel(scale: k)
+    }
+}
+
+struct EquipmentCard: View {
+    let plan: TeamBuildPlan
+    var expanded = false
+    @Environment(\.hudScale) private var k
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4 * k) {
+            Text("Equipped defenses").leagueLabel(scale: k, color: LeagueTheme.gold)
+            Text("Range and cooldowns unknown").foregroundStyle(LeagueTheme.muted)
+            ForEach(Array(plan.equipment.enumerated()), id: \.offset) { line in
+                Text(line.element).lineLimit(expanded ? 3 : 1)
+            }
+        }
+        .font(LeagueTheme.body(12 * k, .medium))
+        .foregroundStyle(LeagueTheme.text)
+        .minimumScaleFactor(0.76)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(8 * k)
         .leaguePanel(scale: k)

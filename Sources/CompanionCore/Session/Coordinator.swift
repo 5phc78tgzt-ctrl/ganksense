@@ -33,6 +33,7 @@ public final class Coordinator {
     public private(set) var snapshot: LiveGameSnapshot?
     public private(set) var suggestion: BuildSuggestion?
     public private(set) var threat: ThreatProfile?
+    package private(set) var teamPlan: TeamBuildPlan?
     /// live goal badge; after the game, the final (latched) result until the next game starts.
     public private(set) var goalProgress: GoalProgress?
     /// at most one alert; each shows for spike alert duration (4 s), further alerts queue.
@@ -673,6 +674,10 @@ private extension Coordinator {
     }
 
     func updateBuildOutputs(_ game: GameSession, snapshot s: LiveGameSnapshot, engine: CounterBuildEngine) {
+        defer {
+            let plan = threat.flatMap { TeamBuildPlan(snapshot: s, enemy: $0, suggestion: suggestion, engine: engine) }
+            if teamPlan != plan { teamPlan = plan }
+        }
         let gameTime = s.gameData?.gameTime ?? 0
         threat = ThreatProfile.analyze(enemies: s.enemies, catalog: engine.catalog, champions: engine.champions,
                                        gameTime: gameTime, classifier: engine.classifier)
@@ -786,6 +791,7 @@ private extension Coordinator {
         snapshot = nil
         suggestion = nil
         threat = nil
+        teamPlan = nil
         jungler = nil
         laneGuide = nil
         goldLead = nil
