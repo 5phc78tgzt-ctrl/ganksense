@@ -11,6 +11,7 @@ public enum BannerStyle: String, Codable, CaseIterable, Sendable {
 }
 
 public struct Settings: Codable, Sendable, Equatable {
+    public private(set) var schemaVersion = 2
     /// goal for the next game. `nil` = no goal coach.
     public var goal: Goal?
     /// target per goal preset, keyed by goal preset raw value (e.g. "csat10"). one global target per preset;
@@ -153,6 +154,7 @@ public struct Settings: Codable, Sendable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
+        case schemaVersion
         case pinnedCards, laneShortcuts, clickToPin, wardAllRoles
         case gameDisplay, quickHUD, showShopOverlay, overlayPreset, riftOrder, aramOrder, companionDisplay
         case highlightLaneEvents, showObjectiveTimers, buffShortcuts, pickupSeconds, heldSeconds, campSeconds
@@ -173,7 +175,7 @@ public struct Settings: Codable, Sendable, Equatable {
         goalMinutes = (try? c.decodeIfPresent([String: Int].self, forKey: .goalMinutes)) ?? d.goalMinutes
         tilt = (try? c.decodeIfPresent(TiltSettings.self, forKey: .tilt)) ?? d.tilt
         companionDisplay = (try? c.decode(String.self, forKey: .companionDisplay)) ?? ""
-        pinnedCards = (try? c.decode(Set<OverlayModule>.self, forKey: .pinnedCards)) ?? OverlayModule.recommended
+        pinnedCards = (try? c.decode([String].self, forKey: .pinnedCards)).map { Set($0.compactMap(OverlayModule.init(rawValue:))) } ?? OverlayModule.recommended
         laneShortcuts = (try? c.decode(Bool.self, forKey: .laneShortcuts)) ?? false
         clickToPin = (try? c.decode(Bool.self, forKey: .clickToPin)) ?? true
         wardAllRoles = (try? c.decode(Bool.self, forKey: .wardAllRoles)) ?? false
@@ -181,14 +183,14 @@ public struct Settings: Codable, Sendable, Equatable {
         showShopOverlay = (try? c.decode(Bool.self, forKey: .showShopOverlay)) ?? d.showShopOverlay
         gameDisplay = (try? c.decode(String.self, forKey: .gameDisplay)) ?? ""
         overlayPreset = (try? c.decode(OverlayPreset.self, forKey: .overlayPreset)) ?? .standard
-        riftOrder = (try? c.decode([OverlayModule].self, forKey: .riftOrder)) ?? []
-        aramOrder = (try? c.decode([OverlayModule].self, forKey: .aramOrder)) ?? []
+        riftOrder = (try? c.decode([String].self, forKey: .riftOrder))?.compactMap(OverlayModule.init(rawValue:)) ?? []
+        aramOrder = (try? c.decode([String].self, forKey: .aramOrder))?.compactMap(OverlayModule.init(rawValue:)) ?? []
         pinTips = (try? c.decode(Bool.self, forKey: .pinTips)) ?? false
         pinPace = (try? c.decode(Bool.self, forKey: .pinPace)) ?? false
         practiceRates = (try? c.decode([String: PracticeRates].self, forKey: .practiceRates)) ?? [:]
         pinGoal = (try? c.decode(Bool.self, forKey: .pinGoal)) ?? false
-        riftRails = (try? c.decode([String: OverlayRail].self, forKey: .riftRails)) ?? [:]
-        aramRails = (try? c.decode([String: OverlayRail].self, forKey: .aramRails)) ?? [:]
+        riftRails = (try? c.decode([String: String].self, forKey: .riftRails))?.compactMapValues(OverlayRail.init(rawValue:)) ?? [:]
+        aramRails = (try? c.decode([String: String].self, forKey: .aramRails))?.compactMapValues(OverlayRail.init(rawValue:)) ?? [:]
         overlayEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .overlayEnabled)) ?? d.overlayEnabled
         overlayCorner = (try? c.decodeIfPresent(OverlayAnchor.self, forKey: .overlayCorner)) ?? d.overlayCorner
         overlayScale = (try? c.decodeIfPresent(Double.self, forKey: .overlayScale)) ?? d.overlayScale
@@ -247,6 +249,41 @@ public struct GameRecord: Codable, Sendable, Identifiable, Equatable {
     public var timeline: ReviewTimeline?
     public var confirmedByClient: Bool?
     public var imported: Bool?
+    public var clientGameID: Int64?
+
+    private var roster: [String]? {
+        guard let players = context?.participants, !players.isEmpty else { return nil }
+        return players.map { ($0.isAlly ? "+" : "-") + ($0.championID ?? $0.champion).lowercased() }.sorted()
+    }
+
+    func mergingGame(in records: [GameRecord]) -> GameRecord {
+        guard let old = records.first(where: { other in
+            if let a = clientGameID, let b = other.clientGameID { return a > 0 && a == b }
+            guard abs(other.date.timeIntervalSince(date)) <= 120,
+                  champion.caseInsensitiveCompare(other.champion) == .orderedSame,
+                  let roster else { return false }
+            return roster == other.roster
+        }), old.id != id else { return self }
+        var result = self
+        result.id = old.id
+        result.date = old.date
+        result.clientGameID = clientGameID ?? old.clientGameID
+        result.note = old.note ?? note
+        result.goalResult = goalResult ?? old.goalResult
+        result.win = win ?? old.win
+        result.role = role ?? old.role
+        result.score = score ?? old.score
+        result.queueID = queueID ?? old.queueID
+        result.timeline = timeline ?? old.timeline
+        result.rank = rank ?? old.rank
+        result.tierPace = tierPace ?? old.tierPace
+        result.confirmedByClient = confirmedByClient ?? old.confirmedByClient
+        if let prior = old.checkpoints { result.checkpoints = prior.merging(checkpoints ?? [:]) { _, new in new } }
+        if let prior = old.paceMinutes { result.paceMinutes = prior.merging(paceMinutes ?? [:]) { _, new in new } }
+        if (context?.events.count ?? -1) < (old.context?.events.count ?? -1) { result.context = old.context }
+        if old.deaths.count > deaths.count { result.deaths = old.deaths }
+        return result
+    }
 
     public init(id: String, date: Date, champion: String, role: Role?, win: Bool?, goalResult: GoalProgress?,
                 deaths: [DeathEvent], durationSec: Double, isVoid: Bool, context: GameContext? = nil) {
@@ -259,6 +296,7 @@ public struct GameRecord: Codable, Sendable, Identifiable, Equatable {
 
 /// Safe to display directly. File names, account names and system errors stay out of the UI.
 public enum StorageIssue: String, Sendable, CaseIterable {
+    case recovered = "Recovered game history. The original file was backed up locally."
     case settingsRead = "Couldn’t load settings. Online builds are off until you review settings."
     case settings = "Couldn’t save settings. Check disk space and try again."
     case history = "Game history may be incomplete or unsaved. Check disk space and folder access."
@@ -284,37 +322,53 @@ public actor Store {
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
     }
 
-    private let backupID: @Sendable () -> String
+    private let backupID: (@Sendable () -> String)?
+    private var settingsBlocked = false
 
     public init(directory: URL) {
-        self.init(directory: directory, backupID: { UUID().uuidString })
+        self.init(directory: directory, backupID: nil)
     }
 
-    init(directory: URL, backupID: @escaping @Sendable () -> String) {
+    init(directory: URL, backupID: (@Sendable () -> String)?) {
         self.directory = directory
         self.backupID = backupID
+    }
+
+    private func backup(_ data: Data, prefix: String) throws {
+        // Stable FNV-1a file label. Never overwrite another recovery file on collision.
+        let hash = data.reduce(UInt64(14695981039346656037)) { ($0 ^ UInt64($1)) &* 1099511628211 }
+        let label = backupID?() ?? String(hash, radix: 16)
+        let url = directory.appendingPathComponent("\(prefix).corrupt-\(label).json")
+        if !FileManager.default.fileExists(atPath: url.path) { try data.write(to: url, options: .atomic) }
+        guard try Data(contentsOf: url) == data else { throw CocoaError(.fileWriteUnknown) }
     }
 
     private var settingsURL: URL { directory.appendingPathComponent("settings.json") }
     private var recordsURL: URL { directory.appendingPathComponent("records.json") }
 
     public func loadSettings() -> Settings {
+        settingsBlocked = false
         do {
             let data = try Data(contentsOf: settingsURL)
-            let settings = try JSONDecoder().decode(Settings.self, from: data)
+            guard let settings = try? JSONDecoder().decode(Settings.self, from: data) else {
+                try backup(data, prefix: "settings")
+                issues.insert(.settingsRead)
+                return Settings()
+            }
             issues.remove(.settingsRead)
             return settings
         } catch CocoaError.fileReadNoSuchFile {
             issues.remove(.settingsRead)
             return Settings()
         } catch {
-            // Corruption or a permissions error is different from a first launch.
+            settingsBlocked = true
             issues.insert(.settingsRead)
             return Settings()
         }
     }
 
     public func save(_ s: Settings) {
+        guard !settingsBlocked else { issues.insert(.settings); return }
         do {
             try write(s, to: settingsURL)
             issues.remove(.settings)
@@ -362,8 +416,11 @@ public actor Store {
                 let loaded = boxes?.compactMap(\.value) ?? []
                 for record in loaded { unique[record.id] = record }
                 if boxes == nil || loaded.count != boxes?.count {
-                    let backup = directory.appendingPathComponent("records.corrupt-\(backupID()).json")
-                    try data.write(to: backup, options: .atomic)
+                    try backup(data, prefix: "records")
+                    if Self.isMonthFile(name) {
+                        try write(loaded, to: directory.appendingPathComponent(name))
+                        issues.insert(.recovered)
+                    }
                 }
             } catch {
                 // Refuse to overwrite any file until the whole history could be read and backed up.
@@ -391,7 +448,8 @@ public actor Store {
         }
         guard cachedRecords != nil else { return }
         var changed = Set<String>()
-        for record in pendingRecords {
+        for incoming in pendingRecords {
+            let record = unique[incoming.id] == nil ? incoming.mergingGame(in: Array(unique.values)) : incoming
             if let old = unique[record.id] { changed.insert(Self.month(old.date)) }
             changed.insert(Self.month(record.date))
             unique[record.id] = record

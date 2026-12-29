@@ -83,6 +83,8 @@ public final class LCUClient: ClientSource, RunePageWriter, ScoutSource, Matchma
         self.session = session
     }
 
+    package func invalidate() { session.invalidateAndCancel() }
+
     var authorization: String {
         "Basic " + Data("riot:\(credentials.password)".utf8).base64EncodedString()
     }
@@ -117,10 +119,12 @@ public final class LCUClient: ClientSource, RunePageWriter, ScoutSource, Matchma
         let (data, status) = try await get("/lol-champ-select/v1/session")
         if status == 404 { return nil }
         guard (200..<300).contains(status) else { throw HTTPError(status: status) }
-        guard var info = Self.decodeChampSelect(data) else { return nil }
+        guard var info = Self.decodeChampSelect(data) else { throw URLError(.cannotParseResponse) }
         if info.isBlind {
-            guard let (flow, code) = try? await get("/lol-gameflow/v1/session"), (200..<300).contains(code),
-                  let map = Self.selectionMap(flow), map == 11 || map == 12 else { return nil }
+            let (flow, code) = try await get("/lol-gameflow/v1/session")
+            guard (200..<300).contains(code) else { throw HTTPError(status: code) }
+            guard
+                  let map = Self.selectionMap(flow), map == 11 || map == 12 else { throw URLError(.cannotParseResponse) }
             info.mapID = map
         }
         return info
@@ -229,6 +233,8 @@ public final class LCUClient: ClientSource, RunePageWriter, ScoutSource, Matchma
         var myTeam: [Member]?
         var theirTeam: [Member]?
         var benchEnabled: Bool?
+        struct Bench: Decodable { let championId: Int? }
+        var benchChampions: [Bench]?
         var benchChampionIds: [Int]?
         var bans: Bans?
         struct Member: Decodable {
@@ -283,7 +289,7 @@ public final class LCUClient: ClientSource, RunePageWriter, ScoutSource, Matchma
                                enemyPicks: hasEnemyPositions ? [] : enemyLocked, unavailable: gone, allies: allies,
                                isDraft: role != nil && s.benchEnabled != true)
         info.revealedEnemies = enemyLocked
-        info.bench = (s.benchChampionIds ?? []).filter { $0 > 0 }
+        info.bench = (s.benchChampions?.compactMap(\.championId) ?? s.benchChampionIds ?? []).filter { $0 > 0 }
         // A missing lane assignment does not imply a lock. Honor draft turns even before roles arrive.
         if s.benchEnabled != true {
             info.step = .resolve(phase: s.timer?.phase, actions: s.actions ?? [], cell: cell, picked: picked > 0)

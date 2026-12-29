@@ -195,13 +195,15 @@ public enum DeathAnalyzer {
         switch s.neutralKiller {
         case .turret?: [Candidate(cause: .turret, score: 0.75, evidence: "killed by a turret")]
         case .minions?: [Candidate(cause: .minions, score: 0.5, evidence: "killed by minions")]
-        case .monster?: [Candidate(cause: .objectiveFight, score: 0.8, evidence: "killed by a neutral monster")]
+        case .epic?: [Candidate(cause: .objectiveFight, score: 0.8, evidence: "killed by an epic monster")]
+        case .monster?: [Candidate(cause: .unclear, score: 0.5, evidence: "killed at a jungle camp")]
         case nil: []
         }
     }
 
     private static func junglerCandidates(_ s: Scene) -> [Candidate] {
-        guard let jungler = s.involvedEnemies.first(where: \.looksLikeJungler) else { return [] }
+        guard s.ctx.participants.first(where: \.isMe)?.looksLikeJungler != true,
+              let jungler = s.involvedEnemies.first(where: \.looksLikeJungler) else { return [] }
         let big = s.nearby.count >= 3
         return [Candidate(cause: .junglerGank, score: big ? 0.5 : 0.8,
                           evidence: "enemy jungler involved (\(jungler.champion))")]
@@ -293,14 +295,15 @@ public enum DeathAnalyzer {
         return [Candidate(cause: .early, score: 0.3, evidence: "before \(Int(earlyLimit) / 60):00")]
     }
 
-    private enum Neutral { case turret, minions, monster
-        var label: String { switch self { case .turret: "Turret"; case .minions: "Minions"; case .monster: "Monster" } }
+    private enum Neutral { case turret, minions, monster, epic
+        var label: String { switch self { case .turret: "Turret"; case .minions: "Minions"; case .monster: "Monster"; case .epic: "Epic monster" } }
     }
 
     private static func neutralKind(_ name: String?) -> Neutral? {
         switch name {
         case GameContext.turretMarker?: .turret
         case GameContext.minionMarker?: .minions
+        case GameContext.epicMarker?: .epic
         case GameContext.monsterMarker?: .monster
         default: nil
         }

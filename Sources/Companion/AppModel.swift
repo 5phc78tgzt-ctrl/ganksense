@@ -152,8 +152,10 @@ final class AppModel {
     var personalRecord: PersonalRecord? {
         if let personalRecordPreview { return personalRecordPreview }
         guard !coordinator.advisor.isARAM, let id = coordinator.advisor.myChampionID else { return nil }
+        let key = coordinator.chosenOpponent ?? coordinator.champSelectInfo?.enemyLaner
+        let opponent = key.flatMap { coordinator.championCatalog?.champion(key: $0)?.id }
         let record = PersonalRecord.compute(records: coordinator.records, championID: id,
-                                            opponent: coordinator.advisor.enemyName)
+                                            opponent: opponent ?? coordinator.advisor.enemyName)
         return record.champion.games > 0 ? record : nil
     }
 

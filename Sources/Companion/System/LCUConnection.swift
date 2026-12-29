@@ -16,6 +16,7 @@ actor LCUConnection: ClientSource, ClientEvents, LobbySource, CurrentRunesSource
     private var lastDiscovery: ContinuousClock.Instant?
 
     func reset() {
+        client?.invalidate()
         client = nil
         lastDiscovery = nil
     }
@@ -96,7 +97,7 @@ actor LCUConnection: ClientSource, ClientEvents, LobbySource, CurrentRunesSource
         do {
             return try await op(c)
         } catch {
-            if client === c { client = nil }
+            if client === c, ClientRecovery.discard(error) { reset() }
             throw error
         }
     }

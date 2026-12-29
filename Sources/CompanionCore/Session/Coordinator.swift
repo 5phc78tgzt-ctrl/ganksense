@@ -165,7 +165,7 @@ public final class Coordinator {
 
     public var pickIdeas: [PickIdea] {
         guard let info = champSelectInfo, info.step == .pick, let catalog = championCatalog else { return [] }
-        let enemy = (chosenOpponent ?? info.enemyLaner).flatMap { catalog.champion(key: $0)?.name } ?? advisor.enemyName
+        let enemy = (chosenOpponent ?? info.enemyLaner).flatMap { catalog.champion(key: $0)?.id } ?? advisor.enemyName
         return PickIdea.pool(records, info: info, catalog: catalog, opponent: enemy)
     }
 
@@ -234,6 +234,8 @@ public final class Coordinator {
     @ObservationIgnored private var lcuPhase: GameflowPhase?
     @ObservationIgnored private var matches: [MatchSummary]?
     @ObservationIgnored private var tiltFetchedForClient = false
+    @ObservationIgnored private var tiltFailures = 0
+    @ObservationIgnored private var tiltRetry = Date.distantPast
     /// the client showed a post-game phase and has not yet returned to a pre-game one: history is re-fetched then.
     @ObservationIgnored private var awaitingPostGameRefresh = false
     @ObservationIgnored private var lastNudgeKind: String?
@@ -418,6 +420,8 @@ public final class Coordinator {
     }
 
     @ObservationIgnored private var currentQueue: Int?
+    @ObservationIgnored private var flowID: Int64?
+    @ObservationIgnored private var customGame = false
     public private(set) var liveComparison: String?
     public private(set) var livePace: LivePace?
     public private(set) var paceTimeline: PaceTimeline?
@@ -494,7 +498,7 @@ public final class Coordinator {
         guard phase == .client(.champSelect), let info = champSelectInfo,
               let role = info.role, let key = info.championKey, let catalog = championCatalog,
               let champion = catalog.champion(key: key) else { return nil }
-        let opponent = info.enemyLaner.flatMap { catalog.champion(key: $0)?.name }
+        let opponent = info.enemyLaner.flatMap { catalog.champion(key: $0)?.id }
         return GameRecord.reminder(in: records, champion: champion.id, role: role, opponent: opponent)
     }
 
@@ -598,7 +602,7 @@ public final class Coordinator {
     }
 
     static func rosterKey(_ s: LiveGameSnapshot) -> String {
-        s.allPlayers.map { "\($0.team)-\($0.championName)" }.sorted().joined(separator: ",")
+        s.allPlayers.map { "\($0.team)-\($0.championID)" }.sorted().joined(separator: ",")
     }
 
     static func defaultRole(for archetype: ChampionArchetype) -> Role {
@@ -649,6 +653,8 @@ private extension Coordinator {
 
     func beginClientSession() {
         client = nil
+        tiltFailures = 0
+        tiltRetry = .distantPast
         tiltFetchedForClient = false
         refreshCatalogsFromNetwork()
     }
@@ -716,6 +722,10 @@ private extension Coordinator {
         if Self.preGamePhases.contains(p) { enterPreGame() }
         if p != .lobby { lobby.update([]) }
         if p != .champSelect {
+            // Preserve a completed prefetch for game start, but never retry a departed draft.
+            prefetchTask?.cancel()
+            prefetchTask = nil
+            prefetchKey = nil
             spellGuard = SpellGuard()
             if Self.preGamePhases.contains(p), champSelectInfo != nil { clearSelection() }
         }
@@ -811,9 +821,14 @@ private extension Coordinator {
         prefetchedBase = nil
         prefetchKey = key
         prefetchedARAM = aram
+        let delayed = champSelectInfo?.step != .finish
+        let sleep = self.sleep
         prefetchTask = Task { [weak self] in
+            if delayed { do { try await sleep(.milliseconds(500)) } catch { return } }
             guard !Task.isCancelled else { return }
-            let build = await buildSource.baseBuild(championID: champion.id, role: role, aram: aram)
+            let build = await ClientRecovery.retryBuild {
+                await buildSource.baseBuild(championID: champion.id, role: role, aram: aram)
+            }
             guard !Task.isCancelled, let self, self.prefetchKey == key else { return }
             self.prefetchedBase = build
             self.providerActivity.draftItems(self)
@@ -964,7 +979,7 @@ private extension Coordinator {
             }
             if !Task.isCancelled { providerActivity.observe(self) }
             // stale credentials / client restarting: rediscover next tick.
-            if !Task.isCancelled { stopEvents(); self.client = nil }
+            if !Task.isCancelled, ClientRecovery.discard(error) { stopEvents(); self.client = nil }
             return
         }
         guard !Task.isCancelled, revision == eventRevision else { return }
@@ -975,8 +990,13 @@ private extension Coordinator {
             await handleMatchmaking(.none, client: client)
             return
         }
-        if Self.preGamePhases.contains(p) { currentQueue = nil }
-        if Self.gameAlivePhases.contains(p), let queue = flow?.queueID { currentQueue = queue }
+        if Self.preGamePhases.contains(p) { currentQueue = nil; flowID = nil; customGame = false }
+        if Self.gameAlivePhases.contains(p), let flow {
+            currentQueue = flow.queueID ?? currentQueue
+            flowID = flow.gameID ?? flowID
+            customGame = customGame || flow.custom
+            if let game = session { applyFlow(to: game) }
+        }
         handlePhase(p)
         await handleMatchmaking(p, client: client)
         guard !Task.isCancelled else { return }
@@ -986,7 +1006,10 @@ private extension Coordinator {
             lobby.update(picks)
         }
         guard p == .champSelect else { return }
-        let info = try? await client.champSelect()
+        let info: ChampSelectInfo?
+        do { info = try await client.champSelect() }
+        catch let error as LCUClient.HTTPError where error.status == 404 { info = nil }
+        catch { return }
         guard revision == eventRevision, !Task.isCancelled else { return }
         handleChampSelect(info)
         if settings.useOPGG, info?.step == .finish, let source = client as? CurrentRunesSource {
@@ -1072,6 +1095,7 @@ private extension Coordinator {
             return
         }
         guard let game = trackedSession(for: s, me: me, gameTime: gameTime) else { return }
+        applyFlow(to: game)
         game.ingest(s, gameTime: gameTime, catalog: itemCatalog)
         liveResponding = true
         if let current = game.lastSnapshot, current != snapshot {
@@ -1165,6 +1189,13 @@ private extension Coordinator {
               sleep: sleep)
     }
 
+    func applyFlow(to game: GameSession) {
+        guard game.clientID == nil || flowID == nil || game.clientID == flowID else { return }
+        game.clientID = flowID ?? game.clientID
+        game.queue = currentQueue ?? game.queue
+        game.excludeStats = game.excludeStats || customGame || game.queue.map { !LeagueQueue.rift.contains($0) } == true
+    }
+
     func recompute(_ game: GameSession) {
         guard let s = snapshot else { return }
         let confirmed = s.me?.position.flatMap(Role.init(livePosition:))
@@ -1176,7 +1207,7 @@ private extension Coordinator {
             game.paceQueue = currentQueue
             game.paceTimelineDirty = true
         }
-        if s.isSummonersRift, let queue = currentQueue, queue == 420 || queue == 440,
+        if !game.excludeStats, s.isSummonersRift, let queue = currentQueue, LeagueQueue.ranked.contains(queue),
            let role = s.me?.position.flatMap(Role.init(livePosition:)), let source = client as? PaceSource,
            game.paceFetch == nil {
             game.paceFetch = Task { [weak self, weak game, sleep] in
@@ -1197,16 +1228,17 @@ private extension Coordinator {
                 }
             }
         }
-        if s.isSummonersRift, currentQueue == 420, game.tierPace == nil,
+        if !game.excludeStats, s.isSummonersRift, currentQueue == 420, game.tierPace == nil,
            let role = s.me?.position.flatMap(Role.init(livePosition:)) {
             game.tierPace = scout.roleSamples[role]
         }
-        let comparison = Performance.live(s, target: game.tierPace)
+        let comparison = game.excludeStats && s.isSummonersRift ? nil : Performance.live(s, target: game.tierPace)
         if liveComparison != comparison { liveComparison = comparison }
-        let pace = LivePace.make(s, queue: currentQueue, tier: game.tierPace, catalog: itemCatalog,
+        let pace = game.excludeStats && s.isSummonersRift ? nil : LivePace.make(s, queue: currentQueue, tier: game.tierPace, catalog: itemCatalog,
                                  records: records, rates: settings.practiceRates)
         if livePace != pace { livePace = pace }
-        if game.paceTimelineDirty || (paceTimeline == nil && !game.paceMinutes.isEmpty) {
+        if game.excludeStats { paceTimeline = nil }
+        else if game.paceTimelineDirty || (paceTimeline == nil && !game.paceMinutes.isEmpty) {
             paceTimeline = PaceTimeline.make(minutes: game.paceMinutes, role: confirmed, queue: currentQueue,
                                              tier: game.tierPace, history: records)
             game.paceTimelineDirty = false
@@ -1264,7 +1296,7 @@ private extension Coordinator {
     }
 
     func updateGoal(_ game: GameSession) {
-        if game.lastSnapshot?.isHowlingAbyss == true {
+        if game.excludeStats || game.lastSnapshot?.isHowlingAbyss == true {
             if goalProgress != nil { goalProgress = nil }
             return
         }
@@ -1316,7 +1348,9 @@ private extension Coordinator {
         guard settings.useOPGG, let buildSource, game.baseFetch == nil else { return }
         game.baseFetch = Task { [weak self, weak game] in
             guard !Task.isCancelled else { return }
-            guard let fetched = await buildSource.baseBuild(championID: championID, role: role, aram: aram),
+            guard let fetched = await ClientRecovery.retryBuild({
+                await buildSource.baseBuild(championID: championID, role: role, aram: aram)
+            }),
                   !Task.isCancelled, fetched.champion == championID,
                   let build = fetched.forLiveRole(role, aram: aram),
                   let self, self.settings.useOPGG, let game, self.session === game else { return }
@@ -1406,15 +1440,20 @@ private extension Coordinator {
         guard let game = session else { return }
         session = nil
         currentQueue = nil
+        flowID = nil
+        customGame = false
         game.paceFetch?.cancel()
         game.baseFetch?.cancel()
         game.augmentFetch?.cancel()
         guard let last = game.lastSnapshot else { return }
-        if !last.isRecordable {
+        if game.excludeStats || !last.isRecordable {
             resetAfterGame(game, goalResult: nil)
             return
         }
-        let record = game.makeRecord(finalSnapshot: last, goal: settings.effectiveGoal(), catalog: itemCatalog)
+        var record = game.makeRecord(finalSnapshot: last, goal: settings.effectiveGoal(), catalog: itemCatalog)
+        record.clientGameID = game.clientID
+        record.queueID = game.queue
+        record = record.mergingGame(in: records)
         save(record)
         // shown by sync review once the game process has exited and the end-of-game flow is on screen.
         reviewCandidateID = record.canReview ? record.id : nil
@@ -1472,16 +1511,20 @@ private extension Coordinator {
 
 private extension Coordinator {
     func refreshTilt() {
-        guard let client else { return }
+        guard let client, now() >= tiltRetry else { return }
         tiltFetchedForClient = true
         tiltTask?.cancel()
         tiltTask = Task { [weak self] in
             let recent = try? await client.recentMatches(count: Self.recentMatchCount)
             guard !Task.isCancelled, let self else { return }
             guard let recent else {
-                self.tiltFetchedForClient = false   // retry on the next client tick
+                self.tiltRetry = self.now().addingTimeInterval(Double(ClientRecovery.historyDelay(self.tiltFailures)))
+                self.tiltFailures = min(2, self.tiltFailures + 1)
+                self.tiltFetchedForClient = false
                 return
             }
+            self.tiltFailures = 0
+            self.tiltRetry = .distantPast
             self.matches = recent
             self.evaluateTilt()
         }
@@ -1553,8 +1596,15 @@ extension Coordinator {
             return
         }
         if settings.autoAccept, let modes = client as? TFTSource {
-            guard await modes.gameSession()?.canAcceptLeagueMatch == true, !Task.isCancelled,
-                  eventRevision == revision else { return }
+            let flow = await modes.gameSession()
+            guard !Task.isCancelled, eventRevision == revision else { return }
+            if flow?.canAcceptLeagueMatch != true {
+                if flow?.phase == .readyCheck, let mode = flow?.mode, !mode.hasPrefix("TFT") {
+                    readyCheckHandled = true
+                    onMatchFound?(false)
+                }
+                return
+            }
         }
         var accepted = false
         if settings.autoAccept, let source {

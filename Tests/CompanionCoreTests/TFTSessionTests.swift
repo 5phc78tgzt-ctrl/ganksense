@@ -145,3 +145,23 @@ private actor TFTClientFixture: ClientSource, TFTSource, MatchmakingSource {
         #expect(coordinator.tft.lastResult == nil)
     }
 }
+
+@Test @MainActor func unsupportedQueueNotifiesButNeverAcceptsAndKiwiIsSupported() async throws {
+    for mode in ["KIWI","NEW_MODE"] {
+        let client = TFTClientFixture()
+        let c = Coordinator(store:makeTempStore(),dataDragon:nil,makeClient:{ client },
+                            live:ScriptedLive([]),buildSource:nil,clock:FastClock())
+        c.start()
+        defer { c.stop() }
+        await c.waitForSettings()
+        var settings = c.settings
+        settings.autoAccept = true
+        c.updateSettings(settings)
+        var notices = [Bool]()
+        c.onMatchFound = { notices.append($0) }
+        try await client.set("{\"phase\":\"ReadyCheck\",\"gameData\":{\"queue\":{\"gameMode\":\"\(mode)\"}}}")
+        await c.handleMatchmaking(.readyCheck,client:client)
+        #expect(await client.accepted == (mode == "KIWI" ? 1 : 0))
+        #expect(notices == [mode == "KIWI"])
+    }
+}

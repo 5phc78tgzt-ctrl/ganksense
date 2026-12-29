@@ -12,11 +12,12 @@ public struct TFTSession: Decodable, Equatable, Sendable {
     public let mode: String?
     public let gameID: Int64?
     let queueID: Int?
+    let custom: Bool
 
     /// A generic ready check can belong to TFT. Only act on a fresh League queue.
     var canAcceptLeagueMatch: Bool {
         guard phase == .readyCheck, let mode else { return false }
-        return ["CLASSIC", "SWIFTPLAY", "ARAM", "ARAM_MAYHEM", "ARAM_URF", "URF", "ONEFORALL"].contains(mode)
+        return LeagueQueue.supported.contains(mode) && !custom
     }
 
     private struct Payload: Decodable {
@@ -26,16 +27,19 @@ public struct TFTSession: Decodable, Equatable, Sendable {
         struct Game: Decodable {
             let gameId: Int64?
             let queue: Mode?
+            let isCustomGame: Bool?
         }
         struct Mode: Decodable {
             let gameMode: String?
             let id: Int?
 
-            enum CodingKeys: String, CodingKey { case gameMode, id }
+            let isCustom: Bool?
+            enum CodingKeys: String, CodingKey { case gameMode, id, isCustom }
             init(from decoder: Decoder) throws {
                 let c = try decoder.container(keyedBy: CodingKeys.self)
                 gameMode = try c.decodeIfPresent(String.self, forKey: .gameMode)
                 // Never let an optional comparison field break queue or TFT detection.
+                isCustom = try? c.decode(Bool.self, forKey: .isCustom)
                 id = try? c.decode(Int.self, forKey: .id)
             }
         }
@@ -44,6 +48,7 @@ public struct TFTSession: Decodable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let payload = try Payload(from: decoder)
         phase = payload.phase
+        custom = payload.gameData?.isCustomGame == true || payload.gameData?.queue?.isCustom == true
         queueID = payload.gameData?.queue?.id
         let queue = payload.gameData?.queue?.gameMode?.uppercased()
         mode = queue.flatMap { $0.isEmpty ? nil : $0 } ?? payload.map?.gameMode?.uppercased()

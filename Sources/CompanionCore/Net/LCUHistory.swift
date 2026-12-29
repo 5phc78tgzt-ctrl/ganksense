@@ -13,7 +13,9 @@ extension LCUClient: HistorySource {
                                   summonerID: Int?) -> HistoryPage? {
         guard let list = object(data)?["games"] as? Object, let games = list["games"] as? [Object] else { return nil }
         let records = games.compactMap { game -> GameRecord? in
-            guard let queue = game["queueId"] as? Int, [400, 420, 430, 440, 490, 700].contains(queue),
+            guard let queue = game["queueId"] as? Int, LeagueQueue.rift.contains(queue),
+                  game["isCustomGame"] as? Bool != true, game["gameType"] as? String != "CUSTOM_GAME",
+                  !(game["participants"] as? [Object] ?? []).contains(where: { $0["isBot"] as? Bool == true }),
                   let seconds = game["gameDuration"] as? Double, (300...86400).contains(seconds),
                   let creation = game["gameCreation"] as? Double, (1...4_102_444_800_000).contains(creation),
                   let me = currentPlayer(game, puuid: puuid, summonerID: summonerID),
@@ -25,6 +27,7 @@ extension LCUClient: HistorySource {
                                     role: role(of: me), win: win, goalResult: nil, deaths: [],
                                     durationSec: seconds, isVoid: false)
             record.score = score
+            record.clientGameID = (game["gameId"] as? Int64).flatMap { $0 > 0 ? $0 : nil }
             record.queueID = queue
             record.confirmedByClient = true
             record.imported = true

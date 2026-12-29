@@ -101,9 +101,14 @@ final class GameSession {
     }
 
     /// takes a ready summoner's rift snapshot of this game: deaths are keyed by event id, so replays never double-count.
+    var excludeStats = false
+    var clientID: Int64?
+    var queue: Int?
+
     func ingest(_ raw: LiveGameSnapshot, gameTime: Double, catalog: ItemCatalog? = nil) {
         let s = inventory(raw, catalog: catalog)
-        if s.isRecordable, let me = s.me, (60...86400).contains(gameTime),
+        excludeStats = excludeStats || !s.isRecordable
+        if !excludeStats, let me = s.me, (60...86400).contains(gameTime),
            gameTime.truncatingRemainder(dividingBy: 60) <= 5 {
             let minute = Int(gameTime / 60)
             let reading = PaceSample.reading(s, me: me, catalog: catalog)

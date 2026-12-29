@@ -158,10 +158,10 @@ public struct JunglerTracker: Sendable {
     /// enemy with position jungle; else (position unknown) the enemy carrying smite.
     static func enemyJungler(in snapshot: LiveGameSnapshot) -> Player? {
         let enemies = snapshot.enemies
-        let assigned = enemies.filter { $0.position?.uppercased() == "JUNGLE" }
+        let assigned = enemies.filter { $0.position?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == "JUNGLE" }
         if !assigned.isEmpty { return assigned.count == 1 ? assigned.first : nil }
         let smite = enemies.filter { p in
-            (p.position ?? "").isEmpty && p.summonerSpellNames.contains { $0.localizedCaseInsensitiveContains("smite") }
+            (p.position ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && p.carriesSmite
         }
         return smite.count == 1 ? smite.first : nil
     }

@@ -11,7 +11,11 @@ package enum DefensiveTools {
     private static let spells = ["heal", "barrier", "cleanse", "exhaust", "heilung", "barriere", "läuterung", "erschöpfen"]
 
     private static func defenses(_ player: Player) -> [String] {
-        player.summonerSpellNames.filter { spells.contains($0.lowercased()) }
+        player.summonerSpellNames.enumerated().compactMap { i, label in
+            let key = player.spellKeys.indices.contains(i) ? player.spellKeys[i] : ""
+            if !key.isEmpty { return key == "SummonerSmite" ? nil : label }
+            return spells.contains(label.lowercased()) || label.lowercased() == "heilen" ? label : nil
+        }
     }
 
     static func lowHealth(_ player: Player) -> String? {

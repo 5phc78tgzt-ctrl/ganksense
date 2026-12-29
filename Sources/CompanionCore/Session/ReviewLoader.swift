@@ -28,6 +28,8 @@ final class ReviewLoader {
                 if game == nil {
                     game = await client.result(for: record, championKey: championKey)
                     guard let game, !Task.isCancelled else { continue }
+                    if let id = record.clientGameID, id != Int64(game.gameID) { return }
+                    updated.clientGameID = Int64(game.gameID)
                     updated.queueID = game.queue ?? record.queueID
                     updated.score = game.score ?? record.score
                     updated.role = game.role ?? record.role
@@ -39,7 +41,7 @@ final class ReviewLoader {
                     publish(updated)
                 }
                 guard let game else { continue }
-                let ranked = game.queue == 420 || game.queue == 440
+                let ranked = game.queue.map(LeagueQueue.ranked.contains) == true
                 if ranked, updated.rank?.change == nil || updated.rank?.points == nil,
                    let rank = await client.rankedResult(for: game), !Task.isCancelled, updated.rank != rank {
                     updated.rank = rank

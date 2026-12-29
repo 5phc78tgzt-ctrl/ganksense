@@ -147,6 +147,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.orderFrontRegardless()
     }
 
+    private var draining = false
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard !draining else { return .terminateLater }
+        draining = true
+        model.coordinator.stop()
+        Task { @MainActor in
+            await model.coordinator.flushPersistence()
+            finishTermination()
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2))
+            finishTermination()
+        }
+        return .terminateLater
+    }
+
+    private func finishTermination() {
+        guard draining else { return }
+        draining = false
+        NSApp.reply(toApplicationShouldTerminate: true)
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         tft?.stop()
         companionDisplay?.stop()

@@ -36,10 +36,11 @@ public struct CoachingTip: Equatable, Sendable {
         }
         if lane.count == 1, seconds < 900, let rune = lane[0].runes?.keystone?.displayName, !rune.isEmpty {
             let text: String
-            switch rune.lowercased() {
-            case "electrocute": text = "Three separate hits can trigger burst. What trade length favors your champion?"
-            case "conqueror", "lethal tempo": text = "Long exchanges let this rune stack. Compare short trades with extended fights."
-            case "grasp of the undying": text = "Repeated attacks in lane can sustain this opponent. Check the rune indicator before trading."
+            // Data Dragon runesReforged, 16.24, League. Use IDs across client languages.
+            switch lane[0].runes?.keystone?.id {
+            case 8112: text = "Three separate hits can trigger burst. What trade length favors your champion?"
+            case 8010, 8008: text = "Long exchanges let this rune stack. Compare short trades with extended fights."
+            case 8437: text = "Repeated attacks in lane can sustain this opponent. Check the rune indicator before trading."
             default: text = "Check how the opposing keystone affects trades and compare it with your own."
             }
             options.append(Self(title: "\(lane[0].championName) · \(rune)", text: text))

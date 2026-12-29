@@ -26,3 +26,16 @@ The optional WAMP subscription listens to phase, draft, `/lol-matchmaking/v1/rea
 suppress redundant reads for six seconds. Silence or disconnect restores regular polling.
 Ready-check writes always use a fresh REST response. Verify topic delivery, client relaunch
 and polling fallback with a live client when updating the adapter.
+
+## Recovery and game identity
+
+A timeout keeps the previous draft visible until a successful poll, a 404 or a phase change.
+History retries after 5, 15 and then 60 seconds. A refused local connection or an authorization
+failure invalidates the cached connection. An endpoint returning 503 leaves other services running.
+OP.GG item builds retry independently after 2, 5 and 15 seconds, then at most once per minute.
+Changing the selection, disabling online builds or ending the session cancels pending requests.
+
+Match history uses the client game ID when available. Live recordings can also match by champion,
+team rosters and approximate start time. Local records retain notes and minute samples across reconnects.
+The live feed may omit queue and bot flags, so detection depends on the fields the client exposes.
+Only a supported League mode in a fresh ready check can use optional auto-accept. This includes KIWI.

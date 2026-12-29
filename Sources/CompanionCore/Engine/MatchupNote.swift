@@ -22,7 +22,7 @@ extension GameRecord {
         let opponents = participants.filter {
             !$0.isMe && !$0.isAlly && $0.position.flatMap(Role.init(livePosition:)) == role
         }
-        return opponents.count == 1 ? opponents[0].champion : nil
+        return opponents.count == 1 ? (opponents[0].championID ?? opponents[0].champion) : nil
     }
 
     public static func reminder(in records: [GameRecord], champion: String, role: Role, opponent: String?) -> String? {

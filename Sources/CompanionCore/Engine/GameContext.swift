@@ -14,6 +14,7 @@ public struct GameContext: Codable, Sendable, Equatable {
         public var spells: [String]
         /// live client `position` ("top", "jungle", "middle", "bottom", "utility"); often empty.
         public var position: String?
+        public var championID: String?
 
         public init(champion: String, isMe: Bool = false, isAlly: Bool = false,
                     spells: [String] = [], position: String? = nil) {
@@ -23,15 +24,14 @@ public struct GameContext: Codable, Sendable, Equatable {
 
         public func matches(_ champion: String?) -> Bool {
             guard let champion else { return false }
-            return self.champion.caseInsensitiveCompare(champion) == .orderedSame
+            return championID?.caseInsensitiveCompare(champion) == .orderedSame || self.champion.caseInsensitiveCompare(champion) == .orderedSame
         }
 
         public var hasSmite: Bool { spells.contains { $0.localizedCaseInsensitiveContains("smite") } }
 
         public var looksLikeJungler: Bool {
-            guard hasSmite else { return false }
-            let p = (position ?? "").uppercased()
-            return p.isEmpty || p == "JUNGLE"
+            let p = (position ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            return p == "JUNGLE" || (p.isEmpty && hasSmite)
         }
     }
 
@@ -76,6 +76,7 @@ public struct GameContext: Codable, Sendable, Equatable {
 
     public static let turretMarker = "Turret"
     public static let minionMarker = "Minions"
+    static let epicMarker = "Epic monster"
     public static let monsterMarker = "Monster"
 
     /// the champion name for a player name used in events, via the playerlist; a neutral marker for turrets,
@@ -94,6 +95,10 @@ public struct GameContext: Codable, Sendable, Equatable {
         if let p = roster.players.first(where: { $0.championName.caseInsensitiveCompare(raw) == .orderedSame }) { return p.championName }
         if raw.hasPrefix("Turret") { return turretMarker }
         if raw.hasPrefix("Minion") { return minionMarker }
+        let unit = raw.lowercased()
+        if ["sru_dragon","sru_baron","sru_riftherald","sru_horde","sru_atakhan"].contains(where: unit.hasPrefix) {
+            return epicMarker
+        }
         if raw.hasPrefix("SRU_") || raw.hasPrefix("Sru_") { return monsterMarker }
         return nil
     }
@@ -103,9 +108,12 @@ public struct GameContext: Codable, Sendable, Equatable {
         guard let me = roster.activePlayer(s.activePlayer) else { return nil }
         participants = s.allPlayers.map { p in
             let position = p.position.flatMap { $0.isEmpty ? nil : $0 }
-            return Participant(champion: p.championName, isMe: p == me,
+            var participant = Participant(champion: p.championName, isMe: p == me,
                                isAlly: p.team == me.team && me.team != .unknown,
                                spells: p.summonerSpellNames, position: position)
+            participant.championID = p.championID
+            if p.carriesSmite && !participant.hasSmite { participant.spells.append("SummonerSmite") }
+            return participant
         }
         var seen = Set<Int>()
         events = s.events.filter { Self.keptEvents.contains($0.name) && seen.insert($0.id).inserted }

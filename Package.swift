@@ -16,6 +16,7 @@ let package = Package(
         .testTarget(
             name: "CompanionCoreTests",
             dependencies: ["CompanionCore"],
+            exclude: ["Fixtures"],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
     ]

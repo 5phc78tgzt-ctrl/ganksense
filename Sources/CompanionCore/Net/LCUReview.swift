@@ -19,6 +19,7 @@ extension LCUClient: PostGameSource {
         let flow = Self.object(await reviewData("/lol-gameflow/v1/session"))
         let game = flow?["gameData"] as? Object
         if let gameID = game?["gameId"] as? Int, gameID > 0,
+           record.clientGameID == nil || record.clientGameID == Int64(gameID),
            let data = await reviewData("/lol-end-of-game/v1/eog-stats-block"),
            let result = Self.decodeEnd(data, gameID: gameID, championKey: championKey,
                                        duration: record.durationSec, queue: (game?["queue"] as? Object)?["id"] as? Int) {
@@ -37,6 +38,7 @@ extension LCUClient: PostGameSource {
         guard let list = object(data)?["games"] as? Object,
               let match = (list["games"] as? [Object])?.first,
               let id = match["gameId"] as? Int, id > 0,
+              record.clientGameID == nil || record.clientGameID == Int64(id),
               let created = match["gameCreation"] as? Double,
               abs(created / 1000 - record.date.timeIntervalSince1970) < 180,
               let seconds = match["gameDuration"] as? Double, abs(seconds - record.durationSec) < 120,
@@ -58,11 +60,14 @@ extension LCUClient: PostGameSource {
     static func decodeEnd(_ data: Data, gameID: Int, championKey: Int, duration: Double, queue: Int?) -> ClientResult? {
         guard let block = object(data), block["gameId"] as? Int == gameID,
               let seconds = block["gameLength"] as? Double, abs(seconds - duration) < 120,
-              let local = block["summonerId"] as? Int, local > 0,
               let teams = block["teams"] as? [Object],
-              let team = teams.first(where: { $0["isPlayerTeam"] as? Bool == true }),
-              let players = team["players"] as? [Object],
-              let player = players.first(where: { $0["summonerId"] as? Int == local }),
+              let team = teams.first(where: { $0["isPlayerTeam"] as? Bool == true }) else { return nil }
+        let players = team["players"] as? [Object] ?? []
+        let marked = players.filter { $0["isLocalPlayer"] as? Bool == true }
+        let byID = (block["summonerId"] as? Int).flatMap { id in
+            players.first { id > 0 && $0["summonerId"] as? Int == id }
+        }
+        guard let player = block["localPlayer"] as? Object ?? (marked.count == 1 ? marked.first : byID),
               player["championId"] as? Int == championKey else { return nil }
         let stats = player["stats"] as? Object ?? [:]
         let role = [player["detectedTeamPosition"], player["selectedPosition"]]

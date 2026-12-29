@@ -58,7 +58,8 @@ public struct HistoryPage: Sendable {
         var new: [GameRecord] = []
         for record in records {
             func matches(_ other: GameRecord) -> Bool {
-                other.id == record.id || (other.champion.caseInsensitiveCompare(record.champion) == .orderedSame
+                if let a = record.clientGameID, let b = other.clientGameID { return a == b }
+                return other.id == record.id || (other.champion.caseInsensitiveCompare(record.champion) == .orderedSame
                     && abs(other.date.timeIntervalSince(record.date)) < 180)
             }
             if !existing.contains(where: matches) && !new.contains(where: matches) { new.append(record) }
@@ -73,15 +74,7 @@ public protocol HistorySource: Sendable {
 
 extension GameRecord {
     public var queueName: String {
-        switch queueID {
-        case 400: "Draft"
-        case 420: "Ranked Solo/Duo"
-        case 430: "Blind"
-        case 440: "Ranked Flex"
-        case 490: "Quickplay"
-        case 700: "Clash"
-        case nil: "Unknown queue"
-        case .some(let id): "Queue \(id)"
-        }
+        guard let queueID else { return "Unknown queue" }
+        return LeagueQueue.names[queueID] ?? "Queue \(queueID)"
     }
 }

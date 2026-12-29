@@ -117,6 +117,8 @@ curl -fsSL https://ganksense.app/uninstall.sh | bash -s -- --purge
 
 ## Privacy
 
+Local history excludes identified custom and bot games. Corrupt settings and damaged history files are backed up in the app data folder before recovery. Read more about [client recovery and game identity](docs/client-endpoints.md#recovery-and-game-identity).
+
 ganksense only uses Riot's official local APIs and public static data. It does not read game memory, does not press keys or move the mouse, and has no accounts and no telemetry.
 
 - **Local data** in `~/Library/Application Support/ganksense` includes your settings, date, champion, role, queue, result, goals, KDA, CS, gold estimates, gold earned, crowd control, vision score, aggregate pace comparisons and rank changes. Game records can include minute samples of CS, estimated gold and vision, team champions, spells and positions, event times, deaths, killer champions, death locations and lane gold and XP differences. The app does not extract player names for storage. Your private matchup notes are saved as typed. Avoid personal details on shared Macs.
