@@ -44,3 +44,70 @@ private struct SwapAdvice: ChampSelectAdviceSource {
     #expect(coordinator.advisor.matchup == nil)
     #expect(coordinator.scout.pools.isEmpty)
 }
+
+private actor DelayedTips: ChampSelectAdviceSource {
+    private(set) var requests = [String]()
+    private var held: CheckedContinuation<Void, Never>?
+    func advice(championID: String, role: Role) async -> ChampionAdvice? { nil }
+    func matchupTip(championID: String, championName: String, opponentID: String, opponentName: String,
+                    role: Role) async -> MatchupTip? {
+        requests.append(opponentID)
+        if requests.count == 1 { await withCheckedContinuation { held = $0 } }
+        return MatchupTip(verdict: .even, opponent: opponentName, tip: role.rawValue)
+    }
+
+    func release() {
+        held?.resume()
+        held = nil
+    }
+}
+
+@MainActor @Test func sameRoleSwapRejectsLateTipsAndDeduplicatesUpdates() async throws {
+    let source = DelayedTips()
+    let advisor = ChampSelectAdvisor()
+    let env = ChampSelectAdvisor.Env(source: source, catalog: try #require(Coordinator.bundledCatalogs()?.1),
+                                     enabled: true, sleep: { try await Task.sleep(for: $0) })
+    defer { advisor.reset() }
+    var live = goalSnapshot(time: 100)
+    live.allPlayers[0].position = "MIDDLE"
+    live.allPlayers[2].position = "MIDDLE"
+    advisor.inGame(live, env: env)
+    for _ in 0..<500 where await source.requests.isEmpty { try await Task.sleep(for: .milliseconds(2)) }
+    #expect(await source.requests == ["Zed"])
+    live.allPlayers[2].championName = "Ashe"
+    advisor.inGame(live, env: env)
+    advisor.inGame(live, env: env)
+    for _ in 0..<500 where advisor.matchup == nil { try await Task.sleep(for: .milliseconds(2)) }
+    await source.release()
+    await Task.yield()
+    #expect(await source.requests == ["Zed", "Ashe"])
+    #expect(advisor.matchup?.opponent == "Ashe")
+    live.allPlayers[2].position = nil
+    advisor.inGame(live, env: env)
+    #expect(advisor.enemyID == nil)
+    #expect(advisor.matchup == nil)
+}
+
+@MainActor @Test func optOutBeforeQueuedRequestAndResumeWithSameLiveFrame() async throws {
+    let source = DelayedTips()
+    let advisor = ChampSelectAdvisor()
+    var env = ChampSelectAdvisor.Env(source: source, catalog: try #require(Coordinator.bundledCatalogs()?.1),
+                                     enabled: true, sleep: { try await Task.sleep(for: $0) })
+    var live = goalSnapshot(time: 100)
+    live.allPlayers[0].position = "MIDDLE"
+    live.allPlayers[2].position = "MIDDLE"
+    advisor.inGame(live, env: env)
+    advisor.reset()
+    env.enabled = false
+    advisor.inGame(live, env: env)
+    await Task.yield()
+    #expect(await source.requests.isEmpty)
+    env.enabled = true
+    advisor.inGame(live, env: env)
+    for _ in 0..<500 where await source.requests.isEmpty { try await Task.sleep(for: .milliseconds(2)) }
+    advisor.reset()
+    await source.release()
+    await Task.yield()
+    #expect(await source.requests == ["Zed"])
+    #expect(advisor.matchup == nil)
+}

@@ -127,6 +127,7 @@ public final class ScoutTracker {
         pools[playerID] = .loading
         let name = player.gameName, tag = player.tagLine
         poolTasks[playerID] = Task { [weak self] in
+            guard !Task.isCancelled else { return }
             let pool = await source.championPool(gameName: name, tagLine: tag, region: region)
             guard !Task.isCancelled, let self else { return }
             self.poolTasks[playerID] = nil

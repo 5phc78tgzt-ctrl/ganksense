@@ -22,6 +22,7 @@ final class GameSession {
     var spikeLog: [GameContext.Spike] = []
     var jungler = JunglerTracker()
     var base: BaseBuild?
+    var baseIsARAM: Bool?
     var baseFetch: Task<Void, Never>?
     var augmentsRequested = false
     var augmentFetch: Task<Void, Never>?
