@@ -57,7 +57,11 @@ public enum RunePageApplier {
     /// reuse our own page when it exists; else create one only while owned pages are below the slot count.
     /// an unknown slot count (inventory unreadable) counts as no free slot.
     public static func plan(pages: [PerkPage], ownedPageCount: Int?) -> RunePagePlan {
-        if let own = pages.first(where: { $0.name == pageName && $0.isOwned }) { return .update(id: own.id) }
+        let named = pages.filter { $0.name == pageName }
+        if let own = named.first {
+            guard named.count == 1, own.id > 0, own.isOwned else { return .noFreeSlot }
+            return .update(id: own.id)
+        }
         guard let owned = ownedPageCount, pages.filter(\.isOwned).count < owned else { return .noFreeSlot }
         return .create
     }
@@ -85,5 +89,25 @@ public enum RunePageApplier {
     static func decodeID(_ data: Data) -> Int? {
         struct Created: Decodable { var id: Int? }
         return (try? JSONDecoder().decode(Created.self, from: data))?.id
+    }
+}
+
+public struct CurrentRunes: Decodable, Equatable, Sendable {
+    let id: Int
+    let primaryStyleId: Int
+    let subStyleId: Int
+    let selectedPerkIds: [Int]
+
+    public func matches(_ page: RunePage) -> Bool {
+        primaryStyleId == page.primaryStyleID && subStyleId == page.subStyleID && selectedPerkIds == page.perkIDs
+    }
+}
+
+extension LCUClient {
+    public func currentRunes() async -> CurrentRunes? {
+        guard let (body, status) = try? await get("/lol-perks/v1/currentpage"), (200..<300).contains(status) else {
+            return nil
+        }
+        return try? JSONDecoder().decode(CurrentRunes.self, from: body)
     }
 }

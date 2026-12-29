@@ -17,7 +17,7 @@ extension OPGGClient: ChampSelectAdviceSource {
     ]
 
     public func advice(championID: String, role: Role) async -> ChampionAdvice? {
-        let file = cacheFile(championID: championID, name: "\(role.rawValue)_advice")
+        let file = cacheFile(championID: championID, name: "\(role.rawValue)_advice2")
         if let cached: ChampionAdvice = Self.readCache(file) { return cached }
         let arguments: [String: Any] = [
             "champion": Self.opggName(championID),
@@ -91,8 +91,10 @@ extension OPGGClient: ChampSelectAdviceSource {
             if page.isValid, page.primaryNames.count == 4, page.secondaryNames.count == 2 { runes = page }
         }
 
+        var spellIDs: [Int]?
         var spells: [String] = []
         if let s = data["summoner_spells"].flatMap({ Record(firstOf($0), headers) }), let ids = s["ids"].flatMap(ints) {
+            spellIDs = ids
             spells = ids.compactMap { spellNames[$0] }
             if spells.count != ids.count { spells = s["ids_names"].flatMap(strings) ?? [] }
         }
@@ -118,7 +120,9 @@ extension OPGGClient: ChampSelectAdviceSource {
         }
 
         guard runes != nil || !counters.isEmpty else { return nil }
-        return ChampionAdvice(runes: runes, spellNames: spells, skillMax: skills, counters: counters)
+        var advice = ChampionAdvice(runes: runes, spellNames: spells, skillMax: skills, counters: counters)
+        advice.spellIDs = spellIDs
+        return advice
     }
 
     /// the lane matchup guide is plain json, not the op.gg dsl. `lane_advantage_champion` names the favored

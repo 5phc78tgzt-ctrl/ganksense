@@ -82,7 +82,7 @@ public final class LCUClient: ClientSource, RunePageWriter, ScoutSource, Matchma
         try await send("GET", path, body: nil)
     }
 
-    private func send(_ method: String, _ path: String, body: Data?) async throws -> (Data, Int) {
+    func send(_ method: String, _ path: String, body: Data?) async throws -> (Data, Int) {
         guard let url = URL(string: "https://127.0.0.1:\(credentials.port)\(path)") else { throw URLError(.badURL) }
         var req = URLRequest(url: url)
         req.httpMethod = method
@@ -137,7 +137,9 @@ public final class LCUClient: ClientSource, RunePageWriter, ScoutSource, Matchma
                 id = created
             }
             let (_, status) = try await send("PUT", "/lol-perks/v1/currentpage", body: Data(String(id).utf8))
-            return (200..<300).contains(status) ? .applied : .failed
+            guard (200..<300).contains(status), let selected = await currentRunes(),
+                  selected.id == id, selected.matches(page) else { return .failed }
+            return .applied
         } catch {
             return .failed
         }
@@ -187,6 +189,7 @@ public final class LCUClient: ClientSource, RunePageWriter, ScoutSource, Matchma
     }
 
     private struct CSSession: Decodable {
+        var gameId: Int?
         var localPlayerCellId: Int?
         var myTeam: [Member]?
         var theirTeam: [Member]?
@@ -196,6 +199,8 @@ public final class LCUClient: ClientSource, RunePageWriter, ScoutSource, Matchma
             var cellId: Int?
             var championId: Int?
             var championPickIntent: Int?
+            var spell1Id: Int?
+            var spell2Id: Int?
             var assignedPosition: String?
         }
         struct Bans: Decodable {
@@ -230,9 +235,13 @@ public final class LCUClient: ClientSource, RunePageWriter, ScoutSource, Matchma
             let id = (m.championId ?? 0) != 0 ? m.championId : m.championPickIntent
             return (id ?? 0) > 0 ? id : nil
         }
-        return ChampSelectInfo(championKey: key, role: role, enemyLaner: laner,
+        var info = ChampSelectInfo(championKey: key, role: role, enemyLaner: laner,
                                enemyPicks: hasEnemyPositions ? [] : enemyLocked, unavailable: gone, allies: allies,
                                isDraft: role != nil && s.benchEnabled != true)
+        info.gameID = s.gameId
+        info.mapID = s.benchEnabled == true ? 12 : 11
+        info.spells = SpellPair(me.spell1Id, me.spell2Id)
+        return info
     }
 
     private struct History: Decodable {

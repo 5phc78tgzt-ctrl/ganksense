@@ -32,6 +32,11 @@ actor LCUConnection: ClientSource, RunePageWriter, ScoutSource, MatchmakingSourc
         try await forward { try await $0.recentMatches(count: count) }
     }
 
+    func applyLoadout(_ request: Loadout) async -> LoadoutResult? {
+        guard let c = try? connected() else { return nil }
+        return await c.applyLoadout(request)
+    }
+
     func applyRunePage(_ page: RunePage) async -> RuneApplyOutcome {
         guard let c = try? connected() else { return .failed }
         return await c.applyRunePage(page)

@@ -73,8 +73,9 @@ struct ChampSelectBanner: View {
             HStack(alignment: .top, spacing: 0) {
                 if let runes, let advice = advisor.advice {
                     RunesColumn(model: model, champion: advisor.adviceChampion, runes: runes, advice: advice,
-                                core: showsMatchupBuild ? advisor.matchup?.coreItemIDs ?? [] : [],
-                                coreNames: advisor.matchup?.coreItems ?? [])
+                                core: model.shownBuild?.core ?? advisor.matchup?.coreItemIDs ?? [],
+                                coreNames: model.shownBuild?.core.map { model.coordinator.itemCatalog?.item($0)?.name ?? "" }
+                                    ?? advisor.matchup?.coreItems ?? [])
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .layoutPriority(2)
                 }
@@ -119,7 +120,7 @@ private struct SlimBanner: View {
     private var advisor: ChampSelectAdvisor { model.coordinator.advisor }
 
     private var status: AppModel.RuneApplyStatus.State? {
-        model.runeApply.flatMap { $0.page == model.shownRunes ? $0.state : nil }
+        model.shownApplyState
     }
 
     var body: some View {
@@ -128,9 +129,13 @@ private struct SlimBanner: View {
                 buildRow(runes: runes, advice: advice)
             }
             Spacer(minLength: 8)
-            ViewThatFits(in: .horizontal) {
-                trailing(record: true)
-                trailing(record: false)
+            if case let .failed(message) = status {
+                Text(message).font(LeagueTheme.body(11)).foregroundStyle(LeagueTheme.gold).lineLimit(2).help(message)
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    trailing(record: true)
+                    trailing(record: false)
+                }
             }
         }
         .padding(.leading, 12)
@@ -141,7 +146,7 @@ private struct SlimBanner: View {
 
     private func buildRow(runes: RunePage, advice: ChampionAdvice) -> some View {
         let icons = model.icons
-        let core = model.preferMatchupRunes && model.matchupRunes != nil ? advisor.matchup?.coreItemIDs ?? [] : []
+        let core = model.shownBuild?.core ?? advisor.matchup?.coreItemIDs ?? []
         return HStack(spacing: 4) {
             RuneGlyph(url: runes.primaryIDs.first.flatMap { icons?.runeURL(id: $0) }, size: 30, ring: LeagueTheme.gold)
                 .help(runes.keystoneName ?? "")
@@ -162,11 +167,11 @@ private struct SlimBanner: View {
                     ItemIcon(url: model.itemIconURL(id), size: 24, frameColor: LeagueTheme.gold)
                 }
             }
-            Button(status == .applied ? "Applied" : status == .applying ? "Applying…" : "Apply") { model.applyRunes() }
+            Button(status == .applied ? "Applied" : status == .applying ? "Applying…" : "Apply") { model.applyLoadout() }
                 .buttonStyle(SmallLeagueButtonStyle(done: status == .applied))
                 .disabled(status == .applying)
                 .padding(.leading, 6)
-                .help("Writes this page to a rune page named \"\(RunePageApplier.pageName)\" and selects it")
+                .help("Apply runes, spells and the ganksense item set")
         }
         .fixedSize()
         .layoutPriority(2)
@@ -345,7 +350,7 @@ private struct RunesColumn: View {
     let coreNames: [String]
 
     private var status: AppModel.RuneApplyStatus.State? {
-        model.runeApply.flatMap { $0.page == runes ? $0.state : nil }
+        model.shownApplyState
     }
 
     var body: some View {
@@ -355,14 +360,7 @@ private struct RunesColumn: View {
                     SourcePicker(matchup: Binding(get: { model.preferMatchupRunes }, set: { model.preferMatchupRunes = $0 }),
                                  opponent: opponent, games: alt.play)
                 }
-                if let note = Self.note(status) {
-                    Text(note.text)
-                        .font(LeagueTheme.body(11, .medium))
-                        .foregroundStyle(note.color)
-                        .lineLimit(1)
-                        .help(note.help)
-                        .capCentered(size: 11, weight: .medium)
-                } else if runes.play > 0 {
+                if runes.play > 0 {
                     Text("\(Self.percent(runes.winRate)) win · \(Self.percent(runes.pickRate)) pick")
                         .font(LeagueTheme.body(11))
                         .monospacedDigit()
@@ -371,14 +369,18 @@ private struct RunesColumn: View {
                         .capCentered(size: 11, weight: .regular)
                 }
                 Button(status == .applied ? "Applied" : status == .applying ? "Applying…" : "Apply") {
-                    model.applyRunes()
+                    model.applyLoadout()
                 }
                 .buttonStyle(SmallLeagueButtonStyle(done: status == .applied))
                 .disabled(status == .applying)
-                .help("Writes this page to a rune page named \"\(RunePageApplier.pageName)\" and selects it")
+                .help("Apply runes, spells and the ganksense item set")
                 .alignmentGuide(.capCenter) { $0[VerticalAlignment.center] }
             }
 
+            if let note = Self.note(status) {
+                Text(note.text).font(LeagueTheme.body(11, .medium)).foregroundStyle(note.color)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             ViewThatFits(in: .horizontal) {
                 build(shards: true, wide: true)
                 build(shards: true, wide: false)
@@ -479,18 +481,12 @@ private struct RunesColumn: View {
         return parts.joined(separator: ". ")
     }
 
-    private struct Note { let text: String; let color: Color; let help: String }
+    private struct Note { let text: String; let color: Color }
 
     private static func note(_ state: AppModel.RuneApplyStatus.State?) -> Note? {
         switch state {
-        case .applied:
-            Note(text: "Set as \"\(RunePageApplier.pageName)\"", color: LeagueTheme.teal,
-                 help: "Written to the page \"\(RunePageApplier.pageName)\" and selected.")
-        case .noFreeSlot:
-            Note(text: "No free rune page", color: LeagueTheme.red,
-                 help: "No free rune page slot. Free one in the client, then try again.")
-        case .failed:
-            Note(text: "Couldn't apply", color: LeagueTheme.red, help: "Couldn't apply. Is the League client open?")
+        case .applied: Note(text: "Runes, spells and items applied", color: LeagueTheme.teal)
+        case .failed(let reason): Note(text: reason, color: LeagueTheme.gold)
         case .applying, nil: nil
         }
     }

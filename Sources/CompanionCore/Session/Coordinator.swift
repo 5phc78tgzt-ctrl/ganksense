@@ -130,7 +130,8 @@ public final class Coordinator {
     @ObservationIgnored private var lastFinishedRoster: String?
     @ObservationIgnored private var session: GameSession?
     @ObservationIgnored private var engine: CounterBuildEngine?
-    @ObservationIgnored private var prefetchedBase: BaseBuild?
+    public private(set) var prefetchedBase: BaseBuild?
+    @ObservationIgnored private var spellGuard = SpellGuard()
     @ObservationIgnored private var spikeQueue: [SpikeAlert] = []
     @ObservationIgnored private var settingsTouched = false
 
@@ -214,6 +215,21 @@ public final class Coordinator {
         if gameStarted { finishedLatch = false }
         if gameExited { handleGameProcessExit() }
         reconcile()
+    }
+
+    /// Only called from the banner's Apply button. Freeze the displayed pick and recommendations together.
+    public func loadoutForClick(page: RunePage, matchup: Bool) -> Loadout? {
+        guard phase == .client(.champSelect), settings.useOPGG, let info = champSelectInfo,
+              let key = info.championKey, let champion = championCatalog?.champion(key: key),
+              champion.id == advisor.myChampionID, let advice = advisor.advice else { return nil }
+        var plan: ItemSetPlan?
+        if var build = prefetchedBase, build.champion == champion.id, let items = itemCatalog {
+            if matchup, let core = advisor.matchup?.coreItemIDs, !core.isEmpty { build.core = core }
+            plan = ItemSetPlan(champion: key, map: info.mapID, build: build, catalog: items)
+        }
+        let pair = info.spells?.recommendation(advice.spellIDs ?? [], flash: settings.flashSlot)
+        let allowed = pair != nil && spellGuard.reserve(info.spells)
+        return Loadout(selection: info, page: page, spells: allowed ? pair : nil, items: plan)
     }
 
     public func setGoal(_ goal: Goal?) {
@@ -405,6 +421,7 @@ private extension Coordinator {
         lcuPhase = p
         if Self.postGamePhases.contains(p) { awaitingPostGameRefresh = true }
         if Self.preGamePhases.contains(p) { enterPreGame() }
+        if p != .champSelect { spellGuard = SpellGuard() }
         if p != .champSelect { advisor.leftChampSelect(keepMatchup: !Self.preGamePhases.contains(p)) }
         scout.phase(p, env: scoutEnv)
         if let game = session, game.suspended, !Self.gameAlivePhases.contains(p) { finalize() }
@@ -426,6 +443,8 @@ private extension Coordinator {
         // keyed inside: a poll that changes nothing costs a comparison.
         if let info { advisor.champSelect(info, env: adviceEnv) }
         guard let info, info != champSelectInfo else { return }
+        if info.gameID != champSelectInfo?.gameID { spellGuard = SpellGuard() }
+        spellGuard.observe(info.spells)
         let previous = champSelectInfo
         champSelectInfo = info
         // enemy hovers and bans change the info too; only my own pick or role restarts the prefetch.

@@ -26,6 +26,15 @@ public struct ChampSelectInfo: Sendable, Equatable {
     public var allies: [Int]
     /// ranked or normal draft: an assigned role and no aram bench.
     public var isDraft: Bool
+    public var gameID: Int?
+    public var mapID = 11
+    public var spells: SpellPair?
+
+    func samePick(as other: ChampSelectInfo) -> Bool {
+        championKey != nil && championKey == other.championKey && role == other.role &&
+            mapID == other.mapID && gameID == other.gameID && isDraft == other.isDraft
+    }
+
     public init(championKey: Int?, role: Role?, enemyLaner: Int? = nil, enemyPicks: [Int] = [], unavailable: Set<Int> = [],
                 allies: [Int] = [], isDraft: Bool = false) {
         self.championKey = championKey
