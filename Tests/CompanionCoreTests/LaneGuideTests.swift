@@ -107,3 +107,28 @@ private func laneGame() throws -> LiveGameSnapshot {
     game.allPlayers[0].position = "TOP"
     #expect(focus().contains("wave"))
 }
+
+@Test func allFiveRolesHaveDistinctReadingsAndRespectMissingMetrics() throws {
+    var game = try laneGame()
+    var marks = LaneNotebook()
+    func info(_ role: String) -> LaneGuide? {
+        game.allPlayers[0].position = role
+        game.allPlayers[1].position = role
+        return marks.guide(game, lead: nil, jungler: nil, objective: nil, support: true)
+    }
+    #expect(info("UTILITY")?.roleLine == "Support")
+    #expect(info("TOP")?.roleLine?.contains("CS") == false)
+    game.allPlayers[0].hasCreepScore = true
+    game.allPlayers[1].hasCreepScore = true
+    game.allPlayers[0].scores.creepScore = 50
+    game.allPlayers[1].scores.creepScore = 56
+    game.allPlayers[0].hasWardScore = true
+    game.allPlayers[0].scores.wardScore = 9.9
+    #expect(info("TOP")?.roleLine?.contains("-6 CS") == true)
+    #expect(info("BOTTOM")?.roleLine?.hasPrefix("Bot") == true)
+    #expect(info("UTILITY")?.roleLine?.contains("Vision 9") == true)
+    #expect(info("MIDDLE")?.wards.first?.contains("River") == true)
+    game.events = [.init(id: 5, name: "DragonKill", time: 409, killer: "local#1")]
+    #expect(info("JUNGLE")?.roleLine?.contains("Epic events 1") == true)
+    #expect(info("")?.roleLine == nil)
+}

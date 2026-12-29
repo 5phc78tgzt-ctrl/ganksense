@@ -487,6 +487,9 @@ struct LaneGuideCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4 * k) {
+            if let line = guide.roleLine {
+                Text(line).leagueLabel(scale: k, color: LeagueTheme.gold, size: 11).lineLimit(1)
+            }
             Text(guide.stance).font(LeagueTheme.title(14 * k, .bold))
                 .foregroundStyle(guide.caution ? LeagueTheme.gold : LeagueTheme.teal)
             Text(guide.reason).lineLimit(2)
