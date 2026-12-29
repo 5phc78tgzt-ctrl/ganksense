@@ -194,7 +194,7 @@ final class StatusItemController: NSObject {
         queueClock?.invalidate()
         queueClock = nil
         guard let start else { setClock(nil); return }
-        let tick = { [weak self] in self?.setClock(Self.clock(Date().timeIntervalSince(start))) }
+        let tick: @MainActor @Sendable () -> Void = { [weak self] in self?.setClock(Self.clock(Date().timeIntervalSince(start))) }
         tick()
         let timer = Timer(timeInterval: 0.5, repeats: true) { _ in MainActor.assumeIsolated { tick() } }
         timer.tolerance = 0.1
