@@ -7,6 +7,17 @@ struct InGameSection: View {
     private var coordinator: Coordinator { model.coordinator }
 
     var body: some View {
+        if coordinator.waitingForPlayer {
+            GlassSection {
+                Label("Waiting for League to identify your champion", systemImage: "hourglass")
+                    .font(.callout)
+            }
+        } else {
+            liveContent
+        }
+    }
+
+    private var liveContent: some View {
         VStack(spacing: 10) {
             if coordinator.snapshot?.isHowlingAbyss != true {
                 GlassSection {
@@ -42,6 +53,34 @@ struct InGameSection: View {
                     Text(coordinator.snapshot == nil ? "Loading game data" : "No build suggestion yet")
                         .font(.callout)
                         .foregroundStyle(Palette.secondaryText)
+                }
+            }
+
+            if let snapshot = coordinator.snapshot, snapshot.isSummonersRift || snapshot.isPracticeTool {
+                GlassSection {
+                    CardTitle("Buff estimates")
+                    Text("Mark a drop when you see it. Picking it up starts your buff timer.")
+                        .font(.caption).foregroundStyle(Palette.secondaryText)
+                    ForEach(Crest.allCases, id: \.self) { crest in
+                        HStack {
+                            Text(crest.rawValue).font(.callout.weight(.medium))
+                            Spacer()
+                            Button("Drop") { coordinator.markBuff(crest, .dropped) }
+                            Button("Taken") { coordinator.markBuff(crest, .collected) }
+                                .disabled(snapshot.localPlayerDead)
+                            Button("Camp") { coordinator.markBuff(crest, .camp) }
+                            Button("Clear") { coordinator.markBuff(crest, .clear) }
+                        }.controlSize(.small)
+                    }
+                    if coordinator.liveStatus == .connected {
+                        ForEach(coordinator.buffReadings, id: \.label) { timer in
+                            HStack {
+                                Text(timer.label)
+                                Spacer()
+                                Text(timer.clock).monospacedDigit()
+                            }.font(.callout)
+                        }
+                    } else { Text("Waiting for live data").font(.caption) }
                 }
             }
 

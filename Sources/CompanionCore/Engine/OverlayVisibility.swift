@@ -1,5 +1,44 @@
 /// when the in-game overlay is visible. hidden by default; shown while any reason holds.
 public enum OverlayVisibility {
+    /// A stalled feed keeps session data for recovery. Never draw the last snapshot as live.
+    package enum Feed: Equatable { case inactive, stalled, live }
+
+    package static func feed(phase: AppPhase, status: ConnectionState, snapshot: LiveGameSnapshot?) -> Feed {
+        guard phase == .inGame else { return .inactive }
+        guard status == .connected else { return .stalled }
+        return TabGate.isActiveSnapshot(snapshot) ? .live : .inactive
+    }
+
+    package static func canPreview(phase: AppPhase, tftActive: Bool) -> Bool {
+        guard !tftActive else { return false }
+        switch phase {
+        case .client(.champSelect), .client(.gameStart), .client(.inProgress), .client(.reconnect), .inGame:
+            return false
+        default:
+            return true
+        }
+    }
+
+    /// Suspend drawing only. A live match continues to consume alert events while the player switches apps.
+    package static func isBackgroundGame(gameFrontmost: Bool, preview: Bool, demo: Bool) -> Bool {
+        !gameFrontmost && !preview && !demo
+    }
+
+    /// The HUD can stay active for the whole game. A mode change must also
+    /// bring the panels forward when neither the frame nor the alpha changed.
+    package static func raisePanels(active: Bool, from: OverlayMoment, to: OverlayMoment,
+                                    shopChanged: Bool = false) -> Bool {
+        // Death and the scoreboard take precedence over shopping. The game
+        // still changes its front window when the shop opens or closes.
+        !active || from != to || shopChanged
+    }
+
+    /// AppKit considers a window visible even when another window obscures it.
+    package static func needsFront(transition: Bool, moved: Bool, ordered: Bool,
+                                   activeSpace: Bool, opaque: Bool, exposed: Bool) -> Bool {
+        transition || moved || !ordered || !activeSpace || !opaque || !exposed
+    }
+
     public static func shouldShow(tabHeld: Bool, boostActive: Bool, deadWithGold: Bool) -> Bool {
         tabHeld || boostActive || deadWithGold
     }
@@ -55,5 +94,22 @@ public enum TabGate {
     public static func isActiveSnapshot(_ snapshot: LiveGameSnapshot?) -> Bool {
         guard let snapshot, snapshot.hasLiveFeatures else { return false }
         return (snapshot.gameData?.gameTime ?? 0) > 0
+    }
+}
+
+/// Both process discovery and foreground checks must recognize the same game, including
+/// the spaced executable name seen in the window list. The launcher is never a gameplay window.
+package enum LeagueProcess: Equatable, Sendable {
+    case client, game
+
+    package static func identify(bundleID: String?, executable: String?) -> Self? {
+        let id = bundleID?.lowercased()
+        if id == "com.riotgames.leagueoflegends.gameclient" { return .game }
+        if id?.hasPrefix("com.riotgames.leagueoflegends.leagueclient") == true { return .client }
+        switch executable?.lowercased() {
+        case "leagueoflegends", "league of legends": return .game
+        case "leagueclient", "leagueclientux": return .client
+        default: return nil
+        }
     }
 }

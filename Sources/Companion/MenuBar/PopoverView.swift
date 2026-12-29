@@ -14,9 +14,18 @@ struct PopoverView: View {
         GlassEffectContainer(spacing: 10) {
             VStack(alignment: .leading, spacing: 10) {
                 header
+                if !coordinator.waitingForPlayer, coordinator.phase == .inGame || coordinator.currentMode != nil {
+                    Text(coordinator.buildStatus).font(.caption).foregroundStyle(.secondary)
+                }
+                ForEach(StorageIssue.allCases.filter { coordinator.storageIssues.contains($0) }, id: \.self) { issue in
+                    Label(issue.rawValue, systemImage: "exclamationmark.triangle")
+                        .font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if let version = model.availableUpdate, coordinator.phase != .inGame {
                     GlassSection { UpdateRow(model: model, version: version) }
                 }
+                TFTMenuButton(model: model)
                 section
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
             }
@@ -35,8 +44,25 @@ struct PopoverView: View {
                 .font(.headline)
                 .capCentered(style: .headline)
             Spacer(minLength: 8)
-            StatusPill(text: Self.statusText(model.inChampSelect ? .client(.champSelect) : coordinator.phase, demo: model.isDemo),
+            StatusPill(text: coordinator.tft.active ? "TFT" : Self.statusText(model.inChampSelect ? .client(.champSelect) : coordinator.phase, demo: model.isDemo),
                        live: coordinator.phase == .inGame)
+            Button { model.openCompanion?() } label: {
+                Image(systemName: "display").font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Palette.secondaryText).frame(width: 22, height: 22)
+            }
+            .buttonStyle(.plain)
+            .help("Companion window")
+            .accessibilityLabel("Companion window")
+            Button { model.openHistory?() } label: {
+                Image(systemName: "clock.arrow.circlepath")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Palette.secondaryText)
+                    .frame(width: 22, height: 22)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Game history")
+            .accessibilityLabel("Game history")
             Button(action: showSettings) {
                 Image(systemName: "gearshape")
                     .font(.system(size: 13, weight: .medium))
@@ -63,6 +89,19 @@ struct PopoverView: View {
     }
 
     @ViewBuilder private var section: some View {
+        if let phase = coordinator.tft.phase {
+            GlassSection {
+                Text(phase == .inProgress ? "TFT in progress" : "TFT · " + Self.statusText(.client(phase), demo: false))
+                if let rank = coordinator.tft.lastResult?.placement {
+                    Text("Last confirmed finish   #\(rank)").foregroundStyle(.secondary)
+                }
+            }
+        } else {
+            leagueSection
+        }
+    }
+
+    @ViewBuilder private var leagueSection: some View {
         switch coordinator.phase {
         case .asleep:
             AsleepSection(model: model).id("asleep")

@@ -10,7 +10,7 @@ public struct CounterBuildEngine: Sendable {
         .stasis: 0.6, .spellShield: 0.5, .antiCrit: 0.6, .antiShield: 0.6, .lifeline: 0.5,
     ]
 
-    static let maxFinishedItems = 6
+    static let itemSlots = 0..<6
     static let finishedCostThreshold = 2200
     static let bootsMinGameTime = 300.0
     static let bootsBasePriority = 0.95
@@ -55,19 +55,23 @@ public struct CounterBuildEngine: Sendable {
         var gold: Double
         var gameTime: Double
         var enemies: [Player]
+        /// ids sold on the map being played.
+        var shop: Set<Int>
     }
 
     let catalog: ItemCatalog
     let champions: ChampionCatalog
     let classifier: ItemClassifier
-    private let shopIDs: Set<Int>
+    private let riftShop: Set<Int>
+    private let abyssShop: Set<Int>
     private let groupsByID: [Int: Set<String>]
 
     public init(catalog: ItemCatalog, champions: ChampionCatalog) {
         self.catalog = catalog
         self.champions = champions
         classifier = ItemClassifier(catalog: catalog)
-        shopIDs = Set(catalog.shopItems.map(\.id))
+        riftShop = Set(catalog.shopItems.map(\.id))
+        abyssShop = Set(catalog.abyssShopItems.map(\.id))
         var groups: [Int: Set<String>] = [:]
         for (group, names) in Self.uniqueGroups {
             for name in names {
@@ -86,14 +90,29 @@ public struct CounterBuildEngine: Sendable {
         return item.isCompleted || (item.into.isEmpty && item.goldTotal >= finishedCostThreshold)
     }
 
-    public func suggest(snapshot: LiveGameSnapshot, base: BaseBuild?, previous: BuildSuggestion?) -> BuildSuggestion? {
+    public func suggest(snapshot: LiveGameSnapshot, base: BaseBuild?, previous: BuildSuggestion?,
+                        queue: [Int] = []) -> BuildSuggestion? {
+        var choices = [ItemRef]()
+        return suggest(snapshot: snapshot, base: base, previous: previous, queue: queue, choices: &choices)
+    }
+
+    func suggest(snapshot: LiveGameSnapshot, base: BaseBuild?, previous: BuildSuggestion?,
+                 queue: [Int], choices: inout [ItemRef]) -> BuildSuggestion? {
         guard let ctx = context(snapshot: snapshot, base: base) else { return nil }
         // the loading screen already serves players with a game clock at 0: nothing to buy yet.
         guard ctx.gameTime > 0 else { return nil }
         if let starter = starterSuggestion(ctx) { return starter }
         let list = ranked(ctx)
-        guard let top = list.first else { return nil }
+        guard let top = list.first else {
+            // A short online build can run out before all six slots are finished.
+            // Re-rank legal template choices once, keeping the same inventory and conflict checks.
+            if base?.source == .opgg {
+                return suggest(snapshot: snapshot, base: nil, previous: previous, queue: queue, choices: &choices)
+            }
+            return nil
+        }
 
+        choices = list.map { ItemRef($0.item) }
         var chosen = top
         if let previous, previous.next.id != top.item.id,
            let kept = list.first(where: { $0.item.id == previous.next.id }) {
@@ -101,18 +120,20 @@ public struct CounterBuildEngine: Sendable {
             if top.score < threshold { chosen = kept }
         }
 
-        let then = list.first { $0.item.id != chosen.item.id && !conflicts($0, chosen) }
+        let planned = queue.compactMap { id in list.first { $0.item.id == id } }
+        if let first = planned.first { chosen = first }
+        let then = (planned + list).first { $0.item.id != chosen.item.id && !conflicts($0, chosen) }
         let cost = chosen.item.goldTotal
         let credit = ownedCredit(for: chosen.item, owned: ctx.owned)
         let remaining = max(0, cost - credit)
-        let reasons = chips(for: chosen, profile: ctx.profile)
+        let reasons = planned.isEmpty ? chips(for: chosen, profile: ctx.profile) : ["your queue"]
         return BuildSuggestion(
             next: ItemRef(chosen.item),
             reasons: reasons,
             then: then.map { ItemRef($0.item) },
             costRemaining: max(0, remaining - Int(ctx.gold)),
             goldProgress: cost > 0 ? min(1, max(0, Double(credit) + max(0, ctx.gold)) / Double(cost)) : 1,
-            isCounter: !reasons.isEmpty)
+            isCounter: planned.isEmpty && !reasons.isEmpty)
     }
 
     /// gold value of owned items that are already part of `item`'s recipe (each owned copy counts once; an owned
@@ -139,7 +160,7 @@ public struct CounterBuildEngine: Sendable {
         guard ctx.gameTime < 150,
               !ctx.owned.contains(where: { !$0.tags.contains("Trinket") && !$0.tags.contains("Consumable") })
                 || ctx.owned.isEmpty,
-              let id = ctx.base.starter.first, let item = catalog.item(id), shopIDs.contains(id) else { return nil }
+              let id = ctx.base.starter.first, let item = catalog.item(id), ctx.shop.contains(id) else { return nil }
         let then = ctx.base.starter.dropFirst().compactMap { catalog.item($0) }.first
             ?? ctx.base.core.compactMap { catalog.item($0) }.first
         return BuildSuggestion(
@@ -155,7 +176,9 @@ public struct CounterBuildEngine: Sendable {
         let champ = champions.champion(id: me.championID) ?? champions.champion(displayName: me.championName)
             ?? DDChampion(id: me.championID, key: 0, name: me.championName)
         let role = me.position.flatMap { Role(livePosition: $0) } ?? .mid
-        let build = resolvedBase(base, champion: champ, role: role)
+        let aram = snapshot.isHowlingAbyss
+        let shop = aram ? abyssShop : riftShop
+        let build = resolvedBase(base, champion: champ, role: role, aram: aram, shop: shop)
         let damage = damageType(of: build, champion: champ, archetype: ChampionArchetype(champion: champ))
         let archetype = Self.archetype(ChampionArchetype(champion: champ), following: damage, champion: champ)
 
@@ -165,7 +188,8 @@ public struct CounterBuildEngine: Sendable {
         return Context(me: me, archetype: archetype, damage: damage, base: build,
                        owned: me.items.compactMap { catalog.item($0.itemID) }, profile: profile,
                        need: needs(profile, damage: damage, archetype: archetype),
-                       gold: snapshot.activePlayer?.currentGold ?? 0, gameTime: gameTime, enemies: enemies)
+                       gold: snapshot.activePlayer?.currentGold ?? 0, gameTime: gameTime, enemies: enemies,
+                       shop: shop)
     }
 
     /// the class the item filter uses follows the build's damage: an ap teemo or gwen is a mage, an ad mage pick a
@@ -181,9 +205,10 @@ public struct CounterBuildEngine: Sendable {
     }
 
     /// the given base is used only while it still resolves to legal core items (op.gg drift / unknown ids).
-    private func resolvedBase(_ base: BaseBuild?, champion: DDChampion, role: Role) -> BaseBuild {
-        if let base, base.core.contains(where: { isLegalBaseItem($0) }) { return base }
-        return ClassTemplates.baseBuild(for: champion, role: role, catalog: catalog, patch: catalog.version)
+    private func resolvedBase(_ base: BaseBuild?, champion: DDChampion, role: Role, aram: Bool,
+                              shop: Set<Int>) -> BaseBuild {
+        if let base, base.core.contains(where: { isLegalBaseItem($0, shop: shop) }) { return base }
+        return ClassTemplates.baseBuild(for: champion, role: role, aram: aram, catalog: catalog, patch: catalog.version)
     }
 
     private func damageType(of build: BaseBuild, champion: DDChampion, archetype: ChampionArchetype) -> DamageType {
@@ -229,8 +254,12 @@ public struct CounterBuildEngine: Sendable {
     }
 
     func ranked(_ ctx: Context) -> [Candidate] {
-        let finishedOwned = ctx.owned.filter { Self.isFinished($0) && !$0.tags.contains("Boots") }
-        if finishedOwned.count >= Self.maxFinishedItems { return [] }
+        // boots count too, unless they sit outside the six item slots (bot lane's quest moves them out).
+        // unfinished items don't: they are built into the next one or sold.
+        let taken = ctx.me.items.filter { owned in
+            Self.itemSlots.contains(owned.slot) && catalog.item(owned.itemID).map(Self.isFinished) == true
+        }
+        if taken.count >= Self.itemSlots.count { return [] }
 
         let ownedIDs = Set(ctx.owned.map(\.id))
         let priority = basePriorities(ctx.base)
@@ -247,7 +276,7 @@ public struct CounterBuildEngine: Sendable {
             if let item = catalog.item(id) { consider(item, basePriority: p, fromBase: true) }
         }
         if !ctx.need.isEmpty {
-            for id in shopIDs where priority[id] == nil {
+            for id in ctx.shop where priority[id] == nil {
                 if let item = catalog.item(id) { consider(item, basePriority: 0, fromBase: false) }
             }
         }
@@ -274,7 +303,7 @@ public struct CounterBuildEngine: Sendable {
 
     private func candidate(for item: DDItem, basePriority: Double, fromBase: Bool, ctx: Context,
                            ownedIDs: Set<Int>) -> Candidate? {
-        guard shopIDs.contains(item.id), Self.isFinished(item), !item.tags.contains("Boots"),
+        guard ctx.shop.contains(item.id), Self.isFinished(item), !item.tags.contains("Boots"),
               !ownedIDs.contains(item.id), !conflictsWithOwned(item, owned: ctx.owned) else { return nil }
         // base items are trusted (never dropped for class fit) but their counter value still scales with it.
         let itemFit = fromBase ? (opposesDamage(item, ctx.damage) ? 0 : max(0.5, fit(item, ctx))) : fit(item, ctx)
@@ -296,9 +325,9 @@ public struct CounterBuildEngine: Sendable {
         return Candidate(item: item, score: score, basePriority: basePriority, answered: answered, isBoots: false)
     }
 
-    private func isLegalBaseItem(_ id: Int) -> Bool {
+    private func isLegalBaseItem(_ id: Int, shop: Set<Int>) -> Bool {
         guard let item = catalog.item(id) else { return false }
-        return shopIDs.contains(id) && Self.isFinished(item)
+        return shop.contains(id) && Self.isFinished(item)
     }
 
     private func bootsCandidate(_ ctx: Context) -> Candidate? {
@@ -320,7 +349,7 @@ public struct CounterBuildEngine: Sendable {
         } else if let id = ctx.base.boots, let b = catalog.item(id) {
             chosen = b
         }
-        guard var boots = chosen, shopIDs.contains(boots.id), boots.depth >= 2 else { return nil }
+        guard var boots = chosen, ctx.shop.contains(boots.id), boots.depth >= 2 else { return nil }
         if opposesDamage(boots, ctx.damage), let fallback = ctx.base.boots.flatMap({ catalog.item($0) }) {
             boots = fallback
             reasons = []; bonus = 0

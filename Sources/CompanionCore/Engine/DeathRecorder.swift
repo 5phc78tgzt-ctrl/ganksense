@@ -15,15 +15,15 @@ public enum DeathRecorder {
     /// stored as champion names (other players' riot ids are never kept); a killer that matches nobody on the
     /// playerlist is nil. empty while "me" cannot be identified (loading screen / partial data).
     public static func deaths(in snapshot: LiveGameSnapshot) -> [DeathEvent] {
-        guard let me = snapshot.me else { return [] }
+        let roster = LiveRoster(snapshot.allPlayers)
+        guard let me = roster.activePlayer(snapshot.activePlayer) else { return [] }
         var seen = Set<Int>()
         var out: [DeathEvent] = []
-        for e in snapshot.events where e.name == "ChampionKill" && me.isSameAs(e.victim) {
+        for e in snapshot.events where e.name == "ChampionKill" && roster.resolve(e.victim).player == me {
             guard seen.insert(e.id).inserted else { continue }
-            let players = snapshot.allPlayers
             out.append(DeathEvent(id: e.id, time: e.time,
-                                  killer: GameContext.resolve(e.killer, players: players),
-                                  assisters: e.assisters.compactMap { GameContext.resolve($0, players: players) }))
+                                  killer: GameContext.resolve(e.killer, roster: roster),
+                                  assisters: e.assisters.compactMap { GameContext.resolve($0, roster: roster) }))
         }
         return out.sorted { ($0.time, $0.id) < ($1.time, $1.id) }
     }

@@ -122,23 +122,27 @@ public struct GoalTracker {
                                 before: (t: Double, value: Double)? = nil) -> GoalProgress {
         let preset = goal.preset, target = goal.target
         let deadline = goal.deadline
-        let t = snapshot.gameData?.gameTime ?? 0
+        func unavailable() -> GoalProgress {
+            GoalProgress(goal: goal, current: 0, state: .pending,
+                         label: "Waiting for game data", deadline: deadline)
+        }
+        guard let t = snapshot.gameData?.gameTime, let me = snapshot.me else { return unavailable() }
 
         func progress(_ current: Double, _ state: GoalState) -> GoalProgress {
             GoalProgress(goal: goal, current: current, state: state,
                          label: label(goal, current, deadline: deadline, t: t), deadline: deadline)
         }
-        guard let me = snapshot.me else {
-            return GoalProgress(goal: goal, current: 0, state: final ? .failed : .pending,
-                                label: "Waiting for game data", deadline: deadline)
-        }
 
         switch preset {
         case .deathsBefore14, .totalDeaths:
+            guard me.hasDeaths else { return unavailable() }
             let current: Double
             if preset == .deathsBefore14 {
                 let limit = deadline ?? 840
-                let before = DeathRecorder.deaths(in: snapshot).filter { $0.time < limit }.count
+                let deaths = DeathRecorder.deaths(in: snapshot)
+                // After the deadline, only the event times tell which deaths counted.
+                guard t < limit || deaths.count >= me.scores.deaths else { return unavailable() }
+                let before = deaths.filter { $0.time < limit }.count
                 // before the deadline every death counts; the scoreboard may be ahead of the event list.
                 current = Double(t < limit ? max(before, me.scores.deaths) : before)
             } else {
@@ -151,19 +155,21 @@ public struct GoalTracker {
             return progress(current, (oneLeft || current >= closeRatio * target) ? .close : .onTrack)
 
         case .csAt10:
+            guard me.hasCreepScore else { return unavailable() }
             let d = deadline ?? 600
             return paced(progress, deadline: d, t: t, final: final, target: target,
                          value: estimate(Double(me.scores.creepScore), t: t, deadline: d, floor: 0, before: before),
                          expected: { target * $0 / d })
 
         case .goldAt15:
-            let gold = totalGold(snapshot, me: me, catalog: catalog)
+            guard let gold = totalGold(snapshot, me: me, catalog: catalog) else { return unavailable() }
             let d = deadline ?? 900
             return paced(progress, deadline: d, t: t, final: final, target: target,
                          value: estimate(gold, t: t, deadline: d, floor: startingGold, before: before),
                          expected: { startingGold + (target - startingGold) * $0 / d })
 
         case .csPerMinAt20:
+            guard me.hasCreepScore else { return unavailable() }
             let current = t >= 60 ? Double(me.scores.creepScore) / (t / 60) : 0
             let d = deadline ?? 1200
             if final || t >= d { return progress(current, current >= target ? .achieved : .failed) }
@@ -171,8 +177,12 @@ public struct GoalTracker {
             return progress(current, byRatio(current / target))
 
         case .killParticipation:
-            let teamKills = snapshot.allPlayers.filter { $0.team == me.team }.reduce(0) { $0 + $1.scores.kills }
-            let current = teamKills > 0 ? Double(me.scores.kills + me.scores.assists) / Double(teamKills) : 0
+            let team = snapshot.allPlayers.filter { $0.team == me.team }
+            guard me.team != .unknown, me.hasTakedowns, team.allSatisfy(\.hasKills) else { return unavailable() }
+            let teamKills = team.reduce(0.0) { $0 + Double($1.scores.kills) }
+            let takedowns = Double(me.scores.kills) + Double(me.scores.assists)
+            guard takedowns <= teamKills else { return unavailable() }
+            let current = teamKills > 0 ? takedowns / teamKills : 0
             if final { return progress(current, current >= target ? .achieved : .failed) }
             if teamKills < 5 { return progress(current, .pending) }
             return progress(current, byRatio(current / target))
@@ -191,7 +201,7 @@ public struct GoalTracker {
     public static func pacedValue(_ goal: Goal, snapshot: LiveGameSnapshot, catalog: ItemCatalog?) -> Double? {
         guard let me = snapshot.me else { return nil }
         switch goal.preset {
-        case .csAt10: return Double(me.scores.creepScore)
+        case .csAt10: return me.hasCreepScore ? Double(me.scores.creepScore) : nil
         case .goldAt15: return totalGold(snapshot, me: me, catalog: catalog)
         default: return nil
         }
@@ -215,15 +225,16 @@ public struct GoalTracker {
         return .pending
     }
 
-    private static func totalGold(_ s: LiveGameSnapshot, me: Player, catalog: ItemCatalog?) -> Double {
-        let items = me.items.reduce(0.0) { sum, it in
+    static func totalGold(_ s: LiveGameSnapshot, me: Player, catalog: ItemCatalog?) -> Double? {
+        guard me.hasInventory, var total = s.activePlayer?.currentGold else { return nil }
+        for it in me.items {
             let item = catalog?.item(it.itemID)
             // potions, wards and elixirs are used up: counting them would make held gold look higher than it is.
-            if item?.tags.contains("Consumable") == true { return sum }
-            let value = item?.goldTotal ?? it.price ?? 0
-            return sum + Double(value * max(1, it.count))
+            if item?.tags.contains("Consumable") == true { continue }
+            guard let value = item?.goldTotal ?? it.price else { return nil }
+            total += Double(value) * Double(max(1, it.count))
         }
-        return (s.activePlayer?.currentGold ?? 0) + items
+        return (0...1_000_000).contains(total) ? total : nil
     }
 
     private static func label(_ goal: Goal, _ current: Double, deadline: Double?, t: Double) -> String {
