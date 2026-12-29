@@ -134,6 +134,10 @@ public final class Coordinator {
     @ObservationIgnored private var spikeQueue: [SpikeAlert] = []
     @ObservationIgnored private var settingsTouched = false
 
+    @ObservationIgnored private var eventTask: Task<Void, Never>?
+    @ObservationIgnored private var eventRevision = 0
+    @ObservationIgnored private var lastEvent: ContinuousClock.Instant?
+    @ObservationIgnored private var nextSubscription: ContinuousClock.Instant?
     @ObservationIgnored private var clientTask: Task<Void, Never>?
     @ObservationIgnored private var liveTask: Task<Void, Never>?
     @ObservationIgnored private var spikeTask: Task<Void, Never>?
@@ -185,6 +189,7 @@ public final class Coordinator {
 
     /// cancels every task (app termination, tests).
     public func stop() {
+        stopEvents()
         for task in [clientTask, liveTask, spikeTask, prefetchTask, catalogTask, tiltTask, bootTask] { task?.cancel() }
         clientTask = nil
         liveTask = nil
@@ -461,6 +466,7 @@ private extension Coordinator {
     }
 
     func stopClientLoop() {
+        stopEvents()
         clientTask?.cancel()
         clientTask = nil
     }
@@ -484,22 +490,68 @@ private extension Coordinator {
         }
     }
 
+    func stopEvents() {
+        eventTask?.cancel()
+        eventTask = nil
+        lastEvent = nil
+        nextSubscription = nil
+    }
+
+    func listen(_ source: ClientSource) {
+        guard let stream = source as? ClientEvents, eventTask == nil,
+              nextSubscription.map({ $0 <= .now }) ?? true else { return }
+        nextSubscription = .now.advanced(by: .seconds(15))
+        eventTask = Task { [weak self] in
+            defer {
+                if !Task.isCancelled {
+                    self?.eventTask = nil
+                    self?.lastEvent = nil
+                }
+            }
+            guard let events = try? await stream.events() else { return }
+            for await event in events {
+                guard !Task.isCancelled, let self else { return }
+                switch event {
+                case .phase(let phase):
+                    self.handlePhase(phase)
+                case .draft(let info):
+                    guard self.lcuPhase == .champSelect else { continue }
+                    self.handleChampSelect(info)
+                case .readyCheck:
+                    // Keep accepts serialized in the existing polling loop. Always re-read the response there.
+                    self.lastEvent = nil
+                    continue
+                case .endOfGame:
+                    self.awaitingPostGameRefresh = true
+                    self.lastEvent = nil
+                    continue
+                }
+                self.eventRevision &+= 1
+                self.lastEvent = .now
+            }
+        }
+    }
+
     func clientTick() async {
         if client == nil { client = makeClient() }
         guard let client else { return }
+        // Quiet or broken sockets automatically fall back to the original two-second polling.
+        if let lastEvent, .now - lastEvent < .seconds(6), lcuPhase == .champSelect { return }
+        let revision = eventRevision
         let p: GameflowPhase
         do {
             p = try await client.phase()
         } catch {
             // stale credentials / client restarting: rediscover next tick.
-            if !Task.isCancelled { self.client = nil }
+            if !Task.isCancelled { stopEvents(); self.client = nil }
             return
         }
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, revision == eventRevision else { return }
+        listen(client)
         handlePhase(p)
         await handleMatchmaking(p, client: client)
         guard !Task.isCancelled else { return }
-        guard p == .champSelect, let info = try? await client.champSelect(), !Task.isCancelled else { return }
+        guard p == .champSelect, let info = try? await client.champSelect(), !Task.isCancelled, revision == eventRevision else { return }
         handleChampSelect(info)
     }
 

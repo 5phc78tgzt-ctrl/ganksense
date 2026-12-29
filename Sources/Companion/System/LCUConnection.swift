@@ -7,7 +7,7 @@ import CompanionCore
 /// coordinator calls makeclient on the main actor every client tick while it has no client, so handing it
 /// this one shared actor keeps that call allocation-free; the expensive part (credential discovery, which
 /// runs /bin/ps) runs here, at most once per discovery interval.
-actor LCUConnection: ClientSource, RunePageWriter, ScoutSource, MatchmakingSource {
+actor LCUConnection: ClientSource, ClientEvents, RunePageWriter, ScoutSource, MatchmakingSource {
     struct NotConnected: Error {}
 
     static let discoveryInterval: Duration = .seconds(4)
@@ -18,6 +18,10 @@ actor LCUConnection: ClientSource, RunePageWriter, ScoutSource, MatchmakingSourc
     func reset() {
         client = nil
         lastDiscovery = nil
+    }
+
+    func events() async throws -> AsyncStream<ClientEvent> {
+        try await connected().events()
     }
 
     func phase() async throws -> GameflowPhase {
@@ -33,37 +37,37 @@ actor LCUConnection: ClientSource, RunePageWriter, ScoutSource, MatchmakingSourc
     }
 
     func applyRunePage(_ page: RunePage) async -> RuneApplyOutcome {
-        guard let c = try? connected() else { return .failed }
+        guard let c = try? await connected() else { return .failed }
         return await c.applyRunePage(page)
     }
 
     func scoutRoster() async -> ScoutRoster? {
-        guard let c = try? connected() else { return nil }
+        guard let c = try? await connected() else { return nil }
         return await c.scoutRoster()
     }
 
     func scoutRank(puuid: String) async -> ScoutRank? {
-        guard let c = try? connected() else { return nil }
+        guard let c = try? await connected() else { return nil }
         return await c.scoutRank(puuid: puuid)
     }
 
     func queueSearch() async -> QueueSearch? {
-        guard let c = try? connected() else { return nil }
+        guard let c = try? await connected() else { return nil }
         return await c.queueSearch()
     }
 
     func acceptReadyCheck() async -> Bool {
-        guard let c = try? connected() else { return false }
+        guard let c = try? await connected() else { return false }
         return await c.acceptReadyCheck()
     }
 
     func scoutHistory(puuid: String) async -> [MatchSummary]? {
-        guard let c = try? connected() else { return nil }
+        guard let c = try? await connected() else { return nil }
         return await c.scoutHistory(puuid: puuid)
     }
 
     private func forward<T: Sendable>(_ op: (LCUClient) async throws -> T) async throws -> T {
-        let c = try connected()
+        let c = try await connected()
         do {
             return try await op(c)
         } catch {
@@ -72,12 +76,17 @@ actor LCUConnection: ClientSource, RunePageWriter, ScoutSource, MatchmakingSourc
         }
     }
 
-    private func connected() throws -> LCUClient {
+    private func connected() async throws -> LCUClient {
         if let client { return client }
         let now = ContinuousClock.now
         if let last = lastDiscovery, now - last < Self.discoveryInterval { throw NotConnected() }
         lastDiscovery = now
-        guard let creds = LCUCredentials.discover() else { throw NotConnected() }
+        let discovered = await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .utility).async {
+                continuation.resume(returning: LCUCredentials.discover())
+            }
+        }
+        guard !Task.isCancelled, lastDiscovery == now, let creds = discovered else { throw NotConnected() }
         let c = LCUClient(credentials: creds)
         client = c
         return c
