@@ -26,6 +26,21 @@ public struct ChampSelectInfo: Sendable, Equatable {
     public var allies: [Int]
     /// ranked or normal draft: an assigned role and no aram bench.
     public var isDraft: Bool
+    public var gameID: Int?
+    public var step = DraftStep.finish
+    public var mapID = 11
+    public var bench: [Int] = []
+    public var isARAM: Bool { mapID == 12 }
+    public var isBlind: Bool { mapID == 11 && !isDraft }
+    public var spells: SpellPair?
+
+    /// A hover can have the same champion key as a previous lock.
+    public func sameLockedPick(as other: ChampSelectInfo) -> Bool {
+        step == .finish && other.step == .finish && (championKey ?? 0) > 0 &&
+            championKey == other.championKey && role == other.role && mapID == other.mapID &&
+            gameID == other.gameID && isDraft == other.isDraft
+    }
+
     public init(championKey: Int?, role: Role?, enemyLaner: Int? = nil, enemyPicks: [Int] = [], unavailable: Set<Int> = [],
                 allies: [Int] = [], isDraft: Bool = false) {
         self.championKey = championKey
@@ -46,6 +61,7 @@ public struct MatchSummary: Codable, Sendable, Equatable {
     public var win: Bool
     public var championKey: Int
     public var remake: Bool
+
 
     public init(gameId: Int, start: Date, durationSec: Int, queueId: Int, win: Bool, championKey: Int, remake: Bool) {
         self.gameId = gameId

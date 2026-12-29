@@ -55,7 +55,11 @@ final class ChampSelectBannerController {
         let advisor = model.coordinator.advisor
         let (inChampSelect, hasContent, dismissed, _, realChampSelect) = withObservationTracking {
             (model.inChampSelect,
-             advisor.advice?.runes != nil || advisor.matchup != nil || !advisor.banIdeas.isEmpty,
+             advisor.advice?.runes != nil || advisor.matchup != nil ||
+                 (model.draftStep == .finish && model.shownBuild != nil) ||
+                 (model.coordinator.champSelectInfo != nil && model.draftStep != .finish) ||
+                 !model.coordinator.benchRecords.isEmpty || (model.coordinator.settings.useOPGG &&
+                    model.coordinator.champSelectInfo?.isBlind == true && model.coordinator.champSelectInfo?.championKey != nil),
              model.bannerDismissed,
              model.bannerExpanded,
              model.coordinator.phase == .client(.champSelect))

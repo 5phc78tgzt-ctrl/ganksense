@@ -23,13 +23,14 @@ final class AppModel {
     @ObservationIgnored var reopenReview: (() -> Void)?
     @ObservationIgnored var closeReview: (() -> Void)?
 
-    /// result of the last Apply click, tied to the page it wrote (a new champion's page shows no stale result).
-    struct RuneApplyStatus: Equatable {
-        enum State: Equatable { case applying, applied, noFreeSlot, failed }
-        var page: RunePage
-        var state: State
+    /// Keep a receipt for the last explicit click, scoped to the selection and recommendations it wrote.
+    private struct DraftApplyStatus: Equatable {
+        let selection: ChampSelectInfo?
+        let page: RunePage?
+        let build: BaseBuild?
+        var feedback: LoadoutFeedback
     }
-    private(set) var runeApply: RuneApplyStatus?
+    private var draftApply: DraftApplyStatus?
 
     /// a newer version listed on ganksense.app; nil when up to date, unchecked or switched off.
     private(set) var availableUpdate: String?
@@ -92,7 +93,7 @@ final class AppModel {
     /// settings: shows the banner with sample data until it's closed or a real champ select starts.
     func startBannerDemo() {
         guard !champSelectPreview, coordinator.phase != .client(.champSelect) else { return }
-        runeApply = nil
+        draftApply = nil
         bannerDismissed = false
         bannerExpanded = false
         preferMatchupRunes = true
@@ -107,7 +108,7 @@ final class AppModel {
         guard champSelectPreview else { return }
         champSelectPreview = false
         personalRecordPreview = nil
-        runeApply = nil
+        draftApply = nil
         bannerDismissed = false
         bannerExpanded = false
         coordinator.advisor.endPreview()
@@ -115,21 +116,17 @@ final class AppModel {
 
     var inChampSelect: Bool { champSelectPreview || coordinator.phase == .client(.champSelect) }
 
-    /// the page matched to my lane opponent, when op.gg has enough games on it and it differs from the standard one.
-    var matchupRunes: RunePage? {
-        let advisor = coordinator.advisor
-        guard let page = advisor.matchup?.runes, page.perkIDs != advisor.advice?.runes?.perkIDs else { return nil }
-        return page
-    }
-
     /// false: the standard page even when a matchup page exists. back to the matchup page each champ select.
     var preferMatchupRunes = true
 
     /// the page the banner shows and Apply writes.
-    var shownRunes: RunePage? {
-        if preferMatchupRunes, let page = matchupRunes { return page }
-        return coordinator.advisor.advice?.runes
+    var runeChoice: DraftRuneChoice {
+        let advisor = coordinator.advisor
+        return DraftRuneChoice(standard: advisor.advice?.runes, matchup: advisor.matchup?.runes,
+                               preferMatchup: preferMatchupRunes)
     }
+
+    var shownRunes: RunePage? { runeChoice.page }
 
     /// debug preview: fixed record instead of the stored games.
     var personalRecordPreview: PersonalRecord?
@@ -137,29 +134,79 @@ final class AppModel {
     /// my games on the champion I hold, and into the lane opponent.
     var personalRecord: PersonalRecord? {
         if let personalRecordPreview { return personalRecordPreview }
-        guard let id = coordinator.advisor.myChampionID else { return nil }
+        guard !coordinator.advisor.isARAM, let id = coordinator.advisor.myChampionID else { return nil }
         let record = PersonalRecord.compute(records: coordinator.records, championID: id,
                                             opponent: coordinator.advisor.enemyName)
         return record.champion.games > 0 ? record : nil
     }
 
-    /// writes the shown rune page into our own "ganksense" page. only ever from the Apply button.
-    func applyRunes() {
-        if champSelectPreview, let page = shownRunes {
-            // demo: nothing is written to the client.
-            runeApply = RuneApplyStatus(page: page, state: .applied)
+    var draftStep: DraftStep {
+        champSelectPreview ? .finish : coordinator.champSelectInfo?.step ?? .finish
+    }
+
+    var draftPatch: String? { shownBuild?.patch ?? coordinator.itemCatalog?.version }
+
+    var draftSource: String {
+        guard let info = coordinator.champSelectInfo else { return "Waiting for draft" }
+        guard let key = info.championKey else { return "Select a champion to preview" }
+        let name = coordinator.championCatalog?.champion(key: key)?.name ?? "Champion \(key)"
+        let advisor = coordinator.advisor
+        guard coordinator.settings.useOPGG else { return "\(name) · Built-in · OP.GG off" }
+        guard advisor.advice != nil || advisor.matchup?.runes != nil else {
+            if advisor.adviceChampion != nil { return "\(name) · OP.GG advice unavailable" }
+            return "\(name) · Waiting for OP.GG"
+        }
+        let enemy = advisor.enemyName ?? "opponent"
+        if runeChoice.usesMatchup { return "\(name) · OP.GG runes vs \(enemy)" }
+        return "\(name) · OP.GG " + (shownRunes == nil ? "advice" : "standard runes")
+    }
+
+    var draftBans: [CounterPick] {
+        guard let info = coordinator.champSelectInfo else { return [] }
+        return DraftStep.bans(coordinator.advisor.advice?.counters ?? [], info: info)
+    }
+
+    var applyingDraft: Bool { draftApply?.feedback.applying == true }
+
+    var shownFeedback: LoadoutFeedback? {
+        guard let status = draftApply, status.build == shownBuild,
+              status.feedback.itemsOnly || status.page == shownRunes else { return nil }
+        if champSelectPreview { return status.feedback == .preview ? .preview : nil }
+        guard let current = coordinator.champSelectInfo, let selection = status.selection,
+              current.sameLockedPick(as: selection) else { return nil }
+        return status.feedback
+    }
+
+    var shownBuild: BaseBuild? {
+        coordinator.draftBuild(matchup: runeChoice.usesMatchup)
+    }
+
+    func applyItems() {
+        guard !champSelectPreview, !applyingDraft, let lcu, let build = shownBuild,
+              let request = coordinator.itemsForClick(matchup: runeChoice.usesMatchup) else { return }
+        let status = DraftApplyStatus(selection: coordinator.champSelectInfo, page: nil, build: build, feedback: .applyingItems)
+        draftApply = status
+        Task {
+            let result = await lcu.applyItems(request)
+            guard draftApply == status else { return }
+            draftApply?.feedback = .items(result)
+        }
+    }
+
+    func applyLoadout() {
+        guard let page = shownRunes, !applyingDraft else { return }
+        if champSelectPreview {
+            draftApply = DraftApplyStatus(selection: nil, page: page, build: shownBuild, feedback: .preview)
             return
         }
-        guard let page = shownRunes, let lcu, runeApply?.state != .applying else { return }
-        runeApply = RuneApplyStatus(page: page, state: .applying)
+        guard let lcu, let request = coordinator.loadoutForClick(page: page, matchup: runeChoice.usesMatchup)
+        else { return }
+        let status = DraftApplyStatus(selection: coordinator.champSelectInfo, page: page, build: shownBuild, feedback: .applyingLoadout)
+        draftApply = status
         Task {
-            let outcome = await lcu.applyRunePage(page)
-            let state: RuneApplyStatus.State = switch outcome {
-            case .applied: .applied
-            case .noFreeSlot: .noFreeSlot
-            case .invalidPage, .failed: .failed
-            }
-            runeApply = RuneApplyStatus(page: page, state: state)
+            let result = await lcu.applyLoadout(request)
+            guard draftApply == status else { return }
+            draftApply?.feedback = .loadout(result)
         }
     }
 

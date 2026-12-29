@@ -76,6 +76,34 @@ public final class Coordinator {
     @ObservationIgnored private var readyCheckHandled = false
     /// champ select rune page, spells, ban ideas and the lane matchup tip (kept through the game).
     public let advisor = ChampSelectAdvisor()
+    public let lobby = LobbyPreparation()
+    public private(set) var currentRunes: CurrentRunes?
+
+    public var pickIdeas: [PickIdea] {
+        guard let info = champSelectInfo, info.step == .pick, let catalog = championCatalog else { return [] }
+        let enemy = info.enemyLaner.flatMap { catalog.champion(key: $0)?.name } ?? advisor.enemyName
+        return PickIdea.pool(records, info: info, catalog: catalog, opponent: enemy)
+    }
+
+    public var loadingPlan: String? {
+        guard let info = champSelectInfo else { return nil }
+        var parts: [String] = []
+        if !info.isARAM, let goal = settings.effectiveGoal() {
+            let percent = goal.preset == .killParticipation
+            let target = percent ? goal.target * 100 : goal.target
+            parts.append("\(goal.title) \(goal.preset.lowerIsBetter ? "≤" : "≥") \(target.formatted())\(percent ? "%" : "")")
+        }
+        if let item = prefetchedBase?.starter.first ?? prefetchedBase?.core.first,
+           let name = itemCatalog?.item(item)?.name { parts.append("Start with \(name)") }
+        if let tip = advisor.matchup?.tip { parts.append(tip) }
+        return parts.isEmpty ? nil : parts.joined(separator: "  ·  ")
+    }
+    public private(set) var assumedRole: Role?
+    public private(set) var roleChosen = false
+    public private(set) var benchRecords: [BenchRecord] = []
+    @ObservationIgnored private var roleTask: Task<Void, Never>?
+    @ObservationIgnored private var prefetchKey: String?
+    @ObservationIgnored private var prefetchedARAM = false
     /// loading screen scout: both teams with ranks while the game is in progress (memory only).
     public let scout = ScoutTracker()
     /// called once each time the tilt guard starts nudging (reason goes from none to some, or changes kind).
@@ -130,7 +158,8 @@ public final class Coordinator {
     @ObservationIgnored private var lastFinishedRoster: String?
     @ObservationIgnored private var session: GameSession?
     @ObservationIgnored private var engine: CounterBuildEngine?
-    @ObservationIgnored private var prefetchedBase: BaseBuild?
+    public private(set) var prefetchedBase: BaseBuild?
+    @ObservationIgnored private var spellGuard = SpellGuard()
     @ObservationIgnored private var spikeQueue: [SpikeAlert] = []
     @ObservationIgnored private var settingsTouched = false
 
@@ -193,6 +222,8 @@ public final class Coordinator {
         catalogTask = nil
         tiltTask = nil
         bootTask = nil
+        roleTask?.cancel()
+        lobby.update([])
         session?.baseFetch?.cancel()
         session?.augmentFetch?.cancel()
     }
@@ -216,6 +247,66 @@ public final class Coordinator {
         reconcile()
     }
 
+    /// Share the validated core between the banner and both click actions. A rune reply
+    /// can beat the build request, and the provider can return IDs from another patch.
+    public func draftBuild(matchup: Bool) -> BaseBuild? {
+        guard let info = champSelectInfo, let key = info.championKey,
+              let champion = championCatalog?.champion(key: key), let items = itemCatalog else { return nil }
+        let role = info.isARAM ? .mid : info.role ?? assumedRole ?? Self.defaultRole(for: ChampionArchetype(champion: champion))
+        func validated(_ build: BaseBuild) -> BaseBuild? {
+            guard let plan = ItemSetPlan(champion: key, map: info.mapID, build: build, catalog: items),
+                  let core = plan.blocks.first(where: { $0.title == "Core" }) else { return nil }
+            var value = build
+            value.core = core.ids
+            return value
+        }
+        if settings.useOPGG, prefetchedARAM == info.isARAM, let build = prefetchedBase,
+           build.champion == champion.id, info.isARAM || build.role == role {
+            if matchup, let core = advisor.matchup?.coreItemIDs, !core.isEmpty {
+                var alternative = build
+                alternative.core = core
+                if let resolved = validated(alternative) { return resolved }
+            }
+            if let resolved = validated(build) { return resolved }
+        }
+        return validated(ClassTemplates.baseBuild(for: champion, role: role, aram: info.isARAM,
+                                                  catalog: items, patch: items.version))
+    }
+
+    public func itemsForClick(matchup: Bool) -> ItemSetRequest? {
+        guard phase == .client(.champSelect), let info = champSelectInfo, info.step == .finish,
+              let key = info.championKey, let items = itemCatalog, let build = draftBuild(matchup: matchup),
+              let plan = ItemSetPlan(champion: key, map: info.mapID, build: build, catalog: items) else { return nil }
+        return ItemSetRequest(selection: info, plan: plan)
+    }
+
+    /// Only called from the banner's Apply button. Freeze the displayed pick and recommendations together.
+    public func loadoutForClick(page: RunePage, matchup: Bool) -> Loadout? {
+        guard phase == .client(.champSelect), settings.useOPGG, let info = champSelectInfo, info.step == .finish,
+              let key = info.championKey, let champion = championCatalog?.champion(key: key),
+              champion.id == advisor.myChampionID,
+              page == (matchup ? advisor.matchup?.runes : advisor.advice?.runes) else { return nil }
+        let plan = itemsForClick(matchup: matchup)?.plan
+        let pair = info.spells?.recommendation(advisor.advice?.spellIDs ?? [], flash: settings.flashSlot)
+        return Loadout(selection: info, page: page, spells: pair, items: plan, spellGuard: spellGuard)
+    }
+
+    public func chooseBlindRole(_ role: Role) {
+        guard phase == .client(.champSelect), let info = champSelectInfo, info.isBlind else { return }
+        roleTask?.cancel()
+        roleTask = nil
+        assumedRole = role
+        roleChosen = true
+        handleChampSelect(info)
+    }
+
+    public func prepareLobbyRunes(for pick: LobbyPick) {
+        guard phase == .client(.lobby), settings.useOPGG, let client = client as? LobbySource,
+              let source = buildSource as? ChampSelectAdviceSource,
+              let champion = championCatalog?.champion(key: pick.championKey) else { return }
+        lobby.prepare(pick, championID: champion.id, source: source, client: client)
+    }
+
     public func setGoal(_ goal: Goal?) {
         var s = settings
         s.goal = goal
@@ -232,6 +323,11 @@ public final class Coordinator {
         settings = s
         settingsTouched = true
         persist { store in await store.save(s) }
+        if old.useOPGG != s.useOPGG, !s.useOPGG {
+            lobby.update([])
+            clearSelection()
+            advisor.reset()
+        }
         if old.tilt != s.tilt { evaluateTilt() }
         if old.showJunglerLine != s.showJunglerLine, !s.showJunglerLine { jungler = nil }
         if old.showGoldLead != s.showGoldLead, let game = session, snapshot != nil { recompute(game) }
@@ -383,6 +479,9 @@ private extension Coordinator {
 
     func goToSleep() {
         if session != nil { finalize() }
+        clearSelection()
+        spellGuard = SpellGuard()
+        lobby.update([])
         advisor.reset()
         scout.reset()
         if gameClockRunning { gameClockRunning = false }
@@ -405,6 +504,11 @@ private extension Coordinator {
         lcuPhase = p
         if Self.postGamePhases.contains(p) { awaitingPostGameRefresh = true }
         if Self.preGamePhases.contains(p) { enterPreGame() }
+        if p != .lobby { lobby.update([]) }
+        if p != .champSelect {
+            spellGuard = SpellGuard()
+            if Self.preGamePhases.contains(p), champSelectInfo != nil { clearSelection() }
+        }
         if p != .champSelect { advisor.leftChampSelect(keepMatchup: !Self.preGamePhases.contains(p)) }
         scout.phase(p, env: scoutEnv)
         if let game = session, game.suspended, !Self.gameAlivePhases.contains(p) { finalize() }
@@ -422,29 +526,81 @@ private extension Coordinator {
         refreshTilt()
     }
 
-    func handleChampSelect(_ info: ChampSelectInfo?) {
-        // keyed inside: a poll that changes nothing costs a comparison.
-        if let info { advisor.champSelect(info, env: adviceEnv) }
-        guard let info, info != champSelectInfo else { return }
-        let previous = champSelectInfo
-        champSelectInfo = info
-        // enemy hovers and bans change the info too; only my own pick or role restarts the prefetch.
-        guard previous == nil || previous?.championKey != info.championKey || previous?.role != info.role else { return }
-        guard let key = info.championKey, let champion = championCatalog?.champion(key: key) else { return }
-        prefetchBaseBuild(for: champion, role: info.role)
-    }
-
-    func prefetchBaseBuild(for champion: DDChampion, role: Role?) {
+    func clearSelection() {
+        currentRunes = nil
+        roleTask?.cancel()
+        roleTask = nil
+        assumedRole = nil
+        roleChosen = false
+        benchRecords = []
         prefetchTask?.cancel()
         prefetchTask = nil
         prefetchedBase = nil
+        prefetchKey = nil
+        champSelectInfo = nil
+    }
+
+    func handleChampSelect(_ info: ChampSelectInfo?) {
+        guard let info else {
+            clearSelection()
+            advisor.reset()
+            return
+        }
+        if let previous = champSelectInfo?.gameID, let next = info.gameID, previous != next {
+            spellGuard = SpellGuard()
+        }
+        spellGuard.observe(info.spells)
+        if champSelectInfo?.championKey != info.championKey || champSelectInfo?.role != info.role ||
+            champSelectInfo?.mapID != info.mapID || champSelectInfo?.gameID != info.gameID {
+            clearSelection()
+            advisor.reset()
+        }
+        if champSelectInfo != info { champSelectInfo = info }
+        guard settings.useOPGG, let catalog = championCatalog else { return }
+        let bench = info.isARAM ? BenchRecord.records(keys: info.bench, recent: matches ?? [], catalog: catalog) : []
+        if benchRecords != bench { benchRecords = bench }
+        guard let key = info.championKey, let champion = catalog.champion(key: key) else { return }
+        var effective = info
+        if info.isARAM {
+            // OP.GG requires a position for ARAM, but ignores it. Never assign this to the player's live role.
+            effective.role = .mid
+        } else if info.isBlind {
+            guard let assumedRole else {
+                if roleTask == nil { inferRole(for: champion) }
+                return
+            }
+            effective.role = assumedRole
+        }
+        guard let role = effective.role else { return }
+        advisor.champSelect(effective, env: adviceEnv)
+        prefetchBaseBuild(for: champion, role: role, aram: info.isARAM)
+    }
+
+    func inferRole(for champion: DDChampion) {
+        let sleep = self.sleep
+        let source = buildSource as? ChampSelectAdviceSource
+        roleTask = Task { [weak self] in
+            do { try await sleep(.milliseconds(500)) } catch { return }
+            let role = await source?.popularRole(championID: champion.id)
+            guard !Task.isCancelled, let self, let info = self.champSelectInfo,
+                  info.isBlind, info.championKey == champion.key, !self.roleChosen else { return }
+            self.assumedRole = role ?? Self.defaultRole(for: ChampionArchetype(champion: champion))
+            self.handleChampSelect(info)
+        }
+    }
+
+    func prefetchBaseBuild(for champion: DDChampion, role: Role, aram: Bool) {
         guard settings.useOPGG, let buildSource else { return }
-        let championID = champion.id
-        let role = role ?? Self.defaultRole(for: ChampionArchetype(champion: champion))
+        let key = "\(champion.id)|\(role.rawValue)|\(aram)"
+        guard prefetchKey != key else { return }
+        prefetchTask?.cancel()
+        prefetchedBase = nil
+        prefetchKey = key
+        prefetchedARAM = aram
         prefetchTask = Task { [weak self] in
-            let build = await buildSource.baseBuild(championID: championID, role: role, aram: false)
-            guard !Task.isCancelled else { return }
-            self?.prefetchedBase = build
+            let build = await buildSource.baseBuild(championID: champion.id, role: role, aram: aram)
+            guard !Task.isCancelled, let self, self.prefetchKey == key else { return }
+            self.prefetchedBase = build
         }
     }
 }
@@ -499,8 +655,22 @@ private extension Coordinator {
         handlePhase(p)
         await handleMatchmaking(p, client: client)
         guard !Task.isCancelled else { return }
-        guard p == .champSelect, let info = try? await client.champSelect(), !Task.isCancelled else { return }
+        if p == .lobby, settings.useOPGG, let source = client as? LobbySource {
+            let picks = await source.swiftplayPicks()
+            guard !Task.isCancelled, settings.useOPGG else { return }
+            lobby.update(picks)
+        }
+        guard p == .champSelect else { return }
+        let info = try? await client.champSelect()
+        guard !Task.isCancelled else { return }
         handleChampSelect(info)
+        if settings.useOPGG, info?.step == .finish, let source = client as? CurrentRunesSource {
+            let page = await source.currentRunes()
+            guard !Task.isCancelled, settings.useOPGG else { return }
+            if currentRunes != page { currentRunes = page }
+        } else if currentRunes != nil {
+            currentRunes = nil
+        }
     }
 
     func liveTick() async {
@@ -678,17 +848,17 @@ private extension Coordinator {
         let championID = champion?.id ?? me.championID
         guard game.base?.champion != championID else { return }
         let aram = s.isHowlingAbyss
-        // the champ select prefetch is a ranked build.
-        if !aram, let prefetched = prefetchedBase, prefetched.champion == championID {
+        if prefetchedARAM == aram, let cached = prefetchedBase, cached.champion == championID,
+           let prefetched = cached.forLiveRole(game.role ?? cached.role, aram: aram) {
             setBaseBuild(prefetched, for: game)
             return
         }
         let role = game.role ?? .mid
         let catalog = engine.catalog
         let template = champion.map {
-            ClassTemplates.baseBuild(for: $0, role: role, catalog: catalog, patch: catalog.version)
-        } ?? ClassTemplates.baseBuild(archetype: .fighter, champion: championID, role: role, catalog: catalog,
-                                      patch: catalog.version)
+            ClassTemplates.baseBuild(for: $0, role: role, aram: aram, catalog: catalog, patch: catalog.version)
+        } ?? ClassTemplates.baseBuild(archetype: .fighter, champion: championID, role: role, aram: aram,
+                                      catalog: catalog, patch: catalog.version)
         setBaseBuild(template, for: game)
         fetchOPGGBuild(for: game, championID: championID, role: role, aram: aram)
     }
@@ -696,8 +866,9 @@ private extension Coordinator {
     func fetchOPGGBuild(for game: GameSession, championID: String, role: Role, aram: Bool) {
         guard settings.useOPGG, let buildSource, game.baseFetch == nil else { return }
         game.baseFetch = Task { [weak self, weak game] in
-            guard let build = await buildSource.baseBuild(championID: championID, role: role, aram: aram),
-                  !Task.isCancelled,
+            guard let fetched = await buildSource.baseBuild(championID: championID, role: role, aram: aram),
+                  !Task.isCancelled, fetched.champion == championID,
+                  let build = fetched.forLiveRole(role, aram: aram),
                   let self, let game, self.session === game else { return }
             self.setBaseBuild(build, for: game)
             if self.snapshot != nil { self.recompute(game) }
@@ -799,8 +970,7 @@ private extension Coordinator {
         lastFinishedRoster = game.rosterKey
         liveResponding = false
         notRunningStreak = 0
-        prefetchedBase = nil
-        champSelectInfo = nil
+        clearSelection()
         refreshTilt()
     }
 

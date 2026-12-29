@@ -273,6 +273,14 @@ private struct GeneralSettings: View {
             SettingRow(title: "Use OP.GG builds") {
                 SettingSwitch(isOn: model.setting(\.useOPGG))
             }
+            RowDivider()
+            SettingRow(title: "Flash key", hint: "Apply keeps spells you changed in champ select.") {
+                Picker("Flash key", selection: model.setting(\.flashSlot)) {
+                    Text("Keep").tag(FlashSlot.keep)
+                    Text("D").tag(FlashSlot.d)
+                    Text("F").tag(FlashSlot.f)
+                }.pickerStyle(.segmented).labelsHidden().frame(width: 150)
+            }
         }
         privacy
         SettingsSection {
