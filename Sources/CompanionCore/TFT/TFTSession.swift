@@ -39,11 +39,31 @@ public struct TFTResult: Decodable, Equatable, Sendable {
     public struct Player: Decodable, Equatable, Sendable {
         public let ffaStanding: Int?
         public let boardPieces: [Piece]?
+
+        private enum CodingKeys: CodingKey { case ffaStanding, boardPieces, isLocalPlayer }
+        public init(from decoder: Decoder) throws {
+            let fields = try decoder.container(keyedBy: CodingKeys.self)
+            let local = try fields.decodeIfPresent(Bool.self, forKey: .isLocalPlayer)
+            guard local != false else {
+                throw DecodingError.dataCorruptedError(forKey: .isLocalPlayer, in: fields,
+                                                       debugDescription: "Expected the local TFT player")
+            }
+            ffaStanding = try fields.decodeIfPresent(Int.self, forKey: .ffaStanding)
+            // Board data changes across patches. Its shape cannot invalidate a confirmed placement.
+            boardPieces = try? fields.decode([Piece].self, forKey: .boardPieces)
+        }
     }
     public struct Piece: Decodable, Equatable, Sendable {
         public let name: String?
         public let level: Int?
         public let items: [Item]?
+        private enum CodingKeys: CodingKey { case name, level, items }
+        public init(from decoder: Decoder) throws {
+            let fields = try decoder.container(keyedBy: CodingKeys.self)
+            name = try? fields.decode(String.self, forKey: .name)
+            level = try? fields.decode(Int.self, forKey: .level)
+            items = try? fields.decode([Item].self, forKey: .items)
+        }
         public struct Item: Decodable, Equatable, Sendable {
             public let name: String?
         }

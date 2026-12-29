@@ -61,6 +61,36 @@ private actor TFTClientFixture: ClientSource, TFTSource {
         #expect(!state.wantsResult)
     }
 
+    @Test func optionalDetailsCannotInvalidatePlacementOrSubstituteAnOpponent() throws {
+        let missing = try tftFixture(TFTResult.self, #"{"gameId":700,"localPlayer":{"ffaStanding":5,"boardPieces":false}}"#)
+        #expect(missing.placement == 5)
+        #expect(missing.localPlayer.boardPieces == nil)
+        let changed = try tftFixture(TFTResult.self, #"{"gameId":700,"localPlayer":{"ffaStanding":1,"boardPieces":[{"name":"Sample","items":[42]}]}}"#)
+        #expect(changed.placement == 1)
+        #expect(changed.localPlayer.boardPieces?.first?.name == "Sample")
+        #expect(changed.localPlayer.boardPieces?.first?.items == nil)
+        let opponent = try? tftFixture(TFTResult.self, #"{"gameId":700,"localPlayer":{"ffaStanding":4,"isLocalPlayer":false}}"#)
+        #expect(opponent == nil)
+    }
+
+    @Test @MainActor func attachingMidGameWaitsForModeAndResumesLeagueAfterTFT() async throws {
+        let client = TFTClientFixture()
+        try await client.set(tftInProgress)
+        let live = ScriptedLive([])
+        let coordinator = Coordinator(store: makeTempStore(), dataDragon: nil, makeClient: { client },
+                                      live: live, buildSource: nil, clock: FastClock())
+        coordinator.start()
+        defer { coordinator.stop() }
+        coordinator.leagueProcessChanged(clientRunning: true, gameRunning: true)
+        for _ in 0..<500 where !coordinator.tft.active { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(coordinator.tft.active)
+        #expect(live.calls == 0)
+        try await client.set(#"{"phase":"InProgress","gameData":{"queue":{"gameMode":"CLASSIC"},"gameId":701}}"#)
+        for _ in 0..<500 where live.calls == 0 { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(!coordinator.tft.active)
+        #expect(live.calls > 0)
+    }
+
     @Test @MainActor func tftDoesNotStartLeagueGameOrRecordAResult() async throws {
         let client = TFTClientFixture()
         try await client.set(tftInProgress)

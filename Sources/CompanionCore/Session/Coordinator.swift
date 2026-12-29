@@ -112,6 +112,7 @@ public final class Coordinator {
     @ObservationIgnored var defaultGoal: Goal?
 
     @ObservationIgnored private var started = false
+    @ObservationIgnored private var checkingGameMode = false
     @ObservationIgnored private var clientRunning = false
     @ObservationIgnored private var gameRunning = false
     @ObservationIgnored private var client: ClientSource?
@@ -212,6 +213,14 @@ public final class Coordinator {
             lcuPhase = nil
             if queueStartedAt != nil { queueStartedAt = nil }
             queueEstimate = nil
+        }
+        // The shared game process can also be TFT. When attaching mid-match, wait for the
+        // first client read before opening the League live loop. Offline League still works.
+        if !clientRunning || !gameRunning {
+            checkingGameMode = false
+        } else if gameStarted || clientOpened {
+            if client == nil { client = makeClient() }
+            checkingGameMode = client is TFTSource
         }
         if gameStarted { finishedLatch = false }
         if gameExited { handleGameProcessExit() }
@@ -373,7 +382,7 @@ private extension Coordinator {
         } else {
             stopClientLoop()
         }
-        let wantLive = !tft.active && (gameRunning || lcuReportsGameAlive) && !finishedLatch
+        let wantLive = !checkingGameMode && !tft.active && (gameRunning || lcuReportsGameAlive) && !finishedLatch
         if wantLive {
             if liveTask == nil { startLiveLoop() }
         } else {
@@ -525,11 +534,16 @@ private extension Coordinator {
             if !Task.isCancelled, tft.active {
                 tft.update(session: nil, phase: .reconnect)
             }
+            if !Task.isCancelled, checkingGameMode {
+                checkingGameMode = false
+                reconcile()
+            }
             // stale credentials / client restarting: rediscover next tick.
             if !Task.isCancelled { self.client = nil }
             return
         }
         guard !Task.isCancelled else { return }
+        checkingGameMode = false
         if let source, await routeTFT(flow, phase: p, source: source) {
             await handleMatchmaking(.none, client: client)
             return
