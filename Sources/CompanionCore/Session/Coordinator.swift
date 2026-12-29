@@ -28,6 +28,7 @@ public enum AppPhase: Equatable, Sendable {
 @MainActor @Observable
 public final class Coordinator {
 
+    public private(set) var tft = TFTState()
     public private(set) var phase: AppPhase = .asleep
     /// latest *ready* snapshot of the current game (never a loading-screen payload); nil outside a game.
     public private(set) var snapshot: LiveGameSnapshot?
@@ -206,6 +207,7 @@ public final class Coordinator {
 
         if clientOpened { beginClientSession() }
         if !clientRunning {
+            tft = TFTState()
             client = nil
             lcuPhase = nil
             if queueStartedAt != nil { queueStartedAt = nil }
@@ -371,7 +373,7 @@ private extension Coordinator {
         } else {
             stopClientLoop()
         }
-        let wantLive = (gameRunning || lcuReportsGameAlive) && !finishedLatch
+        let wantLive = !tft.active && (gameRunning || lcuReportsGameAlive) && !finishedLatch
         if wantLive {
             if liveTask == nil { startLiveLoop() }
         } else {
@@ -484,18 +486,54 @@ private extension Coordinator {
         }
     }
 
+    func routeTFT(_ flow: TFTSession?, phase: GameflowPhase, source: TFTSource) async -> Bool {
+        let previous = tft
+        var state = previous
+        state.update(session: flow, phase: phase)
+        if state != previous { tft = state }
+        guard state.active else { return false }
+        if !previous.active {
+            if session != nil { finalize() }
+            clearLiveOutputs()
+            scout.reset()
+            champSelectInfo = nil
+            prefetchedBase = nil
+            prefetchTask?.cancel()
+            prefetchTask = nil
+            finishedLatch = false
+            reviewCandidateID = nil
+        }
+        lcuPhase = GameflowPhase.none
+        reconcile()
+        if state.wantsResult, let result = await source.tftResult(), !Task.isCancelled {
+            tft.accept(result)
+        }
+        return true
+    }
+
     func clientTick() async {
         if client == nil { client = makeClient() }
         guard let client else { return }
         let p: GameflowPhase
+        let source = client as? TFTSource
+        let flow = await source?.gameSession()
+        guard !Task.isCancelled else { return }
         do {
-            p = try await client.phase()
+            if let phase = flow?.phase, phase != .unknown { p = phase }
+            else { p = try await client.phase() }
         } catch {
+            if !Task.isCancelled, tft.active {
+                tft.update(session: nil, phase: .reconnect)
+            }
             // stale credentials / client restarting: rediscover next tick.
             if !Task.isCancelled { self.client = nil }
             return
         }
         guard !Task.isCancelled else { return }
+        if let source, await routeTFT(flow, phase: p, source: source) {
+            await handleMatchmaking(.none, client: client)
+            return
+        }
         handlePhase(p)
         await handleMatchmaking(p, client: client)
         guard !Task.isCancelled else { return }

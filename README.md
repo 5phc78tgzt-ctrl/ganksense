@@ -11,6 +11,8 @@ Works in Summoner's Rift games (draft, ranked, blind, quickplay, Clash), the Pra
 </tr>
 </table>
 
+**Teamfight Tactics** is available in the same menu bar app. Open the [TFT library](docs/teamfight-tactics.md) to search offline item recipes, pin a reference or check the last confirmed finish. The overlay is opt-in and experimental.
+
 ## What it does
 
 **In the queue**
