@@ -156,3 +156,5 @@ Push a tag matching the version in `Resources/Info.plist` (for example `v0.2.1` 
 `v0.2.1-preview.2`) to stage a draft GitHub release after the macOS tests and packaging
 succeed. Check the files before publishing. Branch, manual and pull request builds only
 upload artifacts. This workflow does not update the website or its version feed.
+
+See the [manual Mac checklist](docs/preview9-checklist.md) for display, gameplay, language and client checks.

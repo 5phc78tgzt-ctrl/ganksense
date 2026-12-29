@@ -37,7 +37,7 @@ public struct TFTCatalog: Equatable, Codable, Sendable {
         public let id: String
         public let name: String
         public let detail: String?
-        public var tier: Int?
+        public var tier: String?
     }
 
     public let version: String
@@ -95,7 +95,8 @@ public struct TFTCatalog: Equatable, Codable, Sendable {
     /// The caller opts in. Only the normalized public tables may be cached by the caller.
     public static func fetch() async throws -> TFTCatalog {
         let url = URL(string: "https://raw.communitydragon.org/latest/cdragon/tft/en_us.json")!
-        let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 25)
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 25)
+        request.setValue("ganksense/0.2.1 (https://github.com/5phc78tgzt-ctrl/ganksense)",forHTTPHeaderField:"User-Agent")
         let session = URLSession(configuration: .ephemeral)
         defer { session.finishTasksAndInvalidate() }
         let (data, response) = try await session.data(for: request)
@@ -173,7 +174,7 @@ public struct TFTCatalog: Equatable, Codable, Sendable {
         let augments = Set(augmentIDs).sorted().compactMap { id -> Augment? in
             guard let row = index[id], let name = label(row["name"]),
                   row["isAugment"] as? Bool != false else { return nil }
-            return Augment(id: id, name: name, detail: tooltip(row["desc"] as? String), tier: number(row["tier"]))
+            return Augment(id: id, name: name, detail: tooltip(row["desc"] as? String), tier: label(row["tier"]) ?? number(row["tier"]).map(String.init))
         }
         // A prior live feed shipped a set with two playable champions. Never claim a
         // refresh succeeded if the normal roster or its central tables are missing.

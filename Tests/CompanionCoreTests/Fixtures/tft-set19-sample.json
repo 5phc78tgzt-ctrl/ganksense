@@ -1,0 +1,1998 @@
+{
+  "setData": [
+    {
+      "number": 19,
+      "mutator": "TFTSet19",
+      "items": [
+        "DA_AdaptiveHelm",
+        "DA_Arcanist19_Emblem",
+        "DA_ArchangelsStaff",
+        "DA_Bloodthirster",
+        "DA_BlueBuff",
+        "DA_Bodyguard19_Emblem",
+        "DA_BrambleVest",
+        "DA_Component_BFSword",
+        "DA_Component_ChainVest",
+        "DA_Component_FryingPan",
+        "DA_Component_GiantsBelt",
+        "DA_Component_NeedlesslyLargeRod",
+        "DA_Component_NegatronCloak",
+        "DA_Component_RecurveBow",
+        "DA_Component_SparringGloves",
+        "DA_Component_Spatula",
+        "DA_Component_TearOfTheGoddess",
+        "DA_Crownguard",
+        "DA_Deathblade",
+        "DA_DemonVision19_Emblem",
+        "DA_DragonsClaw",
+        "DA_EdgeOfNight",
+        "DA_Evenshroud",
+        "DA_Frontman19_Emblem",
+        "DA_GargoyleStoneplate",
+        "DA_GiantSlayer",
+        "DA_GuinsoosRageblade",
+        "DA_HandOfJustice",
+        "DA_Heartsteel19_Emblem",
+        "DA_HextechGunblade",
+        "DA_Hitmaker19_Emblem",
+        "DA_IllBeats19_Emblem",
+        "DA_InfinityEdge",
+        "DA_IonicSpark",
+        "DA_IonicSpark19_Emblem",
+        "DA_JeweledGauntlet",
+        "DA_KDA19_Emblem",
+        "DA_KrakensFury",
+        "DA_LastWhisper",
+        "DA_Morellonomicon",
+        "DA_Mosher19_Emblem",
+        "DA_NashorsTooth",
+        "DA_Oceansong19_Emblem",
+        "DA_Pentakill19_Emblem",
+        "DA_ProtectorsVow",
+        "DA_Quicksilver",
+        "DA_RabadonsDeathcap",
+        "DA_RedBuff",
+        "DA_Renegade19_Emblem",
+        "DA_SpearOfShojin",
+        "DA_SpiritVisage",
+        "DA_SteadfastHeart",
+        "DA_SteraksGage",
+        "DA_StrikersFlail",
+        "DA_SunfireCape",
+        "DA_Swiftstriker19_Emblem",
+        "DA_TacticiansCape",
+        "DA_TacticiansCrown",
+        "DA_TacticiansShield",
+        "DA_ThiefsGloves",
+        "DA_TitansResolve",
+        "DA_Virtuosos19_Emblem",
+        "DA_VoidStaff",
+        "DA_WarmogsArmor",
+        "TFT_Emblem_CHANGEME"
+      ],
+      "augments": [
+        "DA_LevelUp",
+        "DA_HedgeFund",
+        "DA_WorththeWait",
+        "DA_WorththeWaitII",
+        "DA_PatientStudy",
+        "DA_BuriedTreasuresIII",
+        "DA_GlassCannon_Gold",
+        "DA_ItemGrabBag",
+        "DA_CalledShot",
+        "DA_GlassCannon_Silver",
+        "DA_HeroicGrabBag",
+        "DA_HeroicGrabBagPlus",
+        "DA_HeroicGrabBagPlusPlus",
+        "DA_InvestmentStrategy",
+        "DA_OneBuffTwoBuff",
+        "DA_PortableForge",
+        "DA_SilverSpoon",
+        "DA_CalculatedLoss",
+        "DA_RollingForDays",
+        "DA_LatentForge"
+      ],
+      "champions": [
+        {
+          "apiName": "DA_Kennen19",
+          "name": "Kennen",
+          "cost": 1,
+          "stats": {
+            "range": 1
+          },
+          "traits": [
+            "True Damage",
+            "Bodyguard"
+          ],
+          "role": "APTank",
+          "tileIcon": "tft/plugins/gamefeatures/set_19/content/champions/kennen/ui/t_19_kennen_teamplanner_portrait.png",
+          "squareIcon": "tft/plugins/gamefeatures/set_19/content/champions/kennen/ui/t_19_kennen_mobile.png"
+        },
+        {
+          "apiName": "DA_Gragas19",
+          "name": "Gragas",
+          "cost": 2,
+          "stats": {
+            "range": 1
+          },
+          "traits": [
+            "K/DA",
+            "Juggernaut"
+          ],
+          "role": "APTank",
+          "tileIcon": "tft/plugins/gamefeatures/set_19/content/champions/gragas/ui/t_19_gragas_teamplanner_portrait.png",
+          "squareIcon": "tft/plugins/gamefeatures/set_19/content/champions/gragas/ui/t_19_gragas_mobile.png"
+        },
+        {
+          "apiName": "DA_Jax19",
+          "name": "Jax",
+          "cost": 2,
+          "stats": {
+            "range": 1
+          },
+          "traits": [
+            "EDM",
+            "Bodyguard",
+            "Swiftstriker"
+          ],
+          "role": "APFighter",
+          "tileIcon": "tft/plugins/gamefeatures/set_19/content/champions/jax/ui/t_19_jax_teamplanner_portrait.png",
+          "squareIcon": "tft/plugins/gamefeatures/set_19/content/champions/jax/ui/t_19_jax_mobile.png"
+        },
+        {
+          "apiName": "DA_Qiyana19",
+          "name": "Qiyana",
+          "cost": 2,
+          "stats": {
+            "range": 1
+          },
+          "traits": [
+            "True Damage",
+            "Renegade"
+          ],
+          "role": "ADFighter",
+          "tileIcon": "tft/plugins/gamefeatures/set_19/content/champions/qiyana/ui/t_19_qiyana_teamplanner_portrait.png",
+          "squareIcon": "tft/plugins/gamefeatures/set_19/content/champions/qiyana/ui/t_19_qiyana_mobile.png"
+        },
+        {
+          "apiName": "DA_Ekko19",
+          "name": "Ekko",
+          "cost": 3,
+          "stats": {
+            "range": 1
+          },
+          "traits": [
+            "True Damage",
+            "Juggernaut",
+            "Prodigy"
+          ],
+          "role": "APTank",
+          "tileIcon": "tft/plugins/gamefeatures/set_19/content/champions/ekko/ui/t_19_ekko_teamplanner_portrait.png",
+          "squareIcon": "tft/plugins/gamefeatures/set_19/content/champions/ekko/ui/t_19_ekko_mobile.png"
+        },
+        {
+          "apiName": "DA_Evelynn19",
+          "name": "Evelynn",
+          "cost": 3,
+          "stats": {
+            "range": 1
+          },
+          "traits": [
+            "K/DA",
+            "Renegade"
+          ],
+          "role": "APFighter",
+          "tileIcon": "tft/plugins/gamefeatures/set_19/content/champions/evelynn/ui/t_19_evelynn_teamplanner_portrait.png",
+          "squareIcon": "tft/plugins/gamefeatures/set_19/content/champions/evelynn/ui/t_19_evelynn_mobile.png"
+        },
+        {
+          "apiName": "DA_KSante19",
+          "name": "K'Sante",
+          "cost": 3,
+          "stats": {
+            "range": 1
+          },
+          "traits": [
+            "Heartsteel",
+            "Bodyguard"
+          ],
+          "role": "ADTank",
+          "tileIcon": "tft/plugins/gamefeatures/set_19/content/champions/ksante/ui/t_19_ksante_teamplanner_portrait.png",
+          "squareIcon": "tft/plugins/gamefeatures/set_19/content/champions/ksante/ui/t_19_ksante_mobile.png"
+        },
+        {
+          "apiName": "DA_19_Ahri",
+          "name": "Ahri",
+          "cost": 4,
+          "stats": {
+            "range": 4
+          },
+          "traits": [
+            "K/DA",
+            "Choreographer"
+          ],
+          "role": "APCaster",
+          "tileIcon": "tft/plugins/gamefeatures/set_19/content/champions/ahri/ui/t_19_ahri_teamplanner_portrait.png",
+          "squareIcon": "tft/plugins/gamefeatures/set_19/content/champions/ahri/ui/t_19_ahri_mobile.png"
+        },
+        {
+          "apiName": "DA_Draven19",
+          "name": "Draven",
+          "cost": 3,
+          "stats": {
+            "range": 4
+          },
+          "traits": [
+            "Illbeats",
+            "Trickshot"
+          ],
+          "role": "ADCaster",
+          "tileIcon": "tft/plugins/gamefeatures/set_19/content/champions/draven/ui/t_19_draven_teamplanner_portrait.png",
+          "squareIcon": "tft/plugins/gamefeatures/set_19/content/champions/draven/ui/t_19_draven_mobile.png"
+        },
+        {
+          "apiName": "DA_Graves19",
+          "name": "Graves",
+          "cost": 4,
+          "stats": {
+            "range": 2
+          },
+          "traits": [
+            "Beach Pop",
+            "Renegade"
+          ],
+          "role": "ADFighter",
+          "tileIcon": "tft/plugins/gamefeatures/set_19/content/champions/graves/ui/t_19_graves_teamplanner_portrait.png",
+          "squareIcon": "tft/plugins/gamefeatures/set_19/content/champions/graves/ui/t_19_graves_mobile.png"
+        },
+        {
+          "apiName": "DA_Elise19",
+          "name": "Elise",
+          "cost": 1,
+          "stats": {
+            "range": 1
+          },
+          "traits": [
+            "Ionic Spark",
+            "Frontman"
+          ],
+          "role": "APTank"
+        },
+        {
+          "apiName": "DA_Gnar19",
+          "name": "Gnar",
+          "cost": 1,
+          "stats": {
+            "range": 4
+          },
+          "traits": [
+            "Pentakill",
+            "Trickshot"
+          ],
+          "role": "HSpecialist"
+        },
+        {
+          "apiName": "DA_Katarina19",
+          "name": "Katarina",
+          "cost": 1,
+          "stats": {
+            "range": 1
+          },
+          "traits": [
+            "Classical",
+            "Slayer"
+          ],
+          "role": "APFighter"
+        },
+        {
+          "apiName": "DA_Kayn19",
+          "name": "Kayn",
+          "cost": 1,
+          "stats": {
+            "range": 1
+          },
+          "traits": [
+            "Heartsteel",
+            "Slayer"
+          ],
+          "role": "ADFighter"
+        },
+        {
+          "apiName": "DA_Kobuko19",
+          "name": "Kobuko",
+          "cost": 1,
+          "stats": {
+            "range": 1
+          },
+          "traits": [
+            "Hyperpop",
+            "Frontman"
+          ],
+          "role": "APTank"
+        },
+        {
+          "apiName": "DA_Lillia19",
+          "name": "Lillia",
+          "cost": 1,
+          "stats": {
+            "range": 1
+          },
+          "traits": [
+            "K/DA",
+            "Bodyguard"
+          ],
+          "role": "APTank"
+        },
+        {
+          "apiName": "DA_Neeko19",
+          "name": "Neeko",
+          "cost": 1,
+          "stats": {
+            "range": 4
+          },
+          "traits": [
+            "K/DA",
+            "Encore",
+            "Prodigy"
+          ],
+          "role": "APCaster"
+        },
+        {
+          "apiName": "DA_Olaf19",
+          "name": "Olaf",
+          "cost": 1,
+          "stats": {
+            "range": 1
+          },
+          "traits": [
+            "Pentakill",
+            "Rock",
+            "Juggernaut"
+          ],
+          "role": "ADTank"
+        },
+        {
+          "apiName": "DA_Sett19",
+          "name": "Sett",
+          "cost": 1,
+          "stats": {
+            "range": 1
+          },
+          "traits": [
+            "Heartsteel",
+            "Frontman"
+          ],
+          "role": "ADTank"
+        },
+        {
+          "apiName": "DA_Taric19",
+          "name": "Taric",
+          "cost": 1,
+          "stats": {
+            "range": 1
+          },
+          "traits": [
+            "Beach Pop",
+            "Juggernaut"
+          ],
+          "role": "APTank"
+        },
+        {
+          "apiName": "DA_Varus19",
+          "name": "Varus",
+          "cost": 1,
+          "stats": {
+            "range": 4
+          },
+          "traits": [
+            "Rock",
+            "Encore"
+          ],
+          "role": "ADCaster"
+        },
+        {
+          "apiName": "DA_Yunara19",
+          "name": "Yunara",
+          "cost": 1,
+          "stats": {
+            "range": 4
+          },
+          "traits": [
+            "Ionic Spark",
+            "Swiftstriker"
+          ],
+          "role": "ADCarry"
+        },
+        {
+          "apiName": "DA_Ziggs19",
+          "name": "Ziggs",
+          "cost": 1,
+          "stats": {
+            "range": 4
+          },
+          "traits": [
+            "Hyperpop",
+            "Arcanist",
+            "Swiftstriker"
+          ],
+          "role": "APCarry"
+        },
+        {
+          "apiName": "DA_Zoe19",
+          "name": "Zoe",
+          "cost": 1,
+          "stats": {
+            "range": 4
+          },
+          "traits": [
+            "Beach Pop",
+            "Arcanist"
+          ],
+          "role": "APCaster"
+        },
+        {
+          "apiName": "DA_Annie19",
+          "name": "Annie",
+          "cost": 2,
+          "stats": {
+            "range": 1
+          },
+          "traits": [
+            "Ionic Spark",
+            "Arcanist",
+            "Juggernaut"
+          ],
+          "role": "APTank"
+        },
+        {
+          "apiName": "DA_Ashe19",
+          "name": "Ashe",
+          "cost": 2,
+          "stats": {
+            "range": 5
+          },
+          "traits": [
+            "Beach Pop",
+            "Swiftstriker"
+          ],
+          "role": "ADCarry"
+        },
+        {
+          "apiName": "DA_Camille19",
+          "name": "Camille",
+          "cost": 2,
+          "stats": {
+            "range": 1
+          },
+          "traits": [
+            "Rock",
+            "Slayer"
+          ],
+          "role": "ADFighter"
+        },
+        {
+          "apiName": "DA_Ezreal19",
+          "name": "Ezreal",
+          "cost": 2,
+          "stats": {
+            "range": 4
+          },
+          "traits": [
+            "Heartsteel",
+            "Encore"
+          ],
+          "role": "ADCaster"
+        },
+        {
+          "apiName": "DA_Illaoi19",
+          "name": "Illaoi",
+          "cost": 2,
+          "stats": {
+            "range": 1
+          },
+          "traits": [
+            "Illbeats",
+            "Frontman"
+          ],
+          "role": "APTank"
+        },
+        {
+          "apiName": "DA_Karthus19",
+          "name": "Karthus",
+          "cost": 2,
+          "stats": {
+            "range": 4
+          },
+          "traits": [
+            "Pentakill",
+            "Arcanist"
+          ],
+          "role": "APCaster"
+        },
+        {
+          "apiName": "DA_Lucian19",
+          "name": "Lucian",
+          "cost": 2,
+          "stats": {
+            "range": 4
+          },
+          "traits": [
+            "Jazz",
+            "Hitmaker",
+            "Encore"
+          ],
+          "role": "ADCaster"
+        },
+        {
+          "apiName": "DA_Lulu19",
+          "name": "Lulu",
+          "cost": 2,
+          "stats": {
+            "range": 4
+          },
+          "traits": [
+            "Hyperpop",
+            "Choreographer"
+          ],
+          "role": "APCaster"
+        },
+        {
+          "apiName": "DA_Lux19",
+          "name": "Lux",
+          "cost": 2,
+          "stats": {
+            "range": 4
+          },
+          "traits": [
+            "Ionic Spark",
+            "Prodigy"
+          ],
+          "role": "APCaster"
+        },
+        {
+          "apiName": "DA_Nasus19",
+          "name": "Nasus",
+          "cost": 2,
+          "stats": {
+            "range": 1
+          },
+          "traits": [
+            "Classical",
+            "Bodyguard"
+          ],
+          "role": "APTank"
+        },
+        {
+          "apiName": "DA_RenataGlasc19",
+          "name": "Renata Glasc",
+          "cost": 2,
+          "stats": {
+            "range": 4
+          },
+          "traits": [
+            "Classical",
+            "Choreographer"
+          ],
+          "role": "APCaster"
+        },
+        {
+          "apiName": "DA_Renekton19",
+          "name": "Renekton",
+          "cost": 2,
+          "stats": {
+            "range": 1
+          },
+          "traits": [
+            "Beach Pop",
+            "Frontman"
+          ],
+          "role": "ADTank"
+        },
+        {
+          "apiName": "DA_Samira19",
+          "name": "Samira",
+          "cost": 2,
+          "stats": {
+            "range": 4
+          },
+          "traits": [
+            "Classical",
+            "Renegade",
+            "Trickshot"
+          ],
+          "role": "ADCaster"
+        },
+        {
+          "apiName": "DA_Seraphine19_Indie",
+          "name": "Seraphine",
+          "cost": 2,
+          "stats": {
+            "range": 4
+          },
+          "traits": [
+            "Indie"
+          ],
+          "role": "APCaster"
+        },
+        {
+          "apiName": "DA_Tristana19",
+          "name": "Tristana",
+          "cost": 2,
+          "stats": {
+            "range": 4
+          },
+          "traits": [
+            "Hyperpop",
+            "Hitmaker"
+          ],
+          "role": "ADCaster"
+        },
+        {
+          "apiName": "DA_Alune19",
+          "name": "Alune",
+          "cost": 4,
+          "stats": {
+            "range": 4
+          },
+          "traits": [
+            "Heartsteel",
+            "Manager",
+            "Prodigy"
+          ],
+          "role": "APCaster"
+        }
+      ],
+      "traits": [
+        {
+          "apiName": "DA_Arcanist19",
+          "name": "Arcanist",
+          "effects": [
+            {
+              "minUnits": 2
+            },
+            {
+              "minUnits": 4
+            },
+            {
+              "minUnits": 6
+            }
+          ]
+        },
+        {
+          "apiName": "DA_Renegade19",
+          "name": "Renegade",
+          "effects": [
+            {
+              "minUnits": 2
+            },
+            {
+              "minUnits": 3
+            },
+            {
+              "minUnits": 4
+            },
+            {
+              "minUnits": 5
+            }
+          ]
+        },
+        {
+          "apiName": "DA_Hitmaker19",
+          "name": "Hitmaker",
+          "effects": [
+            {
+              "minUnits": 2
+            },
+            {
+              "minUnits": 4
+            }
+          ]
+        },
+        {
+          "apiName": "DA_Bodyguard19",
+          "name": "Bodyguard",
+          "effects": [
+            {
+              "minUnits": 2
+            },
+            {
+              "minUnits": 4
+            },
+            {
+              "minUnits": 6
+            }
+          ]
+        },
+        {
+          "apiName": "DA_Frontman19",
+          "name": "Frontman",
+          "effects": [
+            {
+              "minUnits": 2
+            },
+            {
+              "minUnits": 4
+            },
+            {
+              "minUnits": 6
+            }
+          ]
+        },
+        {
+          "apiName": "DA_Choreographer19",
+          "name": "Choreographer",
+          "effects": [
+            {
+              "minUnits": 2
+            },
+            {
+              "minUnits": 3
+            },
+            {
+              "minUnits": 4
+            },
+            {
+              "minUnits": 5
+            }
+          ]
+        },
+        {
+          "apiName": "DA_DemonVision19",
+          "name": "Rock",
+          "effects": [
+            {
+              "minUnits": 3
+            },
+            {
+              "minUnits": 4
+            },
+            {
+              "minUnits": 5
+            },
+            {
+              "minUnits": 7
+            }
+          ]
+        },
+        {
+          "apiName": "DA_EDM19",
+          "name": "EDM",
+          "effects": [
+            {
+              "minUnits": 2
+            }
+          ]
+        },
+        {
+          "apiName": "DA_Encore19",
+          "name": "Encore",
+          "effects": [
+            {
+              "minUnits": 2
+            },
+            {
+              "minUnits": 4
+            }
+          ]
+        },
+        {
+          "apiName": "DA_Juggernaut19",
+          "name": "Juggernaut",
+          "effects": [
+            {
+              "minUnits": 2
+            },
+            {
+              "minUnits": 4
+            },
+            {
+              "minUnits": 6
+            }
+          ]
+        },
+        {
+          "apiName": "DA_GlitterBomb19",
+          "name": "Hyperpop",
+          "effects": [
+            {
+              "minUnits": 2
+            },
+            {
+              "minUnits": 3
+            },
+            {
+              "minUnits": 4
+            },
+            {
+              "minUnits": 5
+            }
+          ]
+        },
+        {
+          "apiName": "DA_Heartsteel19",
+          "name": "Heartsteel",
+          "effects": [
+            {
+              "minUnits": 1
+            },
+            {
+              "minUnits": 3
+            },
+            {
+              "minUnits": 5
+            },
+            {
+              "minUnits": 7
+            },
+            {
+              "minUnits": 7
+            }
+          ]
+        },
+        {
+          "apiName": "DA_Heavenscale19",
+          "name": "Gu Feng",
+          "effects": [
+            {
+              "minUnits": 2
+            },
+            {
+              "minUnits": 3
+            },
+            {
+              "minUnits": 4
+            }
+          ]
+        },
+        {
+          "apiName": "DA_Illbeats19",
+          "name": "Illbeats",
+          "effects": [
+            {
+              "minUnits": 2
+            },
+            {
+              "minUnits": 3
+            },
+            {
+              "minUnits": 4
+            }
+          ]
+        },
+        {
+          "apiName": "DA_IonicSpark19",
+          "name": "Ionic Spark",
+          "effects": [
+            {
+              "minUnits": 3
+            },
+            {
+              "minUnits": 5
+            },
+            {
+              "minUnits": 7
+            },
+            {
+              "minUnits": 10
+            }
+          ]
+        },
+        {
+          "apiName": "DA_KDA19",
+          "name": "K/DA",
+          "effects": [
+            {
+              "minUnits": 3
+            },
+            {
+              "minUnits": 5
+            },
+            {
+              "minUnits": 7
+            },
+            {
+              "minUnits": 10
+            },
+            {
+              "minUnits": 13
+            },
+            {
+              "minUnits": 15
+            },
+            {
+              "minUnits": 21
+            }
+          ]
+        },
+        {
+          "apiName": "DA_Manager19",
+          "name": "Manager",
+          "effects": [
+            {
+              "minUnits": 2
+            },
+            {
+              "minUnits": 3
+            },
+            {
+              "minUnits": 4
+            }
+          ]
+        },
+        {
+          "apiName": "DA_Mosher19",
+          "name": "Slayer",
+          "effects": [
+            {
+              "minUnits": 2
+            },
+            {
+              "minUnits": 4
+            },
+            {
+              "minUnits": 6
+            }
+          ]
+        },
+        {
+          "apiName": "DA_OceanSong19",
+          "name": "Beach Pop",
+          "effects": [
+            {
+              "minUnits": 3
+            },
+            {
+              "minUnits": 5
+            },
+            {
+              "minUnits": 7
+            }
+          ]
+        },
+        {
+          "apiName": "DA_Pentakill19",
+          "name": "Pentakill",
+          "effects": [
+            {
+              "minUnits": 3
+            },
+            {
+              "minUnits": 5
+            },
+            {
+              "minUnits": 7
+            },
+            {
+              "minUnits": 7
+            }
+          ]
+        },
+        {
+          "apiName": "DA_Prodigy19",
+          "name": "Prodigy",
+          "effects": [
+            {
+              "minUnits": 2
+            },
+            {
+              "minUnits": 3
+            },
+            {
+              "minUnits": 4
+            },
+            {
+              "minUnits": 5
+            }
+          ]
+        },
+        {
+          "apiName": "DA_Swiftstriker19",
+          "name": "Swiftstriker",
+          "effects": [
+            {
+              "minUnits": 2
+            },
+            {
+              "minUnits": 3
+            },
+            {
+              "minUnits": 4
+            },
+            {
+              "minUnits": 5
+            }
+          ]
+        },
+        {
+          "apiName": "DA_Trickshot19",
+          "name": "Trickshot",
+          "effects": [
+            {
+              "minUnits": 2
+            },
+            {
+              "minUnits": 3
+            },
+            {
+              "minUnits": 4
+            }
+          ]
+        },
+        {
+          "apiName": "DA_TrueDamage19",
+          "name": "True Damage",
+          "effects": [
+            {
+              "minUnits": 3
+            },
+            {
+              "minUnits": 5
+            },
+            {
+              "minUnits": 5
+            },
+            {
+              "minUnits": 3
+            },
+            {
+              "minUnits": 5
+            },
+            {
+              "minUnits": 5
+            }
+          ]
+        },
+        {
+          "apiName": "DA_Virtuosos19",
+          "name": "Classical",
+          "effects": [
+            {
+              "minUnits": 2
+            },
+            {
+              "minUnits": 4
+            },
+            {
+              "minUnits": 6
+            }
+          ]
+        },
+        {
+          "apiName": "DA_Jazz19",
+          "name": "Jazz",
+          "effects": [
+            {
+              "minUnits": 2
+            },
+            {
+              "minUnits": 3
+            },
+            {
+              "minUnits": 4
+            }
+          ]
+        },
+        {
+          "apiName": "DA_TwistedFate19_UniqueTrait",
+          "name": "Tango",
+          "effects": [
+            {
+              "minUnits": 1
+            }
+          ]
+        },
+        {
+          "apiName": "DA_Garen19_UniqueTrait",
+          "name": "Synthwave",
+          "effects": [
+            {
+              "minUnits": 1
+            }
+          ]
+        },
+        {
+          "apiName": "DA_Amumu19_UniqueTrait",
+          "name": "Emo",
+          "effects": [
+            {
+              "minUnits": 1
+            }
+          ]
+        },
+        {
+          "apiName": "DA_Nunu19_UniqueTrait",
+          "name": "Disco",
+          "effects": [
+            {
+              "minUnits": 1
+            }
+          ]
+        },
+        {
+          "apiName": "DA_Gwen19_UniqueTrait",
+          "name": "Melodic Heart",
+          "effects": [
+            {
+              "minUnits": 1
+            }
+          ]
+        },
+        {
+          "apiName": "DA_Rell19_UniqueTrait",
+          "name": "Beat Master",
+          "effects": [
+            {
+              "minUnits": 1
+            }
+          ]
+        },
+        {
+          "apiName": "DA_RnB19",
+          "name": "R&B",
+          "effects": [
+            {
+              "minUnits": 1
+            },
+            {
+              "minUnits": 2
+            }
+          ]
+        },
+        {
+          "apiName": "DA_Zeri19_UniqueTrait",
+          "name": "Goth",
+          "effects": [
+            {
+              "minUnits": 1
+            }
+          ]
+        },
+        {
+          "apiName": "DA_DrMundo19_UniqueTrait",
+          "name": "Record Mogul",
+          "effects": [
+            {
+              "minUnits": 1
+            }
+          ]
+        },
+        {
+          "apiName": "DA_Alistar19_UniqueTrait",
+          "name": "Country",
+          "effects": [
+            {
+              "minUnits": 1
+            }
+          ]
+        },
+        {
+          "apiName": "DA_Teemo19_UniqueTrait",
+          "name": "Hype Man",
+          "effects": [
+            {
+              "minUnits": 1
+            }
+          ]
+        },
+        {
+          "apiName": "DA_Seraphine19_IndieTrait",
+          "name": "Indie",
+          "effects": [
+            {
+              "minUnits": 1
+            }
+          ]
+        },
+        {
+          "apiName": "DA_Seraphine19_RisingStarTrait",
+          "name": "Rising Star",
+          "effects": [
+            {
+              "minUnits": 1
+            }
+          ]
+        },
+        {
+          "apiName": "DA_Seraphine19_SuperstarTrait",
+          "name": "Superstar",
+          "effects": [
+            {
+              "minUnits": 1
+            }
+          ]
+        },
+        {
+          "apiName": "DA_Malzahar19_UniqueTrait",
+          "name": "Composer",
+          "effects": [
+            {
+              "minUnits": 1
+            }
+          ]
+        },
+        {
+          "apiName": "DA_Sona19_UniqueTrait",
+          "name": "Producer",
+          "effects": [
+            {
+              "minUnits": 1
+            }
+          ]
+        },
+        {
+          "apiName": "DA_Collab19",
+          "name": "Collab",
+          "effects": [
+            {
+              "minUnits": 3
+            },
+            {
+              "minUnits": 5
+            }
+          ]
+        },
+        {
+          "apiName": "DA_Janna19_UniqueTrait",
+          "name": "Windblessed",
+          "effects": [
+            {
+              "minUnits": 1
+            }
+          ]
+        },
+        {
+          "apiName": "DA_MissFortune19_UniqueTrait",
+          "name": "8-Bit",
+          "effects": [
+            {
+              "minUnits": 1
+            }
+          ]
+        },
+        {
+          "apiName": "DA_Nidalee19_UniqueTrait",
+          "name": "Mariachi",
+          "effects": [
+            {
+              "minUnits": 1
+            }
+          ]
+        },
+        {
+          "apiName": "DA_BaronNashor19_UniqueTrait",
+          "name": "One Monster Band",
+          "effects": [
+            {
+              "minUnits": 1
+            }
+          ]
+        },
+        {
+          "apiName": "DA_Akali_TrueDamage19_UniqueTrait",
+          "name": "Freestyle",
+          "effects": [
+            {
+              "minUnits": 1
+            }
+          ]
+        },
+        {
+          "apiName": "DA_MysticInstrument19",
+          "name": "Mystical Instrument",
+          "effects": [
+            {
+              "minUnits": 0
+            }
+          ]
+        },
+        {
+          "apiName": "DA_Rakan19_UniqueTrait",
+          "name": "Boy Band",
+          "effects": [
+            {
+              "minUnits": 1
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "items": [
+    {
+      "apiName": "DA_Component_BFSword",
+      "name": "B.F. Sword",
+      "isAugment": false,
+      "composition": []
+    },
+    {
+      "apiName": "DA_Component_NeedlesslyLargeRod",
+      "name": "Needlessly Large Rod",
+      "isAugment": false,
+      "composition": []
+    },
+    {
+      "apiName": "DA_RabadonsDeathcap",
+      "name": "Rabadon's Deathcap",
+      "isAugment": false,
+      "icon": "tft/plugins/gamefeatures/item_shared/content/item/rabadonsdeathcap/t_rabadonsdeathcap.png",
+      "composition": [
+        "DA_Component_NeedlesslyLargeRod",
+        "DA_Component_NeedlesslyLargeRod"
+      ]
+    },
+    {
+      "apiName": "DA_Component_NegatronCloak",
+      "name": "Negatron Cloak",
+      "isAugment": false,
+      "composition": []
+    },
+    {
+      "apiName": "DA_Component_GiantsBelt",
+      "name": "Giant's Belt",
+      "isAugment": false,
+      "composition": []
+    },
+    {
+      "apiName": "DA_Component_TearOfTheGoddess",
+      "name": "Tear Of The Goddess",
+      "isAugment": false,
+      "composition": []
+    },
+    {
+      "apiName": "DA_Component_RecurveBow",
+      "name": "Recurve Bow",
+      "isAugment": false,
+      "composition": []
+    },
+    {
+      "apiName": "DA_Component_SparringGloves",
+      "name": "Sparring Gloves",
+      "isAugment": false,
+      "composition": []
+    },
+    {
+      "apiName": "DA_Component_ChainVest",
+      "name": "Chain Vest",
+      "isAugment": false,
+      "composition": []
+    },
+    {
+      "apiName": "DA_Component_Spatula",
+      "name": "Spatula",
+      "isAugment": false,
+      "composition": []
+    },
+    {
+      "apiName": "DA_Component_FryingPan",
+      "name": "Frying Pan",
+      "isAugment": false,
+      "composition": []
+    },
+    {
+      "apiName": "DA_ArchangelsStaff",
+      "name": "Archangel's Staff",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_NeedlesslyLargeRod",
+        "DA_Component_TearOfTheGoddess"
+      ]
+    },
+    {
+      "apiName": "DA_WarmogsArmor",
+      "name": "Warmog's Armor",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_GiantsBelt",
+        "DA_Component_GiantsBelt"
+      ]
+    },
+    {
+      "apiName": "DA_TacticiansCrown",
+      "name": "Tacticians Crown",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_Spatula",
+        "DA_Component_Spatula"
+      ]
+    },
+    {
+      "apiName": "DA_TitansResolve",
+      "name": "Titan's Resolve",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_RecurveBow",
+        "DA_Component_ChainVest"
+      ]
+    },
+    {
+      "apiName": "DA_Bloodthirster",
+      "name": "Bloodthirster",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_BFSword",
+        "DA_Component_NegatronCloak"
+      ]
+    },
+    {
+      "apiName": "DA_SpearOfShojin",
+      "name": "Spear of Shojin",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_TearOfTheGoddess",
+        "DA_Component_BFSword"
+      ]
+    },
+    {
+      "apiName": "DA_SteraksGage",
+      "name": "Sterak's Gage",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_BFSword",
+        "DA_Component_GiantsBelt"
+      ]
+    },
+    {
+      "apiName": "DA_Morellonomicon",
+      "name": "Morellonomicon",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_GiantsBelt",
+        "DA_Component_NeedlesslyLargeRod"
+      ]
+    },
+    {
+      "apiName": "DA_SteadfastHeart",
+      "name": "Steadfast Heart",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_ChainVest",
+        "DA_Component_SparringGloves"
+      ]
+    },
+    {
+      "apiName": "DA_SpiritVisage",
+      "name": "Spirit Visage",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_GiantsBelt",
+        "DA_Component_TearOfTheGoddess"
+      ]
+    },
+    {
+      "apiName": "DA_LastWhisper",
+      "name": "Last Whisper",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_RecurveBow",
+        "DA_Component_SparringGloves"
+      ]
+    },
+    {
+      "apiName": "DA_GuinsoosRageblade",
+      "name": "Guinsoo's Rageblade",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_RecurveBow",
+        "DA_Component_NeedlesslyLargeRod"
+      ]
+    },
+    {
+      "apiName": "DA_Crownguard",
+      "name": "Crownguard",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_NeedlesslyLargeRod",
+        "DA_Component_ChainVest"
+      ]
+    },
+    {
+      "apiName": "DA_HandOfJustice",
+      "name": "Hand Of Justice",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_TearOfTheGoddess",
+        "DA_Component_SparringGloves"
+      ]
+    },
+    {
+      "apiName": "DA_HextechGunblade",
+      "name": "Hextech Gunblade",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_BFSword",
+        "DA_Component_NeedlesslyLargeRod"
+      ]
+    },
+    {
+      "apiName": "DA_InfinityEdge",
+      "name": "Infinity Edge",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_BFSword",
+        "DA_Component_SparringGloves"
+      ]
+    },
+    {
+      "apiName": "DA_JeweledGauntlet",
+      "name": "Jeweled Gauntlet",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_SparringGloves",
+        "DA_Component_NeedlesslyLargeRod"
+      ]
+    },
+    {
+      "apiName": "DA_Deathblade",
+      "name": "Deathblade",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_BFSword",
+        "DA_Component_BFSword"
+      ]
+    },
+    {
+      "apiName": "DA_DragonsClaw",
+      "name": "Dragon's Claw",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_NegatronCloak",
+        "DA_Component_NegatronCloak"
+      ]
+    },
+    {
+      "apiName": "DA_VoidStaff",
+      "name": "Void Staff",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_RecurveBow",
+        "DA_Component_TearOfTheGoddess"
+      ]
+    },
+    {
+      "apiName": "DA_BlueBuff",
+      "name": "Blue Buff",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_TearOfTheGoddess",
+        "DA_Component_TearOfTheGoddess"
+      ]
+    },
+    {
+      "apiName": "DA_ProtectorsVow",
+      "name": "Protector's Vow",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_ChainVest",
+        "DA_Component_TearOfTheGoddess"
+      ]
+    },
+    {
+      "apiName": "DA_TacticiansShield",
+      "name": "Tacticians Shield",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_FryingPan",
+        "DA_Component_FryingPan"
+      ]
+    },
+    {
+      "apiName": "DA_TacticiansCape",
+      "name": "Tactician's Cape",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_Spatula",
+        "DA_Component_FryingPan"
+      ]
+    },
+    {
+      "apiName": "DA_BrambleVest",
+      "name": "Bramble Vest",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_ChainVest",
+        "DA_Component_ChainVest"
+      ]
+    },
+    {
+      "apiName": "DA_KrakensFury",
+      "name": "Kraken's Fury",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_RecurveBow",
+        "DA_Component_NegatronCloak"
+      ]
+    },
+    {
+      "apiName": "DA_SunfireCape",
+      "name": "Sunfire Cape",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_ChainVest",
+        "DA_Component_GiantsBelt"
+      ]
+    },
+    {
+      "apiName": "DA_Quicksilver",
+      "name": "Quicksilver",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_NegatronCloak",
+        "DA_Component_SparringGloves"
+      ]
+    },
+    {
+      "apiName": "DA_IonicSpark",
+      "name": "Ionic Spark",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_NeedlesslyLargeRod",
+        "DA_Component_NegatronCloak"
+      ]
+    },
+    {
+      "apiName": "DA_Evenshroud",
+      "name": "Evenshroud",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_NegatronCloak",
+        "DA_Component_GiantsBelt"
+      ]
+    },
+    {
+      "apiName": "DA_GargoyleStoneplate",
+      "name": "Gargoyle Stoneplate",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_ChainVest",
+        "DA_Component_NegatronCloak"
+      ]
+    },
+    {
+      "apiName": "DA_ThiefsGloves",
+      "name": "Thief's Gloves",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_SparringGloves",
+        "DA_Component_SparringGloves"
+      ]
+    },
+    {
+      "apiName": "DA_AdaptiveHelm",
+      "name": "Adaptive Helm",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_TearOfTheGoddess",
+        "DA_Component_NegatronCloak"
+      ]
+    },
+    {
+      "apiName": "DA_EdgeOfNight",
+      "name": "Edge of Night",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_BFSword",
+        "DA_Component_ChainVest"
+      ]
+    },
+    {
+      "apiName": "DA_GiantSlayer",
+      "name": "Giant Slayer",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_RecurveBow",
+        "DA_Component_BFSword"
+      ]
+    },
+    {
+      "apiName": "DA_StrikersFlail",
+      "name": "Striker's Flail",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_GiantsBelt",
+        "DA_Component_SparringGloves"
+      ]
+    },
+    {
+      "apiName": "DA_KDA19_Emblem",
+      "name": "K/DA Emblem",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_Spatula",
+        "DA_Component_NeedlesslyLargeRod"
+      ]
+    },
+    {
+      "apiName": "DA_Heartsteel19_Emblem",
+      "name": "Heartsteel Emblem",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_Spatula",
+        "DA_Component_ChainVest"
+      ]
+    },
+    {
+      "apiName": "DA_Arcanist19_Emblem",
+      "name": "Arcanist Emblem",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_FryingPan",
+        "DA_Component_NeedlesslyLargeRod"
+      ]
+    },
+    {
+      "apiName": "DA_Bodyguard19_Emblem",
+      "name": "Bodyguard Emblem",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_FryingPan",
+        "DA_Component_ChainVest"
+      ]
+    },
+    {
+      "apiName": "DA_IllBeats19_Emblem",
+      "name": "IllBeats Emblem",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_Spatula",
+        "DA_Component_GiantsBelt"
+      ]
+    },
+    {
+      "apiName": "DA_IonicSpark19_Emblem",
+      "name": "Ionic Spark Emblem",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_Spatula",
+        "DA_Component_NegatronCloak"
+      ]
+    },
+    {
+      "apiName": "DA_DemonVision19_Emblem",
+      "name": "Rock Emblem",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_Spatula",
+        "DA_Component_SparringGloves"
+      ]
+    },
+    {
+      "apiName": "DA_Oceansong19_Emblem",
+      "name": "Beach Pop Emblem",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_Spatula",
+        "DA_Component_TearOfTheGoddess"
+      ]
+    },
+    {
+      "apiName": "DA_Pentakill19_Emblem",
+      "name": "Pentakill Emblem",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_Spatula",
+        "DA_Component_BFSword"
+      ]
+    },
+    {
+      "apiName": "DA_Swiftstriker19_Emblem",
+      "name": "Swiftstriker Emblem",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_FryingPan",
+        "DA_Component_RecurveBow"
+      ]
+    },
+    {
+      "apiName": "DA_Renegade19_Emblem",
+      "name": "Renegade Emblem",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_FryingPan",
+        "DA_Component_SparringGloves"
+      ]
+    },
+    {
+      "apiName": "DA_Virtuosos19_Emblem",
+      "name": "Classical Emblem",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_Spatula",
+        "DA_Component_RecurveBow"
+      ]
+    },
+    {
+      "apiName": "DA_Mosher19_Emblem",
+      "name": "Slayer Emblem",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_FryingPan",
+        "DA_Component_NegatronCloak"
+      ]
+    },
+    {
+      "apiName": "DA_Hitmaker19_Emblem",
+      "name": "Hitmaker Emblem",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_FryingPan",
+        "DA_Component_BFSword"
+      ]
+    },
+    {
+      "apiName": "DA_Frontman19_Emblem",
+      "name": "Frontman Emblem",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_FryingPan",
+        "DA_Component_GiantsBelt"
+      ]
+    },
+    {
+      "apiName": "DA_NashorsTooth",
+      "name": "Nashor's Tooth",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_RecurveBow",
+        "DA_Component_GiantsBelt"
+      ]
+    },
+    {
+      "apiName": "DA_RedBuff",
+      "name": "Red Buff",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_RecurveBow",
+        "DA_Component_RecurveBow"
+      ]
+    },
+    {
+      "apiName": "TFT_Emblem_CHANGEME",
+      "name": "Prodigy Emblem",
+      "isAugment": false,
+      "composition": [
+        "DA_Component_FryingPan",
+        "DA_Component_TearOfTheGoddess"
+      ]
+    },
+    {
+      "apiName": "DA_LevelUp",
+      "name": "Level Up!",
+      "isAugment": true,
+      "tier": "Prismatic",
+      "composition": []
+    },
+    {
+      "apiName": "DA_HedgeFund",
+      "name": "Hedge Fund",
+      "isAugment": true,
+      "tier": "Prismatic",
+      "composition": []
+    },
+    {
+      "apiName": "DA_WorththeWait",
+      "name": "Worth the Wait",
+      "isAugment": true,
+      "tier": "Gold",
+      "composition": []
+    },
+    {
+      "apiName": "DA_WorththeWaitII",
+      "name": "Worth the Wait II",
+      "isAugment": true,
+      "tier": "Prismatic",
+      "composition": []
+    },
+    {
+      "apiName": "DA_PatientStudy",
+      "name": "Patient Study",
+      "isAugment": true,
+      "tier": "Gold",
+      "composition": []
+    },
+    {
+      "apiName": "DA_BuriedTreasuresIII",
+      "name": "Buried Treasures III",
+      "isAugment": true,
+      "tier": "Prismatic",
+      "composition": []
+    },
+    {
+      "apiName": "DA_GlassCannon_Gold",
+      "name": "Glass Cannon II",
+      "isAugment": true,
+      "tier": "Gold",
+      "composition": []
+    },
+    {
+      "apiName": "DA_ItemGrabBag",
+      "name": "Item Grab Bag",
+      "isAugment": true,
+      "tier": "Silver",
+      "composition": []
+    },
+    {
+      "apiName": "DA_CalledShot",
+      "name": "Called Shot",
+      "isAugment": true,
+      "tier": "Silver",
+      "composition": []
+    },
+    {
+      "apiName": "DA_GlassCannon_Silver",
+      "name": "Glass Cannon",
+      "isAugment": true,
+      "tier": "Silver",
+      "composition": []
+    },
+    {
+      "apiName": "DA_HeroicGrabBag",
+      "name": "Heroic Grab Bag",
+      "isAugment": true,
+      "tier": "Gold",
+      "composition": []
+    },
+    {
+      "apiName": "DA_HeroicGrabBagPlus",
+      "name": "Heroic Grab Bag+",
+      "isAugment": true,
+      "tier": "Gold",
+      "composition": []
+    },
+    {
+      "apiName": "DA_HeroicGrabBagPlusPlus",
+      "name": "Heroic Grab Bag++",
+      "isAugment": true,
+      "tier": "Gold",
+      "composition": []
+    },
+    {
+      "apiName": "DA_InvestmentStrategy",
+      "name": "Investment Strategy II",
+      "isAugment": true,
+      "tier": "Prismatic",
+      "composition": []
+    },
+    {
+      "apiName": "DA_OneBuffTwoBuff",
+      "name": "One Buff Two Buff",
+      "isAugment": true,
+      "tier": "Prismatic",
+      "composition": []
+    },
+    {
+      "apiName": "DA_PortableForge",
+      "name": "Portable Forge",
+      "isAugment": true,
+      "tier": "Gold",
+      "composition": []
+    },
+    {
+      "apiName": "DA_SilverSpoon",
+      "name": "Silver Spoon",
+      "isAugment": true,
+      "tier": "Silver",
+      "composition": []
+    },
+    {
+      "apiName": "DA_CalculatedLoss",
+      "name": "Calculated Loss",
+      "isAugment": true,
+      "tier": "Gold",
+      "composition": []
+    },
+    {
+      "apiName": "DA_RollingForDays",
+      "name": "Rolling For Days",
+      "isAugment": true,
+      "tier": "Silver",
+      "composition": []
+    },
+    {
+      "apiName": "DA_LatentForge",
+      "name": "Latent Forge",
+      "isAugment": true,
+      "tier": "Silver",
+      "composition": []
+    }
+  ]
+}

@@ -45,7 +45,7 @@ package struct TFTArchive: Sendable {
     package mutating func record(_ result: TFTResult, deck: TFTDeck?, catalog: TFTCatalog?) throws {
         guard let place = result.placement, result.gameId > 0,
               !matches.contains(where: { $0.id == result.gameId }) else { return }
-        var board = [String](), present = [String:[String]](), knownItems = Set<String>()
+        var board = [String](), present = [String:[Int]](), equipment = [Int:[String]]()
         for piece in (result.localPlayer.boardPieces ?? []).prefix(28) {
             guard let raw = piece.name, !raw.isEmpty, raw.count <= 100 else { continue }
             let unit = catalog?.units.first { $0.id == raw || $0.name == raw }
@@ -54,16 +54,20 @@ package struct TFTArchive: Sendable {
                 guard let id = item.name, id.count <= 100 else { return nil }
                 return catalog?.itemNames?[id] ?? id
             }
-            if piece.items != nil { knownItems.insert(key) }
-            present[key, default: []].append(contentsOf: items)
+            if piece.items != nil { equipment[board.count] = items }
+            present[key, default: []].append(board.count)
             let stars = piece.level.flatMap { (1...4).contains($0) ? String(repeating:"★",count:$0) : nil }
             board.append(([unit?.name ?? raw] + [stars].compactMap { $0 } + items).joined(separator:" · "))
         }
         var missing = [String]()
         if !board.isEmpty {
             for member in deck?.core ?? [] {
-                guard var gear = present[member.id] else { missing.append(member.name); continue }
-                guard knownItems.contains(member.id) else { continue }
+                let key = member.unit.id
+                guard let slots = present[key], let best = slots.max(by: {
+                    Set(equipment[$0] ?? []).intersection(member.items).count < Set(equipment[$1] ?? []).intersection(member.items).count
+                }) else { missing.append(member.name); continue }
+                present[key]?.removeAll { $0 == best }
+                guard var gear = equipment[best] else { continue }
                 for item in member.items {
                     if let index = gear.firstIndex(of:item) { gear.remove(at:index) }
                     else { missing.append(item) }

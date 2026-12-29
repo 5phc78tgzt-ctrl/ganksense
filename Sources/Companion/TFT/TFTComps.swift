@@ -98,10 +98,11 @@ final class TFTBook {
             } else if let details {
                 for member in details.core {
                     guard valid(), selected?.id == details.id else { return }
-                    let groups = await provider.tftAlternatives(member.id,catalog:catalog)
+                    if alternatives[member.unit.id] != nil { continue }
+                    let groups = await provider.tftAlternatives(member.unit.id,catalog:catalog)
                     guard valid(), selected?.id == details.id else { return }
                     let original = member.items.joined(separator:" + ")
-                    alternatives[member.id] = Array((groups ?? []).filter { $0 != original }.prefix(2))
+                    alternatives[member.unit.id] = Array((groups ?? []).filter { $0 != original }.prefix(2))
                 }
                 if alternatives.values.allSatisfy(\.isEmpty) { message = "No verified alternative triples returned." }
             } else {
@@ -249,7 +250,7 @@ struct TFTDetail: View {
                     ForEach(deck.core) { member in
                         Text(member.name).bold()
                         ForEach(Array(member.recipes.enumerated()),id:\.offset) { _, line in Text(line).font(.callout) }
-                        ForEach(Array((book.alternatives[member.id] ?? []).enumerated()),id:\.offset) { _, line in
+                        ForEach(Array((book.alternatives[member.unit.id] ?? []).enumerated()),id:\.offset) { _, line in
                             Text("Or · " + line).font(.callout).foregroundStyle(.secondary)
                         }
                     }

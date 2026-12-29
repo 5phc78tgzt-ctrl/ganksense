@@ -43,3 +43,5 @@ The optional OP.GG MCP requests use the public deck list in English, a selected 
 The offline roster includes Set 19.2 portrait paths and trait breakpoints from [the public Set 19 snapshot](https://github.com/AbdyTekin/tft-emblem-tactics/blob/main/lib/data/set19.json) at Git blob 83fe4e69c3c32308b6aa9036f5f9c65b4a7f56a5. Artwork is fetched from CommunityDragon only by explicit request.
 
 The example reroll level follows the intended cost of a three-star core unit. Example placement uses roles and attack range. Neither depends on a live board, opponents, gold, health or a shop. No augment performance data is requested or displayed.
+
+The Set 19 test data contains a reduced [CommunityDragon catalog](../Tests/CompanionCoreTests/Fixtures/tft-set19-sample.json) and [one OP.GG deck](../Tests/CompanionCoreTests/Fixtures/tft-decks-sample.json) from patch 19.2b, December 29, 2026. A deck may contain two copies of a unit at different star levels. Each occurrence gets its own board slot, while the catalog identity stays the same. Unrecognized items, including placeholder emblem IDs, are omitted.

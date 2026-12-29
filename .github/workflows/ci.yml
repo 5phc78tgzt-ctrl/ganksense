@@ -32,6 +32,7 @@ jobs:
           test "$(find "$RUNNER_TEMP/screens" -name '*.png' | wc -l)" -eq 80
           swift scripts/check-render.swift "$RUNNER_TEMP"/screens/quick-*.png
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
         with:
           name: macos-preview-screens
           path: ${{ runner.temp }}/screens

@@ -8,7 +8,9 @@ package struct TFTDeck: Identifiable, Equatable, Sendable {
         package let core: Bool
         package let items: [String]
         package let recipes: [String]
-        package var id: String { unit.id }
+        // An endboard can deliberately field two copies at different stars.
+        package let slot: Int
+        package var id: String { unit.id + "#" + String(slot) }
         package var name: String { unit.name }
         package var title: String { name + " " + String(repeating: "★", count: stars) }
     }
@@ -116,7 +118,7 @@ package struct TFTDeck: Identifiable, Equatable, Sendable {
             var members = [Member](), components = [String:Int](), counts = [String:Int]()
             var distinct = Set<String>()
             for entry in board {
-                guard let key = label(entry["key"]), let unit = champions[key], distinct.insert(key).inserted,
+                guard let key = label(entry["key"]), let unit = champions[key],
                       let raw = number(entry["tier"]), let stars = Int(exactly: raw), (1...4).contains(stars) else { return nil }
                 let core = entry["isCore"] as? Bool == true
                 var gear = [String](), formulas = [String]()
@@ -128,10 +130,19 @@ package struct TFTDeck: Identifiable, Equatable, Sendable {
                         if core { for part in parts { components[part, default:0] += 1 } }
                     } else { formulas.append(title) }
                 }
-                members.append(Member(unit: unit, stars: stars, core: core, items: gear, recipes: formulas))
-                for trait in Set(unit.traits) { counts[trait, default:0] += 1 }
+                members.append(Member(unit: unit, stars: stars, core: core, items: gear, recipes: formulas, slot:members.count))
+                if distinct.insert(key).inserted {
+                    for trait in Set(unit.traits) { counts[trait, default:0] += 1 }
+                }
             }
             guard members.contains(where: \.core) else { return nil }
+            if let rawTraits = row["traits"] as? Row {
+                for (id, value) in rawTraits {
+                    if let name = catalog.traitNames?[id], let count = value as? Int, (1...28).contains(count) {
+                        counts[name] = count
+                    }
+                }
+            }
             let traits = counts.keys.sorted().map { catalog.progress($0, counts[$0] ?? 0) }
             let carousel = components.keys.sorted { (components[$0] ?? 0) > (components[$1] ?? 0)
                 || (components[$0] == components[$1] && $0 < $1) }.map { "\($0) ×\(components[$0] ?? 0)" }
@@ -151,7 +162,7 @@ package struct TFTDeck: Identifiable, Equatable, Sendable {
         let (_, data) = try payload(text)
         let rows = ((data as? Row)?["champions"] ?? data) as? [Row] ?? []
         return rows.prefix(50).compactMap { row in
-            let id = label(row["key"] ?? row["championId"] ?? row["champion_id"] ?? row["id"])
+            let id = label(row["characterId"] ?? row["key"] ?? row["championId"] ?? row["champion_id"] ?? row["id"])
             return catalog.units.first { $0.id == id }?.name
         }
     }
@@ -161,7 +172,7 @@ package struct TFTDeck: Identifiable, Equatable, Sendable {
         let body = data as? Row
         let rows = (body?["builds"] ?? body?["itemBuilds"] ?? body?["items"] ?? data) as? [Row] ?? []
         return rows.prefix(50).compactMap { row -> String? in
-            let names = keys(row["items"] ?? row["itemIds"]).compactMap { catalog.itemNames?[$0] }
+            let names = keys(row["itemNames"] ?? row["items"] ?? row["itemIds"]).compactMap { catalog.itemNames?[$0] }
             guard names.count == 3 else { return nil }
             return names.joined(separator: " + ")
         }

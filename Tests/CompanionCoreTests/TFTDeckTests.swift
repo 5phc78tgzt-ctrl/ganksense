@@ -72,3 +72,36 @@ private let fixture = """
     plan.carryName = "DA_19_Ahri"
     #expect(plan.effectiveCarry(catalog) == .caster)
 }
+
+@Test func set19PublicItemTriplesAndHolderIDs() throws {
+    // OP.GG public TFT endpoints, 19.2b, 2026-12-29. No player or match inputs.
+    var catalog = try #require(TFTCatalog.bundled)
+    catalog.itemNames = ["DA_JeweledGauntlet":"Jeweled Gauntlet","DA_SpearOfShojin":"Spear of Shojin","DA_StrikersFlail":"Striker’s Flail"]
+    let groups = #"{"data":[{"characterId":"DA_19_Ahri","itemNames":["DA_JeweledGauntlet","DA_SpearOfShojin","DA_StrikersFlail"],"itemCount":37351,"avgPlacement":4.15}]}"#
+    #expect(try TFTDeck.builds(groups,catalog:catalog) == ["Jeweled Gauntlet + Spear of Shojin + Striker’s Flail"])
+    #expect(try TFTDeck.carriers(#"[{"characterId":"DA_Draven19"}]"#,catalog:catalog) == ["Draven"])
+    // CommunityDragon TFT, same date. Real item path from the Set 19 feed.
+    #expect(TFTItemArt.url(for:"tft/plugins/gamefeatures/item_shared/content/item/rabadonsdeathcap/t_rabadonsdeathcap.png") != nil)
+}
+
+@Test func realPublicSet19ExcerptCrossReferencesItemsTraitsAndPortraits() throws {
+    // Reduced CommunityDragon and OP.GG public feeds, Set 19, 19.2b, December 29 2026.
+    let directory = URL(fileURLWithPath:#filePath).deletingLastPathComponent().appendingPathComponent("Fixtures")
+    let catalog = try TFTCatalog.decode(Data(contentsOf:directory.appendingPathComponent("tft-set19-sample.json")))
+    #expect(catalog.itemArtwork["rabadonsdeathcap"]?.lastPathComponent == "t_rabadonsdeathcap.png")
+    #expect(catalog.augments.contains { $0.tier == "Prismatic" })
+    let ahri = try #require(catalog.units.first { $0.id == "DA_19_Ahri" })
+    #expect(ahri.range == 4 && ahri.portrait != nil)
+    #expect(catalog.progress("Bodyguard",3) == "Bodyguard 3/4")
+    let text = try String(contentsOf:directory.appendingPathComponent("tft-decks-sample.json"),encoding:.utf8)
+    let deck = try #require(try TFTDeck.decode(text,catalog:catalog).first)
+    #expect(deck.core.count == 3 && deck.carousel.count > 0)
+}
+
+@Test func repeatedUnitSlotsPreserveStarsWithoutInventingExtraTraits() throws {
+    let catalog = try #require(TFTCatalog.bundled)
+    let input = fixture.replacingOccurrences(of:"DA_AkaliKDA19",with:"DA_19_Ahri")
+    let deck = try #require(try TFTDeck.decode(input,catalog:catalog).first)
+    #expect(deck.units.count == 3 && Set(deck.units.map(\.id)).count == 3)
+    #expect(deck.traits.contains("K/DA 1/3"))
+}
