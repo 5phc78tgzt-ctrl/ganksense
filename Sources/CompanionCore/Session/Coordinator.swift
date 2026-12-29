@@ -583,12 +583,16 @@ private extension Coordinator {
 
     func handleSnapshot(_ s: LiveGameSnapshot) {
         notRunningStreak = 0
-        let clock = (s.gameData?.gameTime ?? 0) > 0
-        if clock != gameClockRunning { gameClockRunning = clock }
-        guard s.isReady, let me = s.me else {
+        guard s.isReady, let gameTime = s.gameData?.gameTime, let me = s.me else {
             handleNotReady(missingPlayer: s.isReady && s.hasLiveFeatures)
             return
         }
+        if session?.isTruncatedRoster(s, gameTime: gameTime) == true {
+            handleNotReady()
+            return
+        }
+        let clock = gameTime > 0
+        if clock != gameClockRunning { gameClockRunning = clock }
         if waitingForPlayer { waitingForPlayer = false }
         // summoner's rift, the practice tool and howling abyss only: other modes (arena, custom maps) get no session.
         // only summoner's rift is recorded (goal result, death review, history entry).
@@ -598,7 +602,6 @@ private extension Coordinator {
             reconcile()
             return
         }
-        let gameTime = s.gameData?.gameTime ?? 0
         guard let game = trackedSession(for: s, me: me, gameTime: gameTime) else { return }
         game.ingest(s, gameTime: gameTime)
         liveResponding = true
@@ -682,8 +685,18 @@ private extension Coordinator {
                                        gameTime: gameTime, classifier: engine.classifier)
         ensureBaseBuild(game, snapshot: s, engine: engine)
         ensureAugments(game, snapshot: s, engine: engine)
+        let alerts = game.spikes.update(s, catalog: engine.catalog)
+        game.logSpikes(alerts, at: gameTime)
+        enqueueSpikes(alerts)
+        // A missing inventory must not consume queued items or show a starter build.
+        guard let me = s.me, me.hasInventory else {
+            suggestion = nil
+            itemQueue = []
+            itemOptions = []
+            return
+        }
         var options = [ItemRef]()
-        if let me = s.me, game.shopper?.matchesPlayer(me) == true {
+        if game.shopper?.matchesPlayer(me) == true {
             let owned = Set(me.items.map(\.itemID))
             game.shoppingList.removeAll { owned.contains($0) }
         } else {
@@ -697,9 +710,6 @@ private extension Coordinator {
         if itemQueue != queue { itemQueue = queue }
         game.shoppingList = queue.map(\.id)
         if options != itemOptions { itemOptions = options }
-        let alerts = game.spikes.update(s, catalog: engine.catalog)
-        game.logSpikes(alerts, at: gameTime)
-        enqueueSpikes(alerts)
     }
 
     func updateGoal(_ game: GameSession) {
