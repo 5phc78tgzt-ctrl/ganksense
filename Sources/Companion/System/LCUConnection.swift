@@ -141,3 +141,10 @@ extension LCUConnection: PostGameSource {
         return await c.rankedResult(for: game)
     }
 }
+
+extension LCUConnection: HistorySource {
+    func historyPage(offset: Int, catalog: ChampionCatalog) async -> HistoryPage? {
+        guard let c = try? connected() else { return nil }
+        return await c.historyPage(offset: offset, catalog: catalog)
+    }
+}

@@ -59,6 +59,10 @@ public final class Coordinator {
 
     /// all stored games, oldest first.
     public private(set) var records: [GameRecord] = []
+    public private(set) var importingHistory = false
+    public private(set) var importStatus: String?
+    @ObservationIgnored private var importTask: Task<Void, Never>?
+    @ObservationIgnored private var historyOffset = 0
     public private(set) var championCatalog: ChampionCatalog?
     /// last champ select pick/role read from the client.
     public private(set) var champSelectInfo: ChampSelectInfo?
@@ -187,6 +191,7 @@ public final class Coordinator {
     /// cancels every task (app termination, tests).
     public func stop() {
         reviewLoader.cancel()
+        cancelImport()
         for task in [clientTask, liveTask, spikeTask, prefetchTask, catalogTask, tiltTask, bootTask] { task?.cancel() }
         clientTask = nil
         liveTask = nil
@@ -209,6 +214,7 @@ public final class Coordinator {
         if clientOpened { beginClientSession() }
         if !clientRunning {
             reviewLoader.cancel()
+            cancelImport()
             client = nil
             lcuPhase = nil
             if queueStartedAt != nil { queueStartedAt = nil }
@@ -271,11 +277,50 @@ public final class Coordinator {
     /// closes, the streak, session and death-cause stats reset. queued store writes finish first.
     public func purgeHistory() {
         reviewLoader.cancel()
+        cancelImport()
         records = []
         reviewCandidateID = nil
         pendingReview = nil
         persist { store in await store.purgeHistory() }
         recomputeHistoryStats()
+    }
+
+    private func cancelImport() {
+        importTask?.cancel()
+        importTask = nil
+        importingHistory = false
+        historyOffset = 0
+        importStatus = nil
+    }
+
+    /// Explicit, paged import. A purge cancels in-flight reads. Never repopulate deleted games on launch.
+    public func importOlderGames() {
+        guard !importingHistory, phase != .inGame else { return }
+        guard let source = client as? HistorySource, let catalog = championCatalog else {
+            importStatus = "Open the League client to import games."
+            return
+        }
+        importingHistory = true
+        importStatus = nil
+        let offset = historyOffset
+        importTask = Task { [weak self] in
+            let page = await source.historyPage(offset: offset, catalog: catalog)
+            guard !Task.isCancelled, let self else { return }
+            self.importingHistory = false
+            guard let page else {
+                self.importStatus = "The client could not load history. Try again."
+                return
+            }
+            let added = page.additions(to: self.records)
+            if !added.isEmpty {
+                self.records = (self.records + added).sorted { $0.date < $1.date }
+                self.persist { store in await store.append(contentsOf: added) }
+                self.recomputeHistoryStats()
+            }
+            self.historyOffset = page.count < 20 ? 0 : offset + page.count
+            let end = page.count < 20 ? " End of available history." : ""
+            self.importStatus = "Added \(added.count) games from \(page.count) matches." + end
+        }
     }
 
     /// the data dragon snapshot shipped in the bundle (offline fallback and demo).
@@ -596,6 +641,7 @@ private extension Coordinator {
         finishedLatch = false
         let game = newSession(s, me: me, roster: roster, gameTime: gameTime)
         reviewLoader.cancel()
+        cancelImport()
         session = game
         goalProgress = nil
         if s.isHowlingAbyss { onHowlingAbyssGame?(s.gameData?.gameMode ?? "") }

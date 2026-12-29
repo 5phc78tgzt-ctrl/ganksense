@@ -20,6 +20,8 @@ final class AppModel {
     /// scene, so the open settings environment action is only the fallback (the popover preview).
     @ObservationIgnored var openSettings: (() -> Void)?
 
+    @ObservationIgnored var openHistory: (() -> Void)?
+    @ObservationIgnored var openGameReview: ((GameRecord) -> Void)?
     @ObservationIgnored var reopenReview: (() -> Void)?
     @ObservationIgnored var closeReview: (() -> Void)?
 
