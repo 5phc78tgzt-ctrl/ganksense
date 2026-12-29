@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 public struct LCUCredentials: Sendable, Equatable {
     public var port: Int
@@ -50,6 +53,7 @@ final class LCUTrustDelegate: NSObject, URLSessionDelegate, Sendable {
         didReceive challenge: URLAuthenticationChallenge,
         completionHandler: @escaping @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
     ) {
+        #if canImport(Security)
         let space = challenge.protectionSpace
         if space.authenticationMethod == NSURLAuthenticationMethodServerTrust,
            space.host == "127.0.0.1", let trust = space.serverTrust {
@@ -57,6 +61,9 @@ final class LCUTrustDelegate: NSObject, URLSessionDelegate, Sendable {
         } else {
             completionHandler(.performDefaultHandling, nil)
         }
+        #else
+        completionHandler(.performDefaultHandling, nil)
+        #endif
     }
 }
 
