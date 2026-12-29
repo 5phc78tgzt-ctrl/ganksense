@@ -205,11 +205,16 @@ final class OverlayController {
                                                     inventory: me.items.map(\.itemID))
                 if suggestion.costRemaining == 0 { content.shopping = ["Can buy now · " + suggestion.next.name] }
                 else {
-                    content.shopping = parts.prefix(3).map {
-                        $0.name + " · " + String($0.cost) + (Double($0.cost) <= gold ? " · affordable" : "")
+                    let budget = Int(exactly: gold.rounded(.down)) ?? 0
+                    let now = ShoppingPlan.affordable(parts, gold: budget)
+                    if now.isEmpty {
+                        content.shopping = parts.prefix(3).map { $0.name + " · " + String($0.cost) }
+                    } else {
+                        let amount = now.reduce(0) { $0 + $1.cost }
+                        content.shopping = ["Buy now: " + now.map(\.name).joined(separator: " + ") + " = \(amount)g"]
                     }
                 }
-                if let alternative = suggestion.then { content.shopping.append("Also consider " + alternative.name) }
+                if let extra = suggestion.optionalComponent { content.shopping.append("Optional · " + extra.name) }
                 if let build = c.baseBuild {
                     content.source = (build.source == .opgg ? "OP.GG" : "Built-in") + " · " + build.patch
                 }

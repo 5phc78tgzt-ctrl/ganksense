@@ -52,3 +52,11 @@ The separate jungler row shows the game time and age of a confirmed takedown or 
 - [Rift Companion](https://github.com/mgiu96411/rift-companion#readme) documents pinned builds, matchup information and Tab gold comparisons. [Warden](https://github.com/snacbot/warden-releases#readme) describes objective timers and CS, gold, kill participation and vision benchmarks. These are feature references. The advice above uses GankSense's own heuristics.
 - [Jungle Splits](https://github.com/Thiscesarr/jungle-splits#readme) describes timed clears in the Practice Tool. GankSense avoids guessing live enemy routes or clearing times from CS.
 - Reports in Riot’s developer tracker describe [missing live bot boots](https://github.com/RiotGames/developer-relations/issues/1238) and [quest and charge limitations in spectator and replay feeds](https://github.com/RiotGames/developer-relations/issues/1211). The Bot stance uses CS context and a level comparison. It excludes item-value leads from the pressure decision because the role slot can be missing. Other item-value cards are estimates.
+
+## Shop budget and build choices
+
+The shop selects a combination of unowned recipe parts within one gold budget. An earlier recipe branch wins a tie. A queued item can become **Currently unavailable** after a purchase or a build change. It stays in the queue until you buy or remove it, switch players or leave the match.
+
+A full Grievous Wounds item requires a completed core item first. A component can appear as an optional purchase against an equipped healer or one with a kill. Allied coverage reduces its priority. Armor and MR stacking calls for percentage penetration or a reduction effect. Defensive boot overrides are reserved for tanks and fighters.
+
+On Summoner’s Rift, [the Live Client can omit a bot laner’s quest boots](https://github.com/RiotGames/developer-relations/issues/1238). The app carries an observed upgraded pair into the item estimates if it disappears without a corresponding gold increase. This is a local estimate. A simultaneous purchase and sale can obscure the refund. Boots that never appeared in the feed cannot be recovered.

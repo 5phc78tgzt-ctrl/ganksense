@@ -366,7 +366,7 @@ private struct CompanionBoard: View {
                             HStack {
                                 Text(item.name).lineLimit(1)
                                 Spacer()
-                                Text("\(item.cost)g").monospacedDigit().foregroundStyle(LeagueTheme.gold)
+                                Text(c.itemOptions.contains(item) ? "\(item.cost)g" : "Currently unavailable").monospacedDigit().foregroundStyle(LeagueTheme.gold)
                             }
                         }
                     }

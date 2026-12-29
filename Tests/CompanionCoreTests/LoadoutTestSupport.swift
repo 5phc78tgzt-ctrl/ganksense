@@ -18,12 +18,12 @@ enum DraftFixtures {
         let selection = LCUClient.decodeChampSelect(data(draft))!
         let page = RunePage(primaryStyleID: 8100, subStyleID: 8200, primaryIDs: [8112, 8139, 8140, 8106],
                             secondaryIDs: [8210, 8226], shardIDs: [5005, 5008, 5001])
-        let build = BaseBuild(champion: "Ahri", role: .mid, starter: [1], core: [2], boots: 3, situational: [4, 5],
+        let build = BaseBuild(champion: "Ahri", role: .mid, starter: [1], core: [2], boots: 3, situational: [3071, 3165],
                               source: .opgg, patch: "16.21")
         let catalog = ItemCatalog(version: "16.21", items: [
             1: DDItem(id: 1, name: "Start"), 2: DDItem(id: 2, name: "Core", from: [6]),
-            3: DDItem(id: 3, name: "Boots"), 4: DDItem(id: 4, name: "Black Cleaver"),
-            5: DDItem(id: 5, name: "Morellonomicon"), 6: DDItem(id: 6, name: "Component")
+            3: DDItem(id: 3, name: "Boots"), 3071: DDItem(id: 3071, name: "Black Cleaver"),
+            3165: DDItem(id: 3165, name: "Morellonomicon"), 6: DDItem(id: 6, name: "Component")
         ])
         let spellGuard = SpellGuard()
         spellGuard.observe(selection.spells)

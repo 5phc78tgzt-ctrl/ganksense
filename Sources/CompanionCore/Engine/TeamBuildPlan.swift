@@ -119,7 +119,7 @@ package struct TeamBuildPlan: Equatable, Sendable {
         if item.from.contains(where: Set(owned.map(\.itemID)).contains) { return "Complete a component you already own" }
         if item.tags.contains("AttackSpeed") { return "Attack speed for sustained damage" }
         if item.tags.contains("CriticalStrike") { return "Crit chance for stronger basic attacks" }
-        if item.tags.contains("Boots") { return "Movement speed for spacing and rotations" }
+        if item.isBoots { return "Movement speed for spacing and rotations" }
         let damage = classifier.damageProfile(item.id)
         if damage.ap > damage.ad { return "Ability power for your AP build" }
         if damage.ad > damage.ap { return "Attack damage for your AD build" }

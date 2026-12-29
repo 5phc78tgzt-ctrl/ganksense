@@ -109,7 +109,7 @@ final class OverlayState {
         if let plan = content.plan { sizes[.defense] = CGFloat(58 + 20 * plan.equipment.count) }
         sizes[.jungler] = content.jungler?.mapCue == nil ? 44 : 64
         sizes[.gold] = (content.goldLead == nil ? 0 : 76) + (content.comparison == nil ? 0 : 54)
-        sizes[.shopping] = CGFloat(26 + 19 * (content.shopping.count + (content.source == nil ? 0 : 1)))
+        sizes[.shopping] = CGFloat(26 + 19 * ((content.shopping.first?.hasPrefix("Buy now:") == true ? 2 : 0) + content.shopping.count + (content.source == nil ? 0 : 1)))
         let controls = moment == .tab && content.pickupDuration != nil ? 40 : 0
         let rows = content.timers.isEmpty ? 0 : 40 + 20 * content.timers.count
         sizes[.timers] = CGFloat(controls + rows)
@@ -265,7 +265,7 @@ struct OverlayView: View {
             VStack(alignment: .leading, spacing: 3 * stack.scale) {
                 ForEach(Array(c.shopping.enumerated()), id: \.offset) { line in
                     Text(line.element).font(.system(size: 12 * stack.scale, weight: .medium))
-                        .lineLimit(1).minimumScaleFactor(0.85)
+                        .lineLimit(line.element.hasPrefix("Buy now:") ? 3 : 1).minimumScaleFactor(0.85)
                 }
                 if let source = c.source {
                     Text(source).foregroundStyle(LeagueTheme.muted)

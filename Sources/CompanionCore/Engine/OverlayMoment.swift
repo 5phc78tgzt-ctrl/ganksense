@@ -60,6 +60,22 @@ public enum OverlayMoment: Sendable, Equatable {
 }
 
 public enum ShoppingPlan {
+    package static func affordable(_ items: [ItemRef], gold: Int) -> [ItemRef] {
+        guard gold > 0 else { return [] }
+        // Keep the lexicographically earliest recipe indices on equal spend.
+        // Each occurrence is a distinct, already inventory-adjusted recipe branch.
+        var plans: [Int: [Int]] = [0: []]
+        for (index, item) in items.enumerated() where item.cost > 0 && item.cost <= gold {
+            for (spent, picks) in plans where spent <= gold - item.cost {
+                let total = spent + item.cost
+                let choice = picks + [index]
+                if let prior = plans[total], !choice.lexicographicallyPrecedes(prior) { continue }
+                plans[total] = choice
+            }
+        }
+        return (plans[plans.keys.max() ?? 0] ?? []).map { items[$0] }
+    }
+
     /// Spend each owned component once, including duplicate branches of a recipe.
     public static func components(target: Int, catalog: ItemCatalog, inventory: [Int]) -> [ItemRef] {
         guard let item = catalog.item(target) else { return [] }

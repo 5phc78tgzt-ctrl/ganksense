@@ -31,6 +31,39 @@ final class GameSession {
     var paceFetch: Task<Void, Never>?
     // Owned by this session only. Hide these while the active player cannot be identified.
     var shoppingList: [Int] = []
+    private var questBoots: (player: Player, item: PlayerItem, gold: Double?, hidden: Bool)?
+
+    // SR, 16.24. Live Client omits the ADC quest slot (RiotGames/developer-relations#1238).
+    // Only carry forward observed purchases. -1 is a local sentinel, never a game slot.
+    private func inventory(_ snapshot: LiveGameSnapshot, catalog: ItemCatalog?) -> LiveGameSnapshot {
+        guard snapshot.isSummonersRift, let catalog, let me = snapshot.me, me.hasInventory else { return snapshot }
+        guard me.position.flatMap(Role.init(livePosition:)) == .adc else {
+            questBoots = nil
+            return snapshot
+        }
+        let gold = snapshot.activePlayer?.currentGold
+        if let boots = me.items.first(where: { catalog.item($0.itemID)?.isBoots == true }) {
+            questBoots = (catalog.item(boots.itemID)?.depth ?? 0) >= 2 ? (me, boots, gold, false) : nil
+            return snapshot
+        }
+        guard let old = questBoots, old.player.matchesPlayer(me),
+              let index = snapshot.allPlayers.firstIndex(of: me) else {
+            questBoots = nil
+            return snapshot
+        }
+        if !old.hidden, let sale = catalog.item(old.item.itemID)?.sellPrice, sale > 0,
+           let previous = old.gold, let gold, gold - previous >= Double(sale) {
+            questBoots = nil
+            return snapshot
+        }
+        var copy = snapshot
+        var item = old.item
+        item.slot = -1
+        copy.allPlayers[index].items.append(item)
+        questBoots?.hidden = true
+        return copy
+    }
+
     var shopper: Player?
     var tierPace: TierPace? {
         didSet { if tierPace != oldValue { paceTimelineDirty = true } }
@@ -68,7 +101,8 @@ final class GameSession {
     }
 
     /// takes a ready summoner's rift snapshot of this game: deaths are keyed by event id, so replays never double-count.
-    func ingest(_ s: LiveGameSnapshot, gameTime: Double, catalog: ItemCatalog? = nil) {
+    func ingest(_ raw: LiveGameSnapshot, gameTime: Double, catalog: ItemCatalog? = nil) {
+        let s = inventory(raw, catalog: catalog)
         if s.isRecordable, let me = s.me, (60...86400).contains(gameTime),
            gameTime.truncatingRemainder(dividingBy: 60) <= 5 {
             let minute = Int(gameTime / 60)

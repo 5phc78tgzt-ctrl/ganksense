@@ -19,6 +19,7 @@ public struct BuildSuggestion: Sendable, Equatable {
     public var then: ItemRef?
     public var costRemaining: Int
     public var goldProgress: Double
+    public var optionalComponent: ItemRef?
     public var isCounter: Bool
 
     public init(next: ItemRef, reasons: [String], then: ItemRef?, costRemaining: Int, goldProgress: Double,

@@ -19,17 +19,18 @@ public struct CounterBuildEngine: Sendable {
 
     static let uniqueCategories: Set<CounterCategory> = [.antiHeal, .lifeline]
 
-    /// curated unique passives (patch 16.23 names); names not in the catalog are ignored.
-    static let uniqueGroups: [String: [String]] = [
-        "lastWhisper": ["Lord Dominik's Regards", "Mortal Reminder", "Serylda's Grudge"],
-        "hydra": ["Ravenous Hydra", "Titanic Hydra", "Profane Hydra"],
-        "spellblade": ["Trinity Force", "Lich Bane", "Iceborn Gauntlet", "Essence Reaver"],
-        "annul": ["Banshee's Veil", "Edge of Night"],
-        "blight": ["Void Staff", "Cryptbloom"],
-        // the transformed forms too, so a muramana never gets its manamune suggested again.
-        "manaflow": ["Manamune", "Archangel's Staff", "Winter's Approach", "Muramana", "Seraph's Embrace", "Fimbulwinter"],
-        "quicksilver": ["Mercurial Scimitar", "Quicksilver Sash"],
-        "immolate": ["Sunfire Aegis", "Hollow Radiance"],
+    // SR / ARAM, 16.24.1 itemGroups, including recipe components and transformed forms.
+    // github.com/asasinmode/lolcalc/blob/5d49a3433131fab640dfe7b382e5c02ed8bb4cf9/packages/data/files/item.json
+    static let uniqueGroups: [String: [Int]] = [
+        "lastWhisper": [3033,3035,3036,3071,3302,6694],
+        "hydra": [3074,3077,3748,6631,6698],
+        "spellblade": [2510,3057,3078,3100,3508,3877,6662],
+        "annul": [3102,3814,4632],
+        "blight": [3135,3137,3302,4630,8010],
+        "manaflow": [2526,3003,3004,3040,3042,3070,3119,3121],
+        "quicksilver": [3139,3140],
+        "immolate": [3068,6660,6664],
+        "lifeline": [2525,3003,3040,3053,3155,3156,6673]
     ]
 
     enum DamageType { case physical, magic, none }
@@ -73,10 +74,8 @@ public struct CounterBuildEngine: Sendable {
         riftShop = Set(catalog.shopItems.map(\.id))
         abyssShop = Set(catalog.abyssShopItems.map(\.id))
         var groups: [Int: Set<String>] = [:]
-        for (group, names) in Self.uniqueGroups {
-            for name in names {
-                for item in catalog.items.values where item.name == name { groups[item.id, default: []].insert(group) }
-            }
+        for (group, ids) in Self.uniqueGroups {
+            for id in ids { groups[id, default: []].insert(group) }
         }
         groupsByID = groups
     }
@@ -85,7 +84,7 @@ public struct CounterBuildEngine: Sendable {
     /// whose `depth` is 2 in data dragon (infinity edge in 16.23), so finished-ness also accepts
     /// "builds into nothing and costs ≥ 2,200".
     static func isFinished(_ item: DDItem) -> Bool {
-        if item.tags.contains("Boots") { return item.depth >= 2 }
+        if item.isBoots { return item.depth >= 2 }
         if item.tags.contains("Consumable") || item.tags.contains("Trinket") { return false }
         return item.isCompleted || (item.into.isEmpty && item.goldTotal >= finishedCostThreshold)
     }
@@ -127,13 +126,15 @@ public struct CounterBuildEngine: Sendable {
         let credit = ownedCredit(for: chosen.item, owned: ctx.owned)
         let remaining = max(0, cost - credit)
         let reasons = planned.isEmpty ? chips(for: chosen, profile: ctx.profile) : ["your queue"]
-        return BuildSuggestion(
+        var result = BuildSuggestion(
             next: ItemRef(chosen.item),
             reasons: reasons,
             then: then.map { ItemRef($0.item) },
             costRemaining: max(0, remaining - Int(ctx.gold)),
             goldProgress: cost > 0 ? min(1, max(0, Double(credit) + max(0, ctx.gold)) / Double(cost)) : 1,
             isCounter: planned.isEmpty && !reasons.isEmpty)
+        result.optionalComponent = earlyHealCut(ctx)
+        return result
     }
 
     /// gold value of owned items that are already part of `item`'s recipe (each owned copy counts once; an owned
@@ -162,7 +163,9 @@ public struct CounterBuildEngine: Sendable {
                 || ctx.owned.isEmpty,
               let id = ctx.base.starter.first, let item = catalog.item(id), ctx.shop.contains(id) else { return nil }
         let then = ctx.base.starter.dropFirst().compactMap { catalog.item($0) }.first
-            ?? ctx.base.core.compactMap { catalog.item($0) }.first
+            ?? ctx.base.core.compactMap { catalog.item($0) }.first {
+                ctx.shop.contains($0.id) && !classifier.categories($0.id).contains(.antiHeal)
+            }
         return BuildSuggestion(
             next: ItemRef(item), reasons: ["starting item"], then: then.map { ItemRef($0) },
             costRemaining: max(0, item.goldTotal - Int(ctx.gold)),
@@ -185,9 +188,15 @@ public struct CounterBuildEngine: Sendable {
         let enemies = snapshot.enemies
         let profile = ThreatProfile.analyze(enemies: enemies, catalog: catalog, champions: champions,
                                             gameTime: gameTime, classifier: classifier)
+        var need = needs(profile, damage: damage, archetype: archetype)
+        if let value = need[.antiHeal], snapshot.allies.contains(where: { ally in
+            ally.items.contains { classifier.categories($0.itemID).contains(.antiHeal) }
+        }) {
+            need[.antiHeal] = value * 0.4 // Ranking weight, not a game stat.
+        }
         return Context(me: me, archetype: archetype, damage: damage, base: build,
                        owned: me.items.compactMap { catalog.item($0.itemID) }, profile: profile,
-                       need: needs(profile, damage: damage, archetype: archetype),
+                       need: need,
                        gold: snapshot.activePlayer?.currentGold ?? 0, gameTime: gameTime, enemies: enemies,
                        shop: shop)
     }
@@ -301,10 +310,31 @@ public struct CounterBuildEngine: Sendable {
         return priority
     }
 
+    private func hasCore(_ ctx: Context) -> Bool {
+        ctx.owned.contains { !$0.isBoots && Self.isFinished($0) }
+    }
+
+    private func earlyHealCut(_ ctx: Context) -> ItemRef? {
+        guard !hasCore(ctx), (ctx.need[.antiHeal] ?? 0) >= 0.45,
+              ctx.enemies.contains(where: { enemy in
+                  ThreatProfile.sustainChampions.contains(enemy.championID) &&
+                  (enemy.scores.kills > 0 || enemy.items.contains { part in
+                      guard let item = catalog.item(part.itemID) else { return false }
+                      return !item.tags.contains("Consumable") && !item.tags.contains("Trinket") && item.goldTotal > 0
+                  })
+              }) else { return nil }
+        // SR / ARAM, Data Dragon 16.24.1. Bramble Vest, Oblivion Orb, Executioner's Calling.
+        let id = ctx.archetype == .tank ? 3076 : ctx.damage == .magic ? 3916 : 3123
+        guard ctx.shop.contains(id), let item = catalog.item(id),
+              !ctx.owned.contains(where: { classifier.categories($0.id).contains(.antiHeal) }) else { return nil }
+        return ItemRef(item)
+    }
+
     private func candidate(for item: DDItem, basePriority: Double, fromBase: Bool, ctx: Context,
                            ownedIDs: Set<Int>) -> Candidate? {
-        guard ctx.shop.contains(item.id), Self.isFinished(item), !item.tags.contains("Boots"),
+        guard ctx.shop.contains(item.id), Self.isFinished(item), !item.isBoots,
               !ownedIDs.contains(item.id), !conflictsWithOwned(item, owned: ctx.owned) else { return nil }
+        if classifier.categories(item.id).contains(.antiHeal), !hasCore(ctx) { return nil }
         // base items are trusted (never dropped for class fit) but their counter value still scales with it.
         let itemFit = fromBase ? (opposesDamage(item, ctx.damage) ? 0 : max(0.5, fit(item, ctx))) : fit(item, ctx)
         guard itemFit > 0 else { return nil }
@@ -332,20 +362,25 @@ public struct CounterBuildEngine: Sendable {
 
     private func bootsCandidate(_ ctx: Context) -> Candidate? {
         guard ctx.gameTime >= Self.bootsMinGameTime else { return nil }
-        if ctx.owned.contains(where: { $0.tags.contains("Boots") && $0.depth >= 2 }) { return nil }
+        if ctx.owned.contains(where: { $0.isBoots && $0.depth >= 2 }) { return nil }
         let p = ctx.profile
         let weight = { (category: CounterCategory) in (ctx.need[category] ?? 0) * (Self.weights[category] ?? 0) }
         var chosen: DDItem?
         var reasons: [String] = []
         var bonus = 0.0
-        if p.adShare >= 0.65, autoAttackerCount(ctx.enemies) >= 2, let steelcaps = catalog.item(named: "Plated Steelcaps") {
+        let frontline = ctx.archetype == .tank || ctx.archetype == .fighter
+        if frontline, p.adShare >= 0.65, autoAttackerCount(ctx.enemies) >= 2, let steelcaps = catalog.item(named: "Plated Steelcaps") {
             chosen = steelcaps
             reasons = p.reasons[.armor].map { Array($0.prefix(1)) } ?? []
             bonus = weight(.armor)
-        } else if p.heavyCC || p.adShare <= 0.35, let mercs = catalog.item(named: "Mercury's Treads") {
+        } else if frontline, p.heavyCC || p.adShare <= 0.35, let mercs = catalog.item(named: "Mercury's Treads") {
             chosen = mercs
             reasons = (p.heavyCC ? p.reasons[.tenacity] : p.reasons[.magicResist]).map { Array($0.prefix(1)) } ?? []
             bonus = (p.heavyCC ? weight(.tenacity) : 0) + weight(.magicResist)
+        } else if let id = ctx.base.boots, [3047, 3111].contains(id),
+                  ctx.archetype == .marksman || ctx.archetype == .mage {
+            // Data Dragon 16.24.1, SR / ARAM. Keep offensive boots for carries.
+            chosen = catalog.item(ctx.archetype == .marksman ? 3006 : 3020)
         } else if let id = ctx.base.boots, let b = catalog.item(id) {
             chosen = b
         }

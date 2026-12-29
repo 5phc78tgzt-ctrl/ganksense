@@ -156,7 +156,7 @@ struct MatchDashboard: View {
                     if c.suggestion?.next.id == item.id {
                         Text("Next").foregroundStyle(LeagueTheme.teal)
                     } else if !c.itemOptions.contains(item) {
-                        Text("Unavailable").foregroundStyle(LeagueTheme.muted)
+                        Text("Currently unavailable").foregroundStyle(LeagueTheme.muted)
                     }
                     Spacer()
                     Button("Remove") { c.removeItem(item.id) }

@@ -1074,8 +1074,8 @@ private extension Coordinator {
         guard let game = trackedSession(for: s, me: me, gameTime: gameTime) else { return }
         game.ingest(s, gameTime: gameTime, catalog: itemCatalog)
         liveResponding = true
-        if s != snapshot {
-            snapshot = s
+        if let current = game.lastSnapshot, current != snapshot {
+            snapshot = current
             recompute(game)
         }
         reconcile()
@@ -1255,10 +1255,11 @@ private extension Coordinator {
         }
         suggestion = engine.suggest(snapshot: s, base: game.base, previous: suggestion,
                                     queue: game.shoppingList, choices: &options)
-        // Re-check the current inventory, conflicts and build. Never display an unavailable pick.
-        let queue = game.shoppingList.compactMap { id in options.first { $0.id == id } }
+        // An unavailable choice can become legal again after the next purchase.
+        let queue = game.shoppingList.compactMap { id in
+            engine.catalog.item(id).map(ItemRef.init) ?? itemQueue.first { $0.id == id }
+        }
         if itemQueue != queue { itemQueue = queue }
-        game.shoppingList = queue.map(\.id)
         if options != itemOptions { itemOptions = options }
     }
 
