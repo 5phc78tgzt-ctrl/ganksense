@@ -15,12 +15,8 @@ extension LCUClient: HistorySource {
         let records = games.compactMap { game -> GameRecord? in
             guard let queue = game["queueId"] as? Int, [400, 420, 430, 440, 490, 700].contains(queue),
                   let seconds = game["gameDuration"] as? Double, (300...86400).contains(seconds),
-                  let creation = game["gameCreation"] as? Double, creation > 0,
-                  let players = game["participants"] as? [Object] else { return nil }
-            let local = ownParticipant(game, puuid: puuid, summonerID: summonerID)
-            // The current-summoner endpoint may return a single row without identities.
-            let unambiguous = players.count == 1 && (game["participantIdentities"] as? [Object] ?? []).isEmpty
-            guard let me = players.first(where: { unambiguous || (local != nil && $0["participantId"] as? Int == local) }),
+                  let creation = game["gameCreation"] as? Double, (1...4_102_444_800_000).contains(creation),
+                  let me = currentPlayer(game, puuid: puuid, summonerID: summonerID),
                   let key = me["championId"] as? Int, let champion = catalog.champion(key: key),
                   let stats = me["stats"] as? Object, let win = stats["win"] as? Bool,
                   let score = scoreline(stats) else { return nil }

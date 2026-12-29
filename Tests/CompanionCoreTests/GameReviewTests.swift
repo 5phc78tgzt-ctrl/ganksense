@@ -20,6 +20,21 @@ import Testing
         #expect(LCUClient.decodeEnd(data, gameID: 22, championKey: 50, duration: 1800, queue: 420) == nil)
     }
 
+    @Test func delayedScoreFallsBackToOwnHistoryRowOnly() {
+        let data = payload(#"""
+        {"games":{"games":[{"gameId":22,"gameCreation":1700000000000,"gameDuration":1820,
+         "participantIdentities":[{"participantId":2,"player":{"summonerId":7}}],
+         "participants":[{"participantId":1,"championId":222,"stats":{"win":false}},
+                         {"participantId":2,"championId":222,"stats":{"win":true,"kills":1,
+                          "deaths":2,"assists":3,"totalMinionsKilled":222}}]}]}}
+        """#)
+        let result = LCUClient.decodeRecentResult(data, record: sampleRecord(), championKey: 222, puuid: nil, summonerID: 7)
+        #expect(result?.win == true)
+        #expect(result?.score?.cs == 222)
+        #expect(LCUClient.decodeRecentResult(data, record: sampleRecord(), championKey: 222,
+                                             puuid: nil, summonerID: 8) == nil)
+    }
+
     @Test func lpChangeMustMatchGameAndQueue() {
         let wrong = payload(#"{"gameId":21,"leaguePointsDelta":-15}"#)
         let right = payload(#"{"gameId":22,"leaguePointsDelta":22}"#)

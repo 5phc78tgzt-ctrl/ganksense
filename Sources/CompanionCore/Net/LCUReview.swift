@@ -25,12 +25,34 @@ extension LCUClient: PostGameSource {
             return result
         }
         // Some client versions clear gameflow before making the end block available.
-        guard let recent = try? await recentMatches(count: 1), let match = recent.first,
-              match.gameId > 0, match.championKey == championKey,
-              abs(match.start.timeIntervalSince(record.date)) < 180,
-              abs(Double(match.durationSec) - record.durationSec) < 120 else { return nil }
-        return ClientResult(gameID: match.gameId, championKey: championKey, queue: match.queueId,
-                            role: record.role, win: match.win, score: nil)
+        let path = "/lol-match-history/v1/products/lol/current-summoner/matches?begIndex=0&endIndex=0"
+        guard let data = await reviewData(path),
+              let user = Self.object(await reviewData("/lol-summoner/v1/current-summoner")) else { return nil }
+        return Self.decodeRecentResult(data, record: record, championKey: championKey,
+                                       puuid: user["puuid"] as? String, summonerID: user["summonerId"] as? Int)
+    }
+
+    static func decodeRecentResult(_ data: Data, record: GameRecord, championKey: Int,
+                                   puuid: String?, summonerID: Int?) -> ClientResult? {
+        guard let list = object(data)?["games"] as? Object,
+              let match = (list["games"] as? [Object])?.first,
+              let id = match["gameId"] as? Int, id > 0,
+              let created = match["gameCreation"] as? Double,
+              abs(created / 1000 - record.date.timeIntervalSince1970) < 180,
+              let seconds = match["gameDuration"] as? Double, abs(seconds - record.durationSec) < 120,
+              let me = currentPlayer(match, puuid: puuid, summonerID: summonerID),
+              me["championId"] as? Int == championKey, let stats = me["stats"] as? Object else { return nil }
+        return ClientResult(gameID: id, championKey: championKey, queue: match["queueId"] as? Int,
+                            role: role(of: me) ?? record.role, win: stats["win"] as? Bool, score: scoreline(stats))
+    }
+
+    /// The current-summoner history can contain only the requested participant, with no identities.
+    /// For multi-participant payloads require a positive identity match, even for mirror champions.
+    static func currentPlayer(_ match: Object, puuid: String?, summonerID: Int?) -> Object? {
+        guard let players = match["participants"] as? [Object] else { return nil }
+        if players.count == 1, (match["participantIdentities"] as? [Object] ?? []).isEmpty { return players.first }
+        guard let local = ownParticipant(match, puuid: puuid, summonerID: summonerID) else { return nil }
+        return players.first { $0["participantId"] as? Int == local }
     }
 
     static func decodeEnd(_ data: Data, gameID: Int, championKey: Int, duration: Double, queue: Int?) -> ClientResult? {
@@ -140,10 +162,10 @@ extension LCUClient: PostGameSource {
                       let position = event["position"] as? Object,
                       let x = position["x"] as? Int, let y = position["y"] as? Int,
                       (0...15000).contains(x), (0...15000).contains(y),
-                      let time = event["timestamp"] as? Double, time > 0 else { continue }
+                      let time = event["timestamp"] as? Double, (1...86_400_000).contains(time) else { continue }
                 result.timeline.deaths.append(.init(seconds: time / 1000, x: x, y: y))
             }
-            guard let milliseconds = frame["timestamp"] as? Double, milliseconds >= 0,
+            guard let milliseconds = frame["timestamp"] as? Double, (0...86_400_000).contains(milliseconds),
                   let players = frame["participantFrames"] as? [String: Object],
                   let mine = players[String(local)] else { continue }
             let seconds = milliseconds / 1000
