@@ -55,19 +55,23 @@ public struct CounterBuildEngine: Sendable {
         var gold: Double
         var gameTime: Double
         var enemies: [Player]
+        /// ids sold on the map being played.
+        var shop: Set<Int>
     }
 
     let catalog: ItemCatalog
     let champions: ChampionCatalog
     let classifier: ItemClassifier
-    private let shopIDs: Set<Int>
+    private let riftShop: Set<Int>
+    private let abyssShop: Set<Int>
     private let groupsByID: [Int: Set<String>]
 
     public init(catalog: ItemCatalog, champions: ChampionCatalog) {
         self.catalog = catalog
         self.champions = champions
         classifier = ItemClassifier(catalog: catalog)
-        shopIDs = Set(catalog.shopItems.map(\.id))
+        riftShop = Set(catalog.shopItems.map(\.id))
+        abyssShop = Set(catalog.abyssShopItems.map(\.id))
         var groups: [Int: Set<String>] = [:]
         for (group, names) in Self.uniqueGroups {
             for name in names {
@@ -139,7 +143,7 @@ public struct CounterBuildEngine: Sendable {
         guard ctx.gameTime < 150,
               !ctx.owned.contains(where: { !$0.tags.contains("Trinket") && !$0.tags.contains("Consumable") })
                 || ctx.owned.isEmpty,
-              let id = ctx.base.starter.first, let item = catalog.item(id), shopIDs.contains(id) else { return nil }
+              let id = ctx.base.starter.first, let item = catalog.item(id), ctx.shop.contains(id) else { return nil }
         let then = ctx.base.starter.dropFirst().compactMap { catalog.item($0) }.first
             ?? ctx.base.core.compactMap { catalog.item($0) }.first
         return BuildSuggestion(
@@ -155,7 +159,9 @@ public struct CounterBuildEngine: Sendable {
         let champ = champions.champion(id: me.championID) ?? champions.champion(displayName: me.championName)
             ?? DDChampion(id: me.championID, key: 0, name: me.championName)
         let role = me.position.flatMap { Role(livePosition: $0) } ?? .mid
-        let build = resolvedBase(base, champion: champ, role: role)
+        let aram = snapshot.isHowlingAbyss
+        let shop = aram ? abyssShop : riftShop
+        let build = resolvedBase(base, champion: champ, role: role, aram: aram, shop: shop)
         let damage = damageType(of: build, champion: champ, archetype: ChampionArchetype(champion: champ))
         let archetype = Self.archetype(ChampionArchetype(champion: champ), following: damage, champion: champ)
 
@@ -165,7 +171,8 @@ public struct CounterBuildEngine: Sendable {
         return Context(me: me, archetype: archetype, damage: damage, base: build,
                        owned: me.items.compactMap { catalog.item($0.itemID) }, profile: profile,
                        need: needs(profile, damage: damage, archetype: archetype),
-                       gold: snapshot.activePlayer?.currentGold ?? 0, gameTime: gameTime, enemies: enemies)
+                       gold: snapshot.activePlayer?.currentGold ?? 0, gameTime: gameTime, enemies: enemies,
+                       shop: shop)
     }
 
     /// the class the item filter uses follows the build's damage: an ap teemo or gwen is a mage, an ad mage pick a
@@ -181,9 +188,10 @@ public struct CounterBuildEngine: Sendable {
     }
 
     /// the given base is used only while it still resolves to legal core items (op.gg drift / unknown ids).
-    private func resolvedBase(_ base: BaseBuild?, champion: DDChampion, role: Role) -> BaseBuild {
-        if let base, base.core.contains(where: { isLegalBaseItem($0) }) { return base }
-        return ClassTemplates.baseBuild(for: champion, role: role, catalog: catalog, patch: catalog.version)
+    private func resolvedBase(_ base: BaseBuild?, champion: DDChampion, role: Role, aram: Bool,
+                              shop: Set<Int>) -> BaseBuild {
+        if let base, base.core.contains(where: { isLegalBaseItem($0, shop: shop) }) { return base }
+        return ClassTemplates.baseBuild(for: champion, role: role, aram: aram, catalog: catalog, patch: catalog.version)
     }
 
     private func damageType(of build: BaseBuild, champion: DDChampion, archetype: ChampionArchetype) -> DamageType {
@@ -247,7 +255,7 @@ public struct CounterBuildEngine: Sendable {
             if let item = catalog.item(id) { consider(item, basePriority: p, fromBase: true) }
         }
         if !ctx.need.isEmpty {
-            for id in shopIDs where priority[id] == nil {
+            for id in ctx.shop where priority[id] == nil {
                 if let item = catalog.item(id) { consider(item, basePriority: 0, fromBase: false) }
             }
         }
@@ -274,7 +282,7 @@ public struct CounterBuildEngine: Sendable {
 
     private func candidate(for item: DDItem, basePriority: Double, fromBase: Bool, ctx: Context,
                            ownedIDs: Set<Int>) -> Candidate? {
-        guard shopIDs.contains(item.id), Self.isFinished(item), !item.tags.contains("Boots"),
+        guard ctx.shop.contains(item.id), Self.isFinished(item), !item.tags.contains("Boots"),
               !ownedIDs.contains(item.id), !conflictsWithOwned(item, owned: ctx.owned) else { return nil }
         // base items are trusted (never dropped for class fit) but their counter value still scales with it.
         let itemFit = fromBase ? (opposesDamage(item, ctx.damage) ? 0 : max(0.5, fit(item, ctx))) : fit(item, ctx)
@@ -296,9 +304,9 @@ public struct CounterBuildEngine: Sendable {
         return Candidate(item: item, score: score, basePriority: basePriority, answered: answered, isBoots: false)
     }
 
-    private func isLegalBaseItem(_ id: Int) -> Bool {
+    private func isLegalBaseItem(_ id: Int, shop: Set<Int>) -> Bool {
         guard let item = catalog.item(id) else { return false }
-        return shopIDs.contains(id) && Self.isFinished(item)
+        return shop.contains(id) && Self.isFinished(item)
     }
 
     private func bootsCandidate(_ ctx: Context) -> Candidate? {
@@ -320,7 +328,7 @@ public struct CounterBuildEngine: Sendable {
         } else if let id = ctx.base.boots, let b = catalog.item(id) {
             chosen = b
         }
-        guard var boots = chosen, shopIDs.contains(boots.id), boots.depth >= 2 else { return nil }
+        guard var boots = chosen, ctx.shop.contains(boots.id), boots.depth >= 2 else { return nil }
         if opposesDamage(boots, ctx.damage), let fallback = ctx.base.boots.flatMap({ catalog.item($0) }) {
             boots = fallback
             reasons = []; bonus = 0
