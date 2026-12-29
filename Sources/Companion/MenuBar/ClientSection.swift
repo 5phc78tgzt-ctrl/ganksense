@@ -152,6 +152,19 @@ struct GoalPicker: View {
                     .popoverRow()
                     .transition(.opacity)
                 }
+                if let suggestion = PersonalPace.target(goal: goal, records: coordinator.records),
+                   Self.range(goal.preset).contains(suggestion.target) {
+                    HStack {
+                        Text("Your average is " + Format.target(suggestion.average, goal.preset))
+                            .foregroundStyle(Palette.secondaryText)
+                        Spacer()
+                        Button("Try " + Format.target(suggestion.target, goal.preset)) {
+                            targetBinding(goal).wrappedValue = suggestion.target
+                        }
+                    }
+                    .font(.caption)
+                    .help("Based on \(suggestion.games) games as \(suggestion.scope)")
+                }
             } else {
                 Text("Pick one thing to focus on.")
                     .font(.callout)

@@ -215,7 +215,7 @@ public struct GoalTracker {
         return .pending
     }
 
-    private static func totalGold(_ s: LiveGameSnapshot, me: Player, catalog: ItemCatalog?) -> Double {
+    static func totalGold(_ s: LiveGameSnapshot, me: Player, catalog: ItemCatalog?) -> Double {
         let items = me.items.reduce(0.0) { sum, it in
             let item = catalog?.item(it.itemID)
             // potions, wards and elixirs are used up: counting them would make held gold look higher than it is.

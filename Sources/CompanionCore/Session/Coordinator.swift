@@ -216,6 +216,13 @@ public final class Coordinator {
         reconcile()
     }
 
+    /// Only render while Tab is held. During normal play the comparison stays hidden even for alerts.
+    public var personalComparison: String? {
+        guard let snapshot, let game = session else { return nil }
+        return PersonalPace.line(snapshot: snapshot, champion: game.champion, role: game.role,
+                                 records: records, catalog: itemCatalog, gold: settings.goal?.preset == .goldAt15)
+    }
+
     public func setGoal(_ goal: Goal?) {
         var s = settings
         s.goal = goal
@@ -564,7 +571,7 @@ private extension Coordinator {
         }
         let gameTime = s.gameData?.gameTime ?? 0
         guard let game = trackedSession(for: s, me: me, gameTime: gameTime) else { return }
-        game.ingest(s, gameTime: gameTime)
+        game.ingest(s, gameTime: gameTime, catalog: itemCatalog)
         liveResponding = true
         if s != snapshot {
             snapshot = s

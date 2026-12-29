@@ -143,6 +143,8 @@ public struct GameRecord: Codable, Sendable, Identifiable, Equatable {
     /// roster and kill/objective events (champion names only) the likely death causes are estimated from; nil when
     /// no event log was captured (previews).
     public var context: GameContext?
+    /// Own observations keyed by minute. No entry means the local client missed that checkpoint.
+    public var checkpoints: [Int: FarmCheckpoint]?
 
     public init(id: String, date: Date, champion: String, role: Role?, win: Bool?, goalResult: GoalProgress?,
                 deaths: [DeathEvent], durationSec: Double, isVoid: Bool, context: GameContext? = nil) {
