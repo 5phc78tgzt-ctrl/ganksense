@@ -14,6 +14,7 @@ struct OverlayContent: Equatable {
     var spike: SpikeAlert?
     /// quiet enemy-jungler line; coarse by construction (age buckets, 5 s steps) so it rarely changes.
     var jungler: JunglerStatus?
+    var guide: LaneGuide?
     /// howling abyss only; empty hides the module.
     var augments: [AramAugment] = []
     /// item gold lead; drawn only while tab is held (or in a preview).
@@ -50,7 +51,9 @@ final class OverlayState {
     var active = false
     /// the whole hud (tab held, dead, preview); otherwise only the running alerts are drawn.
     var full = false
-    var pinGoal = false
+    var pinned: Set<OverlayModule> = []
+    var temporaryPin: OverlayModule?
+    @ObservationIgnored var bounds = [OverlayModule: CGRect]()
     var alerts: [OverlayAlert: AlertTimer] = [:]
     /// tab is held, or a preview runs: the gold card may show.
     var showGold = false
@@ -60,38 +63,34 @@ final class OverlayState {
 
     /// the rows to draw, in order. one keyed list for both modes, so a row that stays (an alert when tab is
     /// pressed or released) keeps its identity and only moves, while the others fade in or out around it.
-    var visibleCards: [OverlayModule] {
+    func available(_ module: OverlayModule) -> Bool {
         let c = content
-        if full {
-            let allowed = moment.modules(preset)
-            return OverlayModule.ordered(order).filter { module in
-                if module == .goal, alerts[.goal] != nil { return c.goal != nil }
-                if module == .spike, alerts[.spike] != nil { return c.spike != nil }
-                if module == .jungler, alerts[.jungler] != nil { return c.jungler != nil }
-                guard allowed.contains(module) else { return false }
-                switch module {
-                case .goal: return c.goal != nil
-                case .nextBuy: return c.suggestion != nil
-                case .shopping: return !c.shopping.isEmpty
-                case .augments: return !c.augments.isEmpty
-                case .damage: return c.adShare != nil
-                case .spike: return c.spike != nil
-                case .jungler: return c.jungler != nil
-                case .gold: return showGold && (c.goldLead != nil || c.comparison != nil)
-                }
-            }
+        switch module {
+        case .vision: return c.guide != nil
+        case .goal: return c.goal != nil
+        case .nextBuy: return c.suggestion != nil
+        case .shopping: return !c.shopping.isEmpty
+        case .augments: return !c.augments.isEmpty
+        case .damage: return c.adShare != nil
+        case .spike: return c.spike != nil
+        case .jungler: return c.jungler != nil
+        case .gold: return c.goldLead != nil || c.comparison != nil
         }
-        var rows: [OverlayModule] = alerts.sorted { $0.value.token < $1.value.token }.compactMap { kind, _ in
-            switch kind {
-            case .goal: c.goal == nil ? nil : .goal
-            case .nextBuy: c.suggestion == nil ? nil : .nextBuy
-            case .spike: c.spike == nil ? nil : .spike
-            case .jungler: c.jungler == nil ? nil : .jungler
-            }
-        }
-        if pinGoal, c.goal != nil, !rows.contains(.goal) { rows.insert(.goal, at: 0) }
-        return rows
     }
+
+    var visibleCards: [OverlayModule] {
+        var allowed = full ? moment.modules(preset) : []
+        if !showGold { allowed.remove(.gold) }
+        allowed.formUnion(pinned)
+        if let temporaryPin { allowed.insert(temporaryPin) }
+        if alerts[.goal] != nil { allowed.insert(.goal) }
+        if alerts[.spike] != nil { allowed.insert(.spike) }
+        if alerts[.jungler] != nil { allowed.insert(.jungler) }
+        if !full && alerts[.nextBuy] != nil { allowed.insert(.nextBuy) }
+        if content.guide?.notes.isEmpty == false { allowed.insert(.vision) }
+        return OverlayModule.ordered(order).filter { allowed.contains($0) && available($0) }
+    }
+
 }
 
 /// the league-style hud stack: goal badge · next buy · augments (aram) · enemy damage · spike row · jungler line ·
@@ -118,6 +117,15 @@ struct OverlayView: View {
                     // resolve the row's geometry as one unit: otherwise each text and image animates its own
                     // frame when the row moves, and the titles trail behind the card.
                     .geometryGroup()
+                    .overlay(alignment: .topTrailing) {
+                        if state.temporaryPin == module {
+                            Image(systemName: "pin.fill").foregroundStyle(LeagueTheme.gold)
+                                .font(.system(size: 11 * k)).offset(x: 4 * k, y: -4 * k)
+                        }
+                    }
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("hud-panel")) } action: { rect in
+                        state.bounds[module] = rect
+                    }
                     .transition(transition(k))
             }
             if !opposite, state.full, let end = state.previewEndsAt {
@@ -135,6 +143,7 @@ struct OverlayView: View {
         // the layer spans the whole panel, not the stack: while the stack grows, its animated bounds would
         // otherwise clip a row sliding in.
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
+        .coordinateSpace(name: "hud-panel")
         .drawingGroup()
         .overlayPreferenceValue(CountdownSpots.self) { spots in
             GeometryReader { proxy in
@@ -155,6 +164,8 @@ struct OverlayView: View {
     @ViewBuilder
     private func row(_ module: Module, _ c: OverlayContent) -> some View {
         switch module {
+        case .vision:
+            if let guide = c.guide { LaneGuideCard(guide: guide) }
         case .goal:
             if let goal = c.goal {
                 GoalBadge(progress: goal).alertCountdown(countdown(.goal), color: GoalBadge.color(goal.state))

@@ -394,6 +394,25 @@ private struct OverlaySettings: View {
                 SettingSwitch(isOn: model.setting(\.showJunglerLine))
             }
             RowDivider()
+            SettingRow(title: "Click cards to pin",
+                       hint: "Click one HUD card to keep it visible this game. Click again to unpin. League still receives clicks.") {
+                SettingSwitch(isOn: model.setting(\.clickToPin))
+            }
+            RowDivider()
+            SettingRow(title: "Highlight fresh lane events") {
+                SettingSwitch(isOn: model.setting(\.highlightLaneEvents))
+            }
+            RowDivider()
+            SettingRow(title: "Lane shortcuts",
+                       hint: "Option + 5/6/7 marks their jungler top/mid/bot. Option + S marks missing or back, H marks a ward, 0 clears marks. You send pings yourself. League can still use these keys.") {
+                SettingSwitch(isOn: model.setting(\.laneShortcuts))
+            }
+            RowDivider()
+            SettingRow(title: "Ward advice for every role",
+                       hint: "Support gets ward priorities automatically. Advice uses match events and role. Check the map before moving.") {
+                SettingSwitch(isOn: model.setting(\.wardAllRoles))
+            }
+            RowDivider()
             SettingRow(title: "Show shopping tips on P",
                        hint: "In League, P toggles the shopping cards for up to 20 seconds. Escape hides them. Enter pauses the shortcut for chat. Mouse clicks and remapped keys cannot be detected.") {
                 SettingSwitch(isOn: model.setting(\.showShopOverlay))
@@ -416,7 +435,7 @@ private struct OverlaySettings: View {
                 }.labelsHidden()
             }
             RowDivider()
-            SettingRow(title: "Card layout", hint: "Order and edges for Rift and ARAM.") {
+            SettingRow(title: "Card layout", hint: "Pin cards to show without Tab. Choose order and edges for each map.") {
                 Button("Arrange overlay") { arranging = true }
                     .sheet(isPresented: $arranging) { CardOrder(model: model) }
             }
@@ -628,13 +647,15 @@ private struct CardOrder: View {
                 Text("Rift").tag(false)
                 Text("ARAM").tag(true)
             }.pickerStyle(.segmented)
-            Text("Drag cards or use the arrows. Automatic moves overflow to the opposite edge. On Tab, a centred stack shifts right to leave room for the scoreboard.")
+            Text("Pin a card to keep it visible without Tab on supported maps. Drag to reorder. Automatic balances both edges.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            VStack(spacing: 5) {
-                ForEach(Array(cards.enumerated()), id: \.element) { index, card in
-                    cardRow(card, index: index)
+            ScrollView {
+                VStack(spacing: 5) {
+                    ForEach(Array(cards.enumerated()), id: \.element) { index, card in
+                        cardRow(card, index: index)
+                    }
                 }
-            }
+            }.frame(height: 310)
             Divider()
             HStack {
                 Picker("Preview", selection: $moment) {
@@ -648,6 +669,11 @@ private struct CardOrder: View {
             Text("Cards appear when the selected preset and game data allow them.")
                 .font(.caption).foregroundStyle(.secondary)
             HStack {
+                Button("Suggested pins") {
+                    var settings = model.coordinator.settings
+                    settings.persistentCards = OverlayModule.recommended
+                    model.coordinator.updateSettings(settings)
+                }
                 Button("Reset this map", action: reset)
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
@@ -663,7 +689,18 @@ private struct CardOrder: View {
         HStack(spacing: 8) {
             Image(systemName: "line.3.horizontal").foregroundStyle(.secondary)
                 .accessibilityHidden(true)
-            Text(card.title)
+            Button {
+                var settings = model.coordinator.settings
+                var cards = settings.persistentCards
+                if cards.remove(card) == nil { cards.insert(card) }
+                settings.persistentCards = cards
+                model.coordinator.updateSettings(settings)
+            } label: {
+                Image(systemName: model.coordinator.settings.persistentCards.contains(card) ? "pin.fill" : "pin")
+            }
+            .help("Toggle visibility without Tab")
+            .accessibilityLabel("Keep \(card.title) visible")
+            Text(card.title).lineLimit(1).minimumScaleFactor(0.8)
             Spacer(minLength: 4)
             Picker("Position of \(card.title)", selection: placement(for: card)) {
                 Text("Automatic").tag(OverlayRail.automatic)

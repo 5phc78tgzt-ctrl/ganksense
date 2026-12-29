@@ -1,0 +1,109 @@
+import Foundation
+import Testing
+@testable import CompanionCore
+
+private func laneGame() throws -> LiveGameSnapshot {
+    try decodeSnapshot(json: """
+        {"gameData":{"mapNumber":11,"gameMode":"CLASSIC","gameTime":410},
+         "activePlayer":{"riotId":"local#1","championStats":{"maxHealth":1000,"currentHealth":910}},
+         "allPlayers":[{"riotId":"local#1","team":"ORDER","position":"UTILITY","level":7,"items":[{"itemID":3157,"slot":2}]},
+                       {"riotId":"enemy#2","team":"CHAOS","position":"UTILITY","level":6},
+                       {"riotId":"jg#3","team":"CHAOS","position":"JUNGLE","championName":"Vi"}]}
+        """)
+}
+
+@Test func lanePressureUsesHealthLevelAndManualDanger() throws {
+    var game = try laneGame()
+    var notes = LaneNotebook()
+    func guide() throws -> LaneGuide {
+        let result = notes.guide(game, lead: nil, jungler: nil, objective: "Dragon", support: true)
+        return try #require(result)
+    }
+    let initial = try guide()
+    #expect(initial.stance == "Look for pressure")
+    #expect(initial.wards.first?.contains("Dragon") == true)
+    notes.mark(.bot, now: 410)
+    let danger = try guide()
+    #expect(danger.caution && danger.wards.first?.contains("tri-brush") == true)
+    game.gameData?.gameTime = 421
+    let past = try guide()
+    #expect(!past.caution && past.notes.first?.contains("11s") == true)
+    game.activePlayer?.championStats?.currentHealth = 220
+    let low = try guide()
+    #expect(low.caution && low.notes.first?.contains("Slot 3") == true)
+    game.allPlayers[0].isDead = true
+    let dead = try guide()
+    #expect(dead.stance == "Reset" && !dead.notes.contains(where: { $0.contains("Zhonya") }))
+    game.allPlayers[0].isDead = false
+    game.allPlayers[0].items = []
+    let sold = try guide()
+    #expect(!sold.notes.contains(where: { $0.contains("Zhonya") }))
+    game.gameData?.mapNumber = 12
+    #expect(notes.guide(game, lead: nil, jungler: nil, objective: nil, support: true) == nil)
+}
+
+@Test func manualPingsRequireAnExplicitMarkAndExpire() throws {
+    var game = try laneGame()
+    var notes = LaneNotebook()
+    func lines(_ t: Double) -> [String] {
+        game.gameData?.gameTime = t
+        return notes.guide(game, lead: nil, jungler: nil, objective: nil, support: false)?.notes ?? []
+    }
+    #expect(lines(410).isEmpty)
+    notes.mark(.missing, now: 410)
+    notes.mark(.ward, now: 410)
+    #expect(lines(414).count == 2)
+    #expect(lines(415).first?.contains("Ping missing") == true)
+    #expect(lines(417).count == 1)
+    notes.mark(.missing, now: 418)
+    #expect(lines(419).isEmpty)
+    notes.mark(.missing, now: 420)
+    #expect(lines(450).isEmpty)
+    notes.mark(.bot, now: 450)
+    #expect(lines(440).isEmpty)
+}
+
+@Test func clickOnlyPinsOnFreshDownAndSettingsRememberEachChoice() throws {
+    var click = CardClick()
+    #expect(click.sample(pressed: true, over: .nextBuy) == nil)
+    #expect(click.sample(pressed: false, over: nil) == nil)
+    #expect(click.sample(pressed: true, over: nil) == nil)
+    #expect(click.sample(pressed: true, over: .jungler) == nil)
+    #expect(click.sample(pressed: false, over: .jungler) == nil)
+    #expect(click.sample(pressed: true, over: .jungler) == .jungler)
+    #expect(click.sample(pressed: true, over: .jungler) == nil)
+    var s = Settings()
+    #expect(s.persistentCards == [.vision, .jungler, .nextBuy])
+    s.persistentCards = [.goal, .shopping]
+    let copy = try JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(s))
+    #expect(copy.persistentCards == [.goal, .shopping] && copy.pinGoal)
+    #expect(copy.clickToPin && !copy.laneShortcuts)
+}
+
+@Test func junglerUsesOnlyParticipatingEventsAndGameClock() throws {
+    var game = try laneGame()
+    var tracker = JunglerTracker()
+    game.events = [.init(id: 1, name: "DragonKill", time: 409, killer: "jg#3")]
+    let observation = tracker.update(game)
+    let line = try #require(observation)
+    #expect(line.detail == "6:49 · 1s ago" && line.laneEvent == 409)
+    game.gameData?.gameTime = 510
+    #expect(tracker.update(game) == nil)
+}
+
+@Test func supportNamesOnlyLivingChampionsAndPrioritizesPeelUnderPressure() throws {
+    var game = try laneGame()
+    var marks = LaneNotebook()
+    game.allPlayers.append(Player(championName: "Jinx", team: .order, summonerName: "Partner", position: "BOTTOM"))
+    game.allPlayers.append(Player(championName: "Ashe", team: .chaos, summonerName: "Opponent", position: "BOTTOM"))
+    func focus() -> String {
+        marks.guide(game, lead: nil, jungler: nil, objective: nil, support: true)?.focus ?? ""
+    }
+    #expect(focus().contains("Ashe") && focus().contains("Jinx"))
+    marks.mark(.missing, now: 410)
+    #expect(focus().contains("Peel for Jinx"))
+    game.allPlayers[3].isDead = true
+    #expect(!focus().contains("Jinx"))
+    game.allPlayers[0].position = "TOP"
+    #expect(focus().contains("wave"))
+}

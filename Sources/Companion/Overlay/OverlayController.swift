@@ -34,6 +34,7 @@ final class OverlayController {
     }()
     private let tab = TabWatcher()
     private var tabHeld = false
+    private var click = CardClick()
     private var lastGoalState: GoalState?
 
     private var shown = false
@@ -55,6 +56,8 @@ final class OverlayController {
             AppLog.app.notice("Tab \(held ? "held" : "released", privacy: .public)")
             self.refreshActive()
         }
+        tab.onPointer = { [weak self] in self?.samplePointer() }
+        tab.onMarkLane = { [weak self] mark in self?.coordinator.markLane(mark) }
         tab.onShopChange = { [weak self] in self?.update() }
         tab.onFrontmostChange = { [weak self] in self?.update() }
         observe()
@@ -144,10 +147,13 @@ final class OverlayController {
             collapse()
         }
         // Sample enabled shortcuts only during a foreground game.
+        let pointer = liveVisible && settings.clickToPin
+        let lane = liveVisible && settings.laneShortcuts && c.snapshot?.isHowlingAbyss == false
+        if !pointer || !tab.gameFrontmost { click = CardClick() }
         tab.setActive(preview == .off && liveVisible && TabGate.isActive(
             phase: c.phase, hasActiveSnapshot: TabGate.isActiveSnapshot(c.snapshot),
-            gameFrontmost: tab.gameFrontmost, enabled: settings.showWhileHoldingTab || settings.showShopOverlay),
-            tab: settings.showWhileHoldingTab, shopEnabled: settings.showShopOverlay)
+            gameFrontmost: tab.gameFrontmost, enabled: settings.showWhileHoldingTab || settings.showShopOverlay || lane || pointer),
+            tab: settings.showWhileHoldingTab, shopEnabled: settings.showShopOverlay, lane: lane, pointer: pointer)
 
         if stalled {
             // Let existing alert deadlines expire without replaying them on recovery.
@@ -200,6 +206,7 @@ final class OverlayController {
                 }
                 content.shopping = [heading] + Array(content.shopping.prefix(3))
             }
+            content.guide = c.laneGuide
             detectTriggers(content: content)
             set(\.content, content)
             // Keep the original alert deadlines and trigger history. Returning to League must not replay old alerts.
@@ -224,6 +231,25 @@ final class OverlayController {
             else { reason = "Waiting for live game data" }
             model.overlayDiagnostics.record(.game, reason)
         }
+    }
+
+    /// Only observe the button while the game is foreground and the HUD is visible.
+    /// The nonactivating panels continue to pass all clicks through to League.
+    private func samplePointer() {
+        guard shown, state.active, preview == .off else { click = CardClick(); return }
+        let pressed = NSEvent.pressedMouseButtons & 1 != 0
+        if !pressed { _ = click.sample(pressed: false, over: nil); return }
+        let mouse = NSEvent.mouseLocation
+        for (window, cards) in [(panel, state.rails.main.cards), (otherPanel, state.rails.opposite.cards)]
+        where window.isVisible && window.isOnActiveSpace && window.frame.contains(mouse) {
+            let point = CGPoint(x: mouse.x - window.frame.minX, y: window.frame.maxY - mouse.y)
+            let hit = cards.first { state.bounds[$0]?.contains(point) == true }
+            guard let card = click.sample(pressed: true, over: hit) else { return }
+            state.temporaryPin = state.temporaryPin == card ? nil : card
+            refreshActive()
+            return
+        }
+        _ = click.sample(pressed: true, over: nil)
     }
 
     /// The new Space can become active before the window server reports the final game bounds.
@@ -271,8 +297,11 @@ final class OverlayController {
             if window.isVisible { window.orderOut(nil) }
             return
         }
+        let moved = !window.frame.intersects(stack.frame)
         if window.frame != stack.frame { window.setFrame(stack.frame, display: false) }
-        if !window.isVisible {
+        // One edge can be ordered out or still fading while the other stays visible.
+        // Repair this panel independently of the shared active-state transition.
+        if !window.isVisible || !window.isOnActiveSpace || moved || (state.active && window.alphaValue < 0.99) {
             window.alphaValue = state.active ? 1 : 0
             window.orderFrontRegardless()
         }
@@ -328,6 +357,8 @@ final class OverlayController {
 
     private func resetEdges() {
         lastGoalState = nil
+        state.temporaryPin = nil
+        click = CardClick()
         lastNextID = nil; lastSpikeID = nil; lastJunglerKey = nil
         alertTasks.values.forEach { $0.cancel() }
         alertTasks = [:]; alertTimers = [:]
@@ -350,12 +381,22 @@ final class OverlayController {
         guard shown else { return }
         defer {
             let cards = state.visibleCards
-            let visible = [panel, otherPanel].first { $0.isVisible && $0.isOnActiveSpace && !$0.frame.isEmpty }
-            let display = visible?.screen.flatMap { NSScreen.screens.firstIndex(of: $0) }
-            let suffix = state.active ? display.map { " · Display " + String($0 + 1) } ?? "" : ""
+            let populated = [(panel, state.rails.main), (otherPanel, state.rails.opposite)].filter { !$0.1.cards.isEmpty }
+            let visible = populated.filter { $0.0.isVisible && $0.0.isOnActiveSpace && !$0.0.frame.isEmpty }
+            let display = visible.first?.0.screen.flatMap { NSScreen.screens.firstIndex(of: $0) }
+            let edges = visible.map { pair in
+                switch pair.1.anchor {
+                case .leftUpper: "Left"
+                case .topCenter: "Center"
+                case .rightUpper, .rightMiddle: "Right"
+                }
+            }
+            var suffix = state.active ? display.map { " · Display " + String($0 + 1) } ?? "" : ""
+            if state.active && !edges.isEmpty { suffix += " · " + edges.joined(separator: " + ") }
+            if state.active && visible.count < populated.count { suffix += " · Panel unavailable" }
             model.overlayDiagnostics.record(.game, OverlayDiagnostics.game(
                 moment: state.moment, preset: state.preset, cards: cards, active: state.active,
-                onScreen: visible != nil, preview: preview != .off, tabEnabled: coordinator.settings.showWhileHoldingTab) + suffix)
+                onScreen: !visible.isEmpty, preview: preview != .off, tabEnabled: coordinator.settings.showWhileHoldingTab) + suffix)
         }
         let game = coordinator.snapshot
         let moment = preview != .off ? previewMoment : OverlayMoment.resolve(
@@ -370,13 +411,16 @@ final class OverlayController {
         set(\.order, aram ? settings.aramOrder : settings.riftOrder)
         let full = preview != .off ? !alertsDemo : moment != .alive
         let gold = moment == .tab && full
-        let pinGoal = moment == .alive && settings.pinGoal && state.content.goal != nil
-        if full || pinGoal || !alertTimers.isEmpty {
+        let pinned = settings.persistentCards
+        if let card = state.temporaryPin, !settings.clickToPin || !state.available(card) { state.temporaryPin = nil }
+        let hasPin = state.temporaryPin != nil || pinned.contains { state.available($0) }
+        let marked = state.content.guide?.notes.isEmpty == false
+        if full || hasPin || marked || !alertTimers.isEmpty {
             collapseTask?.cancel(); collapseTask = nil
             var transaction = Transaction()
             transaction.disablesAnimations = !state.active
             withTransaction(transaction) {
-                set(\.pinGoal, pinGoal)
+                set(\.pinned, pinned)
                 set(\.full, full)
                 set(\.showGold, gold)
                 set(\.alerts, alertTimers)
@@ -406,7 +450,7 @@ final class OverlayController {
         var t = Transaction(); t.disablesAnimations = true
         withTransaction(t) {
             set(\.full, false); set(\.showGold, false); set(\.alerts, [:])
-            set(\.pinGoal, false)
+            set(\.pinned, [])
             set(\.rails, OverlayRails())
         }
     }
@@ -498,6 +542,11 @@ final class OverlayController {
                 .init(role: .top, diff: -420, isMe: false), .init(role: .jungle, diff: 610, isMe: false),
                 .init(role: .mid, diff: 350, isMe: true), .init(role: .adc, diff: 80, isMe: false),
                 .init(role: .support, diff: 620, isMe: false)]))
+        if !previewARAM {
+            content.guide = LaneGuide(stance: "Play balanced", reason: "Check the wave before trading",
+                                      wards: ["Bot river brush after a safe push", "Next · bot tri-brush"],
+                                      notes: [], caution: false)
+        }
         Self.applyDebugVariant(to: &content)
         if previewARAM { Self.applyAramPreview(to: &content) }
         if let suggestion = p.suggestion {

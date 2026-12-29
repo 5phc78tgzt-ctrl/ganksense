@@ -7,13 +7,15 @@ public enum OverlayRail: String, Codable, CaseIterable, Sendable {
 
 extension OverlayModule {
     public static func cards(forARAM aram: Bool, order: [Self]) -> [Self] {
-        ordered(order).filter { aram ? $0 != .jungler && $0 != .goal : $0 != .augments }
+        ordered(order).filter { aram ? $0 != .vision && $0 != .jungler && $0 != .goal : $0 != .augments }
     }
 
     /// Upper bounds including the inter-card gap at 1x. The comparison can add a second item-value row.
     fileprivate var height: CGFloat {
         switch self {
-        case .goal, .jungler: 44
+        case .vision: 224
+        case .goal: 44
+        case .jungler: 64
         case .nextBuy: 210
         case .shopping: 114
         case .augments: 156

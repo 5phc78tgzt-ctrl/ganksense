@@ -21,6 +21,22 @@ public struct Settings: Codable, Sendable, Equatable {
     public var tilt: TiltSettings
     public var gameDisplay = ""
     public var showShopOverlay = true
+    public var laneShortcuts = false
+    public var clickToPin = true
+    public var wardAllRoles = false
+    private var pinnedCards = OverlayModule.recommended
+    package var persistentCards: Set<OverlayModule> {
+        get {
+            var cards = pinnedCards
+            if pinGoal { cards.insert(.goal) }
+            return cards
+        }
+        set {
+            pinnedCards = newValue
+            pinGoal = pinnedCards.remove(.goal) != nil
+        }
+    }
+    public var highlightLaneEvents = true
     public var overlayPreset: OverlayPreset = .standard
     public var pinGoal = false
     public var riftOrder: [OverlayModule] = []
@@ -103,6 +119,7 @@ public struct Settings: Codable, Sendable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
+        case pinnedCards, laneShortcuts, clickToPin, wardAllRoles, highlightLaneEvents
         case gameDisplay, showShopOverlay, overlayPreset, riftOrder, aramOrder
         case pinGoal, riftRails, aramRails
         case goal, goalTargets, goalMinutes, tilt, overlayEnabled, overlayCorner, overlayScale, useOPGG
@@ -119,6 +136,11 @@ public struct Settings: Codable, Sendable, Equatable {
         goalTargets = (try? c.decodeIfPresent([String: Double].self, forKey: .goalTargets)) ?? d.goalTargets
         goalMinutes = (try? c.decodeIfPresent([String: Int].self, forKey: .goalMinutes)) ?? d.goalMinutes
         tilt = (try? c.decodeIfPresent(TiltSettings.self, forKey: .tilt)) ?? d.tilt
+        pinnedCards = (try? c.decode(Set<OverlayModule>.self, forKey: .pinnedCards)) ?? OverlayModule.recommended
+        laneShortcuts = (try? c.decode(Bool.self, forKey: .laneShortcuts)) ?? false
+        clickToPin = (try? c.decode(Bool.self, forKey: .clickToPin)) ?? true
+        wardAllRoles = (try? c.decode(Bool.self, forKey: .wardAllRoles)) ?? false
+        highlightLaneEvents = (try? c.decode(Bool.self, forKey: .highlightLaneEvents)) ?? true
         showShopOverlay = (try? c.decode(Bool.self, forKey: .showShopOverlay)) ?? d.showShopOverlay
         gameDisplay = (try? c.decode(String.self, forKey: .gameDisplay)) ?? ""
         overlayPreset = (try? c.decode(OverlayPreset.self, forKey: .overlayPreset)) ?? .standard

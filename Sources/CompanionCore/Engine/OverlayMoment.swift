@@ -5,10 +5,11 @@ public enum OverlayPreset: String, CaseIterable, Codable, Sendable {
 }
 
 public enum OverlayModule: String, CaseIterable, Codable, Sendable {
-    case goal, nextBuy, shopping, augments, damage, spike, jungler, gold
+    case vision, goal, nextBuy, shopping, augments, damage, spike, jungler, gold
 
     public var title: String {
         switch self {
+        case .vision: "Play style and vision"
         case .goal: "Goal"
         case .nextBuy: "Next item"
         case .shopping: "Shopping and components"
@@ -19,6 +20,8 @@ public enum OverlayModule: String, CaseIterable, Codable, Sendable {
         case .gold: "Item value"
         }
     }
+
+    package static let recommended: Set<Self> = [.vision, .jungler, .nextBuy]
 
     public static func ordered(_ saved: [Self]) -> [Self] {
         var seen = Set<Self>()

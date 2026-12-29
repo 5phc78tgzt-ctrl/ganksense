@@ -1,0 +1,182 @@
+import Foundation
+
+/// Local observations are made by the player. The Live Client feed contains no
+/// visibility, player coordinates, ward coordinates or lane occupancy.
+package enum LaneMark: String, CaseIterable, Sendable {
+    case top = "Top", mid = "Mid", bot = "Bot", missing = "Missing", ward = "Ward", clear = "Clear"
+}
+
+package struct LaneGuide: Equatable, Sendable {
+    package let stance: String
+    package let reason: String
+    package let wards: [String]
+    package let notes: [String]
+    package let caution: Bool
+    package let focus: String?
+
+    package init(stance: String, reason: String, wards: [String], notes: [String], caution: Bool, focus: String? = nil) {
+        self.stance = stance
+        self.reason = reason
+        self.wards = wards
+        self.notes = notes
+        self.caution = caution
+        self.focus = focus
+    }
+}
+
+package struct LaneNotebook {
+    private var sighting: (lane: LaneMark, time: Double)?
+    private var missing: Double?
+    private var ward: Double?
+
+    package init() {}
+
+    package mutating func mark(_ mark: LaneMark, now: Double) {
+        guard (0.01...86400).contains(now) else { return }
+        switch mark {
+        case .top, .mid, .bot: sighting = (mark, now)
+        case .missing: missing = missing == nil ? now : nil
+        case .ward: ward = now
+        case .clear: self = LaneNotebook()
+        }
+    }
+
+    package mutating func guide(_ game: LiveGameSnapshot, lead: GoldLead?, jungler: JunglerStatus?,
+                                objective: String?, support: Bool) -> LaneGuide? {
+        guard game.isSummonersRift || game.isPracticeTool, let me = game.me,
+              let now = game.gameData?.gameTime, (0.01...86400).contains(now) else { return nil }
+        let role = me.position.flatMap(Role.init(livePosition:))
+        let lane: LaneMark? = switch role {
+        case .top: .top
+        case .mid: .mid
+        case .adc, .support: .bot
+        default: nil
+        }
+        var notes = [String]()
+        var danger = jungler?.laneEvent != nil
+        if let seen = sighting {
+            let age = now - seen.time
+            if age < 0 || age >= 90 || jungler?.isDead == true || (jungler?.eventTime ?? 0) > seen.time {
+                sighting = nil
+            } else {
+                let near = lane == seen.lane && age < 10
+                danger = danger || near
+                notes.append("Your JG mark · \(seen.lane.rawValue) · \(Int(age))s ago" + (near ? " · Check lane" : ""))
+            }
+        }
+        if let start = missing {
+            let age = now - start
+            if age < 0 || age >= 30 { missing = nil }
+            else {
+                notes.append(age < 5 ? "Missing marked · \(Int(age))s" : "Still missing? Ping missing · \(Int(age))s")
+                danger = true
+            }
+        }
+        if let start = ward {
+            if now < start || now - start >= 7 { ward = nil }
+            else { notes.append("Ward marked · Ping enemy vision") }
+        }
+        let stats = game.activePlayer?.championStats
+        var hp: Double?
+        if let health = stats?.currentHealth, let maxHP = stats?.maxHealth, maxHP > 0,
+           health > 0, health <= maxHP { hp = health / maxHP }
+        if !game.localPlayerDead, let hp, hp <= 0.25,
+           let item = me.items.first(where: { $0.itemID == 3157 && (0..<6).contains($0.slot) }) {
+            notes.insert("Zhonya’s · Slot \(item.slot + 1) · Check cooldown", at: 0)
+        }
+        let enemies = game.enemies
+        let opponents = enemies.filter { role != nil && $0.position.flatMap(Role.init(livePosition:)) == role }
+        let opponent = opponents.count == 1 ? opponents.first : nil
+        let allies = game.allies + [me]
+        let fewer = allies.count == 5 && enemies.count == 5 &&
+            allies.filter { !$0.isDead }.count < enemies.filter { !$0.isDead }.count
+        let laneGold = lead?.lane ?? 0
+        let level = me.level > 0 && (opponent?.level ?? 0) > 0 ? me.level - (opponent?.level ?? me.level) : 0
+        let stance: String
+        let reason: String
+        var cautious = true
+        if game.localPlayerDead {
+            stance = "Reset"; reason = "Plan the next safe route after respawn"
+        } else if danger {
+            stance = "Play safe"; reason = "Check your flank before pushing"
+        } else if let hp, hp < 0.4 {
+            stance = "Play safe"; reason = "Low health · Give up exposed trades"
+        } else if fewer || laneGold <= -650 || level < 0 {
+            stance = "Play safe"
+            reason = fewer ? "Fewer allies alive · Wait for help" :
+                (level < 0 ? "Down a level · Avoid extended trades" : "Behind in lane item value")
+        } else if now < 840, let hp, hp >= 0.75, opponent != nil, laneGold >= 650 || level > 0 {
+            stance = "Look for pressure"
+            reason = "Lane advantage · Trade only with vision and backup"
+            cautious = false
+        } else {
+            stance = "Play balanced"; reason = "Check the wave and vision before trading"
+            cautious = false
+        }
+        let wards: [String]
+        if !support { wards = [] }
+        else if cautious {
+            let cover = me.team == .order ? "own bot tri-brush" : "own bot jungle entrance"
+            wards = [now < 840 ? "Defend · " + cover : "Defend · jungle exit near your tower",
+                     "Next · nearest lane brush from safety"]
+        } else if let objective {
+            wards = [objective + " · pit entrance with allies",
+                     objective == "Baron" ? "Next · upper river pixel brush" : "Next · lower river pixel brush"]
+        } else if now < 90 {
+            wards = ["Watch your bot jungle entrance", "Next · bot river brush after the wave"]
+        } else if now < 840 {
+            wards = ["Bot river brush after a safe push",
+                     me.team == .order ? "Next · bot tri-brush behind you" : "Next · bot lane brush near your tower"]
+        } else {
+            wards = ["River entrance on your team's side", "Next · objective approach with allies"]
+        }
+        let focus: String?
+        if game.localPlayerDead {
+            focus = nil
+        } else {
+            func alive(_ team: [Player], _ target: Role) -> Player? {
+                let found = team.filter { !$0.isDead && !$0.championName.isEmpty &&
+                    $0.position.flatMap(Role.init(livePosition:)) == target }
+                return found.count == 1 ? found.first : nil
+            }
+            switch role {
+            case .support:
+                let bot = alive(game.allies, .adc)
+                let carries = game.allies.filter { !$0.isDead && !$0.championName.isEmpty }
+                let carry = carries.max { ($0.scores.kills, $0.level) < ($1.scores.kills, $1.level) }
+                let protect = (now < 840 ? bot : nil) ?? carry
+                let enemy = alive(enemies, .adc)
+                if now < 840 && bot == nil {
+                    focus = "Wait for your carry before engaging"
+                } else if let protect {
+                    if !cautious, let enemy, now < 840 {
+                        focus = "Pressure \(enemy.championName) only if \(protect.championName) can follow"
+                    } else {
+                        focus = "Peel for \(protect.championName) · Save control for divers"
+                    }
+                } else { focus = "Regroup before contesting vision" }
+            case .adc:
+                focus = cautious ? "Farm from cover · Keep your escape" : "Hit the closest safe target · Stay in peel range"
+            case .jungle:
+                if let objective { focus = "\(objective) soon · Check lane priority and Smite" }
+                else { focus = cautious ? "Trade camps on the safe side" : "Check wave setup before a gank" }
+            case .mid:
+                focus = cautious ? "Hold the wave near tower · Cover one flank" : "Push first, then move with your jungler"
+            case .top:
+                focus = cautious ? "Keep the wave on your side · Save escape" : "Build a slow push before a reset"
+            case nil: focus = nil
+            }
+        }
+        return LaneGuide(stance: stance, reason: reason, wards: wards, notes: notes, caution: cautious, focus: focus)
+    }
+}
+
+/// A press that began outside the panel or before activation must never pin a card.
+package struct CardClick {
+    private var down = true
+    package init() {}
+    package mutating func sample(pressed: Bool, over card: OverlayModule?) -> OverlayModule? {
+        defer { down = pressed }
+        return pressed && !down ? card : nil
+    }
+}

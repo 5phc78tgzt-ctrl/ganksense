@@ -19,6 +19,11 @@ final class TabWatcher {
     private var shop = ShopShortcut()
     var shopOpen: Bool { shop.open }
     var onShopChange: (() -> Void)?
+    var onMarkLane: ((LaneMark) -> Void)?
+    var onPointer: (() -> Void)?
+    private var lastLaneKey: Int?
+    private var watchLane = false
+    private var watchPointer = false
 
     private var timer: Timer?
     private var filter = TabHoldFilter()
@@ -60,12 +65,15 @@ final class TabWatcher {
     }
 
     /// starts or stops sampling. stopping drops the held state at once (reported through `onchange`).
-    func setActive(_ active: Bool, tab: Bool, shopEnabled: Bool) {
+    func setActive(_ active: Bool, tab: Bool, shopEnabled: Bool, lane: Bool, pointer: Bool) {
         if watchTab != tab {
             watchTab = tab
             filter.reset()
             report(false)
         }
+        watchLane = active && lane
+        watchPointer = active && pointer
+        if !watchLane { lastLaneKey = nil }
         watchShop = active && shopEnabled
         if !watchShop { shop = ShopShortcut() }
         if active {
@@ -93,6 +101,21 @@ final class TabWatcher {
             gameFrontmost = false
             onFrontmostChange?()
             return
+        }
+        if watchPointer && !simulate { onPointer?() }
+        if watchLane && !simulate {
+            let flags = CGEventSource.flagsState(.combinedSessionState)
+            var key: Int?
+            if flags.intersection([.maskCommand, .maskAlternate, .maskControl, .maskShift]) == .maskAlternate {
+                key = [kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_S, kVK_ANSI_H, kVK_ANSI_0].firstIndex {
+                    CGEventSource.keyState(.combinedSessionState, key: CGKeyCode($0))
+                }
+            }
+            if let key, lastLaneKey != key {
+                let marks: [LaneMark] = [.top, .mid, .bot, .missing, .ward, .clear]
+                onMarkLane?(marks[key])
+            }
+            lastLaneKey = key
         }
         if watchShop && !simulate {
             func down(_ key: Int) -> Bool {

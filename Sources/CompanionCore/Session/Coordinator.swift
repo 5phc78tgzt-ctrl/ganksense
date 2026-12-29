@@ -39,6 +39,21 @@ public final class Coordinator {
     public private(set) var spikeAlerts: [SpikeAlert] = []
     /// informational enemy-jungler line (coarse, changes rarely); nil when unknown, stale or disabled.
     public private(set) var jungler: JunglerStatus?
+    package private(set) var laneGuide: LaneGuide?
+
+    package func markLane(_ mark: LaneMark) {
+        guard phase == .inGame, liveStatus == .connected, let game = session, let snapshot,
+              snapshot.isSummonersRift || snapshot.isPracticeTool, let now = snapshot.gameData?.gameTime else { return }
+        game.laneNotebook.mark(mark, now: now)
+        updateLaneGuide(game, snapshot)
+    }
+
+    private func updateLaneGuide(_ game: GameSession, _ s: LiveGameSnapshot) {
+        let support = settings.wardAllRoles || s.me?.position.flatMap(Role.init(livePosition:)) == .support
+        let objective: String? = nil
+        let next = game.laneNotebook.guide(s, lead: goldLead, jungler: jungler, objective: objective, support: support)
+        if laneGuide != next { laneGuide = next }
+    }
     /// item gold lead for the tab card; nil when disabled, unsupported or unknown. assigned only on change.
     public private(set) var goldLead: GoldLead?
     public private(set) var tilt: TiltStatus?
@@ -244,7 +259,8 @@ public final class Coordinator {
         persist { store in await store.save(s) }
         if old.tilt != s.tilt { evaluateTilt() }
         if old.showJunglerLine != s.showJunglerLine, !s.showJunglerLine { jungler = nil }
-        if old.showGoldLead != s.showGoldLead, let game = session, snapshot != nil { recompute(game) }
+        if old.showGoldLead != s.showGoldLead || old.wardAllRoles != s.wardAllRoles ||
+            old.showJunglerLine != s.showJunglerLine || old.highlightLaneEvents != s.highlightLaneEvents, let game = session, snapshot != nil { recompute(game) }
         if old.goal != s.goal || old.goalTargets != s.goalTargets || old.goalMinutes != s.goalMinutes, let game = session {
             game.goalLatched = nil
             game.goalBefore = nil
@@ -648,10 +664,11 @@ private extension Coordinator {
         advisor.inGame(s, env: adviceEnv)
         if let engine { updateBuildOutputs(game, snapshot: s, engine: engine) }
         // independent of the engine; assign only on change so an unchanged line never invalidates observers.
-        let line = settings.showJunglerLine && !s.isHowlingAbyss ? game.jungler.update(s) : nil
+        let line = settings.showJunglerLine && !s.isHowlingAbyss ? game.jungler.update(s, highlight: settings.highlightLaneEvents) : nil
         if line != jungler { jungler = line }
         let lead = settings.showGoldLead ? GoldLead.compute(snapshot: s, catalog: itemCatalog) : nil
         if lead != goldLead { goldLead = lead }
+        updateLaneGuide(game, s)
         updateGoal(game)
     }
 
@@ -770,6 +787,7 @@ private extension Coordinator {
         suggestion = nil
         threat = nil
         jungler = nil
+        laneGuide = nil
         goldLead = nil
         baseBuild = nil
         augments = []
