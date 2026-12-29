@@ -31,6 +31,8 @@ public final class Coordinator {
     public private(set) var phase: AppPhase = .asleep
     /// latest *ready* snapshot of the current game (never a loading-screen payload); nil outside a game.
     public private(set) var snapshot: LiveGameSnapshot?
+    /// The API is answering but the local player cannot be identified safely.
+    public private(set) var waitingForPlayer = false
     public private(set) var suggestion: BuildSuggestion?
     public private(set) var threat: ThreatProfile?
     /// live goal badge; after the game, the final (latched) result until the next game starts.
@@ -62,10 +64,18 @@ public final class Coordinator {
     public private(set) var championCatalog: ChampionCatalog?
     /// last champ select pick/role read from the client.
     public private(set) var champSelectInfo: ChampSelectInfo?
-    /// base build in use for the current game (op.gg or template).
-    public private(set) var baseBuild: BaseBuild?
-    /// howling abyss only: the champion's best augments from op.gg; empty until fetched, or when unknown.
-    public private(set) var augments: [AramAugment] = []
+    // A provider can finish while the roster is incomplete. Keep the results for this
+    // session without publishing stale advice or issuing duplicate requests on recovery.
+    private var cachedBuild: BaseBuild?
+    private var cachedAugments: [AramAugment] = []
+    public private(set) var baseBuild: BaseBuild? {
+        get { snapshot == nil ? nil : cachedBuild }
+        set { cachedBuild = newValue }
+    }
+    public private(set) var augments: [AramAugment] {
+        get { snapshot == nil ? [] : cachedAugments }
+        set { cachedAugments = newValue }
+    }
     /// when the current queue started (from the client's time in queue); nil outside matchmaking and ready checks.
     public private(set) var queueStartedAt: Date?
     /// the client's queue time estimate in whole seconds.
@@ -216,6 +226,25 @@ public final class Coordinator {
         reconcile()
     }
 
+    public private(set) var itemQueue = [ItemRef]()
+    public private(set) var itemOptions = [ItemRef]()
+
+    /// A match-local shopping list. Only legal candidates from the current engine can be pinned.
+    public func queueItem(_ id: Int) {
+        guard let item = itemOptions.first(where: { $0.id == id }), itemQueue.count < 6,
+              !itemQueue.contains(item), let game = session, snapshot != nil else { return }
+        game.shopper = snapshot?.me
+        game.shoppingList.append(item.id)
+        recompute(game)
+    }
+
+    public func removeItem(_ id: Int) {
+        guard let game = session else { return }
+        game.shoppingList.removeAll { $0 == id }
+        suggestion = nil
+        recompute(game)
+    }
+
     public func setGoal(_ goal: Goal?) {
         var s = settings
         s.goal = goal
@@ -238,7 +267,7 @@ public final class Coordinator {
         if old.goal != s.goal || old.goalTargets != s.goalTargets || old.goalMinutes != s.goalMinutes, let game = session {
             game.goalLatched = nil
             game.goalBefore = nil
-            updateGoal(game)
+            if snapshot != nil { updateGoal(game) }
         }
     }
 
@@ -356,7 +385,7 @@ private extension Coordinator {
         }
         // crash or quit mid-game: keep the game, hide the overlay, wait for reconnect or the client.
         game.suspended = true
-        snapshot = nil
+        clearPlayerOutputs()
     }
 
     /// starts and stops the loops for the current process and client state, then derives the phase.
@@ -468,6 +497,7 @@ private extension Coordinator {
     func stopLiveLoop() {
         liveTask?.cancel()
         liveTask = nil
+        if waitingForPlayer { waitingForPlayer = false }
         liveResponding = false
         notRunningStreak = 0
     }
@@ -523,8 +553,13 @@ private extension Coordinator {
 
 
 private extension Coordinator {
-    func handleNotReady() {
+    func handleNotReady(missingPlayer: Bool = false) {
         notRunningStreak = 0
+        if !waitingForPlayer, missingPlayer || snapshot != nil {
+            waitingForPlayer = true
+            // Keep the game clock, trusted session snapshot, and event history intact.
+            clearPlayerOutputs()
+        }
         guard !liveResponding else { return }
         liveResponding = true
         reconcile()
@@ -548,12 +583,17 @@ private extension Coordinator {
 
     func handleSnapshot(_ s: LiveGameSnapshot) {
         notRunningStreak = 0
-        let clock = (s.gameData?.gameTime ?? 0) > 0
-        if clock != gameClockRunning { gameClockRunning = clock }
-        guard s.isReady, let me = s.me else {
+        guard s.isReady, let gameTime = s.gameData?.gameTime, let me = s.me else {
+            handleNotReady(missingPlayer: s.isReady && s.hasLiveFeatures)
+            return
+        }
+        if session?.isTruncatedRoster(s, gameTime: gameTime) == true {
             handleNotReady()
             return
         }
+        let clock = gameTime > 0
+        if clock != gameClockRunning { gameClockRunning = clock }
+        if waitingForPlayer { waitingForPlayer = false }
         // summoner's rift, the practice tool and howling abyss only: other modes (arena, custom maps) get no session.
         // only summoner's rift is recorded (goal result, death review, history entry).
         guard s.hasLiveFeatures else {
@@ -562,7 +602,6 @@ private extension Coordinator {
             reconcile()
             return
         }
-        let gameTime = s.gameData?.gameTime ?? 0
         guard let game = trackedSession(for: s, me: me, gameTime: gameTime) else { return }
         game.ingest(s, gameTime: gameTime)
         liveResponding = true
@@ -580,6 +619,9 @@ private extension Coordinator {
         if let game = session {
             if game.continues(roster: roster, gameTime: gameTime) { return game }
             finalize()
+            // a game was still running, so this is the next one and not the post-game screen, even with the same
+            // players (a practice tool reset, a restarted custom game).
+            finishedLatch = false
         }
         if finishedLatch, roster == lastFinishedRoster { return nil }
         finishedLatch = false
@@ -643,10 +685,31 @@ private extension Coordinator {
                                        gameTime: gameTime, classifier: engine.classifier)
         ensureBaseBuild(game, snapshot: s, engine: engine)
         ensureAugments(game, snapshot: s, engine: engine)
-        suggestion = engine.suggest(snapshot: s, base: game.base, previous: suggestion)
         let alerts = game.spikes.update(s, catalog: engine.catalog)
         game.logSpikes(alerts, at: gameTime)
         enqueueSpikes(alerts)
+        // A missing inventory must not consume queued items or show a starter build.
+        guard let me = s.me, me.hasInventory else {
+            suggestion = nil
+            itemQueue = []
+            itemOptions = []
+            return
+        }
+        var options = [ItemRef]()
+        if game.shopper?.matchesPlayer(me) == true {
+            let owned = Set(me.items.map(\.itemID))
+            game.shoppingList.removeAll { owned.contains($0) }
+        } else {
+            game.shoppingList = []
+            game.shopper = nil
+        }
+        suggestion = engine.suggest(snapshot: s, base: game.base, previous: suggestion,
+                                    queue: game.shoppingList, choices: &options)
+        // Re-check the current inventory, conflicts and build. Never display an unavailable pick.
+        let queue = game.shoppingList.compactMap { id in options.first { $0.id == id } }
+        if itemQueue != queue { itemQueue = queue }
+        game.shoppingList = queue.map(\.id)
+        if options != itemOptions { itemOptions = options }
     }
 
     func updateGoal(_ game: GameSession) {
@@ -746,15 +809,22 @@ private extension Coordinator {
 
     func clearLiveOutputs() {
         if gameClockRunning { gameClockRunning = false }
-        advisor.reset()
         scout.clearData()
+        clearPlayerOutputs()
+        baseBuild = nil
+        augments = []
+    }
+
+    func clearPlayerOutputs() {
+        itemQueue = []
+        itemOptions = []
+        advisor.reset()
         snapshot = nil
+        goalProgress = nil
         suggestion = nil
         threat = nil
         jungler = nil
         goldLead = nil
-        baseBuild = nil
-        augments = []
         spikeTask?.cancel()
         spikeTask = nil
         spikeQueue = []

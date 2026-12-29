@@ -7,6 +7,17 @@ struct InGameSection: View {
     private var coordinator: Coordinator { model.coordinator }
 
     var body: some View {
+        if coordinator.waitingForPlayer {
+            GlassSection {
+                Label("Waiting for League to identify your champion", systemImage: "hourglass")
+                    .font(.callout)
+            }
+        } else {
+            liveContent
+        }
+    }
+
+    private var liveContent: some View {
         VStack(spacing: 10) {
             if coordinator.snapshot?.isHowlingAbyss != true {
                 GlassSection {
@@ -42,6 +53,32 @@ struct InGameSection: View {
                     Text(coordinator.snapshot == nil ? "Loading game data" : "No build suggestion yet")
                         .font(.callout)
                         .foregroundStyle(Palette.secondaryText)
+                }
+            }
+
+            if !coordinator.itemOptions.isEmpty {
+                GlassSection {
+                    HStack {
+                        CardTitle("Purchase queue")
+                        Spacer()
+                        Menu("Add item") {
+                            ForEach(coordinator.itemOptions, id: \.id) { item in
+                                Button("\(item.name) · \(item.cost)g") { coordinator.queueItem(item.id) }
+                                    .disabled(coordinator.itemQueue.contains(item))
+                            }
+                        }
+                        .fixedSize()
+                        .disabled(coordinator.itemQueue.count >= 6)
+                    }
+                    ForEach(coordinator.itemQueue, id: \.id) { item in
+                        HStack {
+                            Text(item.name).lineLimit(1)
+                            Spacer()
+                            Button("Remove") { coordinator.removeItem(item.id) }
+                        }
+                    }
+                    Text("Local to this match. The first available item leads the overlay.")
+                        .font(.caption).foregroundStyle(Palette.secondaryText)
                 }
             }
 

@@ -133,6 +133,110 @@ private func realSleep(ms: Int) async {
         c.stop()
     }
 
+    @Test func shoppingListSurvivesOnlyTheSameMatchAndPlayer() async throws {
+        let live = ControlledLive()
+        let c = makeCoordinator(live: live)
+        c.start()
+        defer { c.stop() }
+        await c.waitForSettings()
+        let game = try midgame(time: 900)
+        live.set(.snap(game))
+        c.leagueProcessChanged(clientRunning: false, gameRunning: true)
+        try #require(await eventually { !c.itemOptions.isEmpty && c.snapshot != nil })
+        let pick = try #require(c.itemOptions.last)
+        c.queueItem(pick.id)
+        try #require(c.itemQueue == [pick])
+        var missing = game
+        missing.activePlayer = nil
+        var noClock = game
+        noClock.gameData = try decodeSnapshot(json: #"{"gameData":{"gameMode":"CLASSIC","mapNumber":11}}"#).gameData
+        var shortRoster = game
+        shortRoster.allPlayers.removeLast()
+        for pause in [ScriptedLive.Item.notReady, .snap(missing), .snap(noClock), .snap(shortRoster)] {
+            live.set(pause)
+            try #require(await eventually { c.waitingForPlayer })
+            #expect(c.gameClockRunning && c.records.isEmpty)
+            #expect(c.itemQueue.isEmpty && c.itemOptions.isEmpty)
+            live.set(.snap(game))
+            try #require(await eventually { c.snapshot == game })
+            #expect(c.itemQueue == [pick])
+            #expect(c.suggestion?.next == pick)
+        }
+        var purchased = game
+        let index = try #require(game.allPlayers.firstIndex { $0 == game.me })
+        var gap = game
+        gap.allPlayers[index].hasInventory = false
+        gap.allPlayers[index].items = []
+        live.set(.snap(gap))
+        try #require(await eventually { c.snapshot == gap })
+        #expect(c.suggestion == nil && c.itemQueue.isEmpty && c.itemOptions.isEmpty)
+        live.set(.snap(game))
+        try #require(await eventually { c.snapshot == game })
+        #expect(c.itemQueue == [pick] && c.suggestion?.next == pick)
+        purchased.allPlayers[index].items.append(PlayerItem(itemID: pick.id))
+        live.set(.snap(purchased))
+        try #require(await eventually { c.snapshot == purchased })
+        #expect(c.itemQueue.isEmpty)
+        live.set(.snap(game))
+        try #require(await eventually { c.snapshot == game })
+        c.queueItem(pick.id)
+        #expect(!c.itemQueue.isEmpty)
+        var changed = game
+        changed.allPlayers[index].riotId = "Other#EUW"
+        changed.activePlayer = ActivePlayer(riotId: "Other#EUW")
+        live.set(.snap(changed))
+        try #require(await eventually { c.snapshot == changed })
+        #expect(c.itemQueue.isEmpty)
+        live.set(.snap(game))
+        try #require(await eventually { c.snapshot == game })
+        c.queueItem(pick.id)
+        #expect(!c.itemQueue.isEmpty)
+        live.set(.snap(try midgame(time: 450)))
+        try #require(await eventually { c.snapshot?.gameData?.gameTime == 450 })
+        #expect(c.itemQueue.isEmpty)
+    }
+
+    @Test func missingDeadlineScoreDoesNotOverwriteTheLastReadingOrLatchAFailure() async throws {
+        let before = goalSnapshot(time: 599, cs: 69)
+        var gap = goalSnapshot(time: 600)
+        let partial = try decodeSnapshot(json: """
+        {"allPlayers":[{"championName":"Jinx","team":"ORDER","summonerName":"poopdog#swag","scores":{"kills":1}}]}
+        """)
+        gap.allPlayers[0] = try #require(partial.allPlayers.first)
+        let after = goalSnapshot(time: 601, cs: 71)
+        let end = goalSnapshot(time: 620, cs: 76, events: [GameEvent(id: 1, name: "GameEnd", time: 620)])
+        let c = makeCoordinator(live: ScriptedLive([.snap(before), .snap(gap), .snap(after), .snap(end)]))
+        c.start()
+        defer { c.stop() }
+        await c.waitForSettings()
+        c.setGoal(Goal(preset: .csAt10, target: 70))
+        c.leagueProcessChanged(clientRunning: false, gameRunning: true)
+        try #require(await eventually { c.records.count == 1 })
+        let result = try #require(c.records.first?.goalResult)
+        #expect(result.current == 70)
+        #expect(result.state == .achieved)
+    }
+
+    @Test func onlyAnEstablishedFullRosterCanBeTemporarilyTruncated() throws {
+        let game = try midgame(time: 900)
+        let session = GameSession(id: "test", startDate: sampleRecord().date, champion: "Jinx",
+                                  role: .adc, rosterKey: Coordinator.rosterKey(game), gameTime: 900)
+        session.ingest(game, gameTime: 900)
+        var partial = game
+        partial.allPlayers.removeLast()
+        #expect(session.isTruncatedRoster(partial, gameTime: 901))
+        #expect(!session.isTruncatedRoster(partial, gameTime: 0))
+        var other = partial
+        other.allPlayers[1].riotId = "Other#EUW"
+        #expect(!session.isTruncatedRoster(other, gameTime: 901))
+        other = partial
+        other.gameData?.gameMode = "PRACTICETOOL"
+        #expect(!session.isTruncatedRoster(other, gameTime: 901))
+        session.ingest(partial, gameTime: 902)
+        partial.allPlayers.removeLast()
+        #expect(!session.isTruncatedRoster(partial, gameTime: 903))
+    }
+
     @Test func crashAndReconnectKeepsOneGame() async throws {
         let live = ControlledLive()
         let client = FakeClient()
@@ -217,6 +321,111 @@ private func realSleep(ms: Int) async {
         c.stop()
     }
 
+    @Test func ambiguousIdentityWaitsInsteadOfStartingOrRecordingAGame() async throws {
+        var ambiguous = try midgame(time: 900)
+        let duplicate = try #require(ambiguous.me)
+        ambiguous.allPlayers.append(duplicate)
+        #expect(ambiguous.isReady && ambiguous.me == nil)
+        let live = ControlledLive()
+        live.set(.snap(ambiguous))
+        let c = makeCoordinator(live: live)
+        defer { c.stop() }
+        c.leagueProcessChanged(clientRunning: false, gameRunning: true)
+        try #require(await eventually { c.waitingForPlayer })
+        #expect(c.phase == .inGame && c.snapshot == nil)
+        c.leagueProcessChanged(clientRunning: false, gameRunning: false)
+        #expect(!c.waitingForPlayer)
+        #expect(c.records.isEmpty)
+    }
+
+    @Test func missingActivePlayerHidesAdviceAndResumesTheSameGame() async throws {
+        let live = ControlledLive()
+        let c = makeCoordinator(live: live)
+        c.start()
+        defer { c.stop() }
+        await c.waitForSettings()
+        c.setGoal(Goal(preset: .totalDeaths, target: 5))
+        let known = try midgame(time: 900)
+        live.set(.snap(known))
+        c.leagueProcessChanged(clientRunning: false, gameRunning: true)
+        try #require(await eventually { c.suggestion != nil && c.goalProgress != nil })
+        let build = try #require(c.baseBuild)
+        #expect(c.threat != nil)
+
+        // The API is answering, but there is no reliable local identity in this poll.
+        var missing = known
+        missing.activePlayer = nil
+        missing.gameData?.gameTime = 920
+        missing.events.append(GameEvent(id: 88, name: "GameEnd", time: 920, result: "Lose"))
+        let before = live.calls
+        live.set(.snap(missing))
+        try #require(await eventually { live.calls >= before + 3 })
+        #expect(c.waitingForPlayer && c.snapshot == nil)
+        #expect(c.suggestion == nil && c.threat == nil && c.baseBuild == nil)
+        #expect(c.goalProgress == nil && c.goldLead == nil && c.jungler == nil)
+        #expect(c.spikeAlerts.isEmpty && c.augments.isEmpty)
+        #expect(c.phase == .inGame && c.gameClockRunning)
+        #expect(c.records.isEmpty)
+        c.setGoal(Goal(preset: .totalDeaths, target: 4))
+        #expect(c.goalProgress == nil)
+
+        // A partial replay lacks the first death. Keep it from the trusted snapshot.
+        var end = try midgame(time: 960, ended: true)
+        end.events.removeAll { $0.id == 3 }
+        live.set(.snap(end))
+        try #require(await eventually { c.snapshot == end && c.suggestion != nil })
+        #expect(!c.waitingForPlayer && c.baseBuild == build)
+        #expect(c.goalProgress != nil)
+        live.set(.notRunning)
+        try #require(await eventually { c.records.count == 1 })
+        let record = try #require(c.records.first)
+        #expect(record.deaths.map(\.id) == [3, 7])
+        #expect(record.win == true && record.durationSec == 960)
+    }
+
+    @Test func lateBuildAndAugmentsStayHiddenUntilIdentityRecovers() async throws {
+        @MainActor final class DelayedBuilds: BaseBuildSource {
+            var requests = 0
+            var released = false
+            func waitForRelease() async {
+                requests += 1
+                while !released && !Task.isCancelled { try? await Task.sleep(for: .milliseconds(1)) }
+            }
+            func baseBuild(championID: String, role: Role, aram: Bool) async -> BaseBuild? {
+                await waitForRelease()
+                return BaseBuild(champion: championID, role: role, starter: [], core: [3031], boots: nil,
+                                 situational: [], source: .opgg, patch: "test")
+            }
+            func augments(championKey: Int) async -> [AramAugment] {
+                await waitForRelease()
+                return [AramAugment(id: 1, name: "Example", tier: 1, performance: 80)]
+            }
+        }
+
+        let live = ControlledLive()
+        let provider = DelayedBuilds()
+        let c = Coordinator(store: makeTempStore(), dataDragon: nil, makeClient: { nil }, live: live,
+                            buildSource: provider, clock: FastClock())
+        c.start()
+        defer { c.stop() }
+        await c.waitForSettings()
+        c.updateSettings(Settings(useOPGG: true))
+        var aram = try midgame(time: 900)
+        aram.gameData?.mapNumber = 12
+        live.set(.snap(aram))
+        c.leagueProcessChanged(clientRunning: false, gameRunning: true)
+        try #require(await eventually { provider.requests == 2 })
+        live.set(.notReady)
+        try #require(await eventually { c.waitingForPlayer })
+        let before = live.calls
+        provider.released = true
+        try #require(await eventually { live.calls >= before + 5 })
+        #expect(c.baseBuild == nil && c.augments.isEmpty && c.snapshot == nil)
+        live.set(.snap(aram))
+        try #require(await eventually { c.baseBuild?.source == .opgg && c.augments.first?.id == 1 })
+        #expect(!c.waitingForPlayer && provider.requests == 2)
+    }
+
     @Test func arenaGetsNoSession() async throws {
         var arena = try midgame(time: 900)
         arena.gameData?.gameMode = "CHERRY"
@@ -228,6 +437,7 @@ private func realSleep(ms: Int) async {
         #expect(await eventually { c.itemCatalog != nil })
         c.leagueProcessChanged(clientRunning: false, gameRunning: true)
         #expect(await eventually { live.calls >= 5 })
+        #expect(!c.waitingForPlayer)
         #expect(c.snapshot == nil && c.suggestion == nil)
         c.stop()
     }
@@ -258,6 +468,21 @@ private func realSleep(ms: Int) async {
         #expect(c.records.isEmpty)
         #expect(c.pendingReview == nil)
         #expect(c.goalProgress == nil)
+        c.stop()
+    }
+
+    @Test func aRestartedClockWithTheSamePlayersIsANewGame() async throws {
+        let live = ControlledLive()
+        live.set(.snap(try midgame(time: 900)))
+        let c = makeCoordinator(live: live)
+        c.start()
+        #expect(await eventually { c.itemCatalog != nil })
+        c.leagueProcessChanged(clientRunning: false, gameRunning: true)
+        #expect(await eventually { c.snapshot?.gameData?.gameTime == 900 })
+        live.set(.snap(try midgame(time: 5)))
+        #expect(await eventually { c.snapshot?.gameData?.gameTime == 5 })
+        #expect(c.phase == .inGame)
+        #expect(c.records.count == 1)
         c.stop()
     }
 

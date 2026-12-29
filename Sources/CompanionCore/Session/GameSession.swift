@@ -21,6 +21,8 @@ final class GameSession {
     /// enemy power spikes seen live, for the death-cause estimate.
     var spikeLog: [GameContext.Spike] = []
     var jungler = JunglerTracker()
+    var shoppingList: [Int] = []
+    var shopper: Player?
     var base: BaseBuild?
     var baseFetch: Task<Void, Never>?
     var augmentsRequested = false
@@ -43,13 +45,34 @@ final class GameSession {
         rosterKey == roster && gameTime >= lastGameTime - Self.gameTimeRewindTolerance
     }
 
+    /// A reconnect can briefly drop a row from an established 5v5 game. A rewind, a new
+    /// player, or a switch to practice must still be allowed to start another session.
+    func isTruncatedRoster(_ s: LiveGameSnapshot, gameTime: Double) -> Bool {
+        guard !ended, s.isRecordable, s.allPlayers.count < 10, let last = lastSnapshot,
+              last.allPlayers.count == 10, last.gameData?.gameMode == s.gameData?.gameMode,
+              gameTime >= lastGameTime - Self.gameTimeRewindTolerance else { return false }
+        return s.allPlayers.allSatisfy { player in last.allPlayers.contains(where: player.matchesPlayer) }
+    }
+
     /// takes a ready summoner's rift snapshot of this game: deaths are keyed by event id, so replays never double-count.
     func ingest(_ s: LiveGameSnapshot, gameTime: Double) {
         suspended = false
         lastSnapshot = s
         lastGameTime = gameTime
-        for death in DeathRecorder.deaths(in: s) where deaths[death.id] == nil {
-            deaths[death.id] = death
+        for death in DeathRecorder.deaths(in: s) {
+            guard var recorded = deaths[death.id] else {
+                deaths[death.id] = death
+                continue
+            }
+            // A partial roster may not resolve a killer or all assisters until a later poll.
+            // Retain the best attribution for the same event across reconnects and incomplete replays.
+            guard recorded.time == death.time, recorded != death else { continue }
+            if recorded.killer == nil { recorded.killer = death.killer }
+            if death.assisters.count > recorded.assisters.count,
+               recorded.assisters.allSatisfy(death.assisters.contains) {
+                recorded.assisters = death.assisters
+            }
+            deaths[death.id] = recorded
         }
         guard let end = s.events.last(where: { $0.name == "GameEnd" }) else { return }
         ended = true
@@ -72,8 +95,10 @@ final class GameSession {
     func makeRecord(finalSnapshot last: LiveGameSnapshot, goal: Goal?, catalog: ItemCatalog?) -> GameRecord {
         let duration = last.gameData?.gameTime ?? lastGameTime
         let isVoid = duration < Coordinator.voidThreshold
-        let goalResult: GoalProgress? = isVoid ? nil : goalLatched ?? goal.map {
-            GoalTracker.evaluate($0, snapshot: last, catalog: catalog, final: true, before: goalBefore)
+        let goalResult: GoalProgress? = isVoid ? nil : goalLatched ?? goal.flatMap {
+            let result = GoalTracker.evaluate($0, snapshot: last, catalog: catalog, final: true, before: goalBefore)
+            // Missing final metrics neither break nor extend the goal streak.
+            return result.state == .pending ? nil : result
         }
         let sortedDeaths = deaths.values.sorted { ($0.time, $0.id) < ($1.time, $1.id) }
         return GameRecord(id: id, date: startDate, champion: champion, role: role, win: win,
