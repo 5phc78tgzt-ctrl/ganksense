@@ -3,9 +3,16 @@ import Foundation
 /// champion-select advice from op.gg: rune page, spells, skill order, counters, and the lane matchup tip.
 /// requests carry only champion, role, mode (and the opponent champion for the matchup).
 public protocol ChampSelectAdviceSource: Sendable {
+    func aramAdvice(championID: String) async -> ChampionAdvice?
+    func popularRole(championID: String) async -> Role?
     func advice(championID: String, role: Role) async -> ChampionAdvice?
     func matchupTip(championID: String, championName: String, opponentID: String, opponentName: String,
                     role: Role) async -> MatchupTip?
+}
+
+public extension ChampSelectAdviceSource {
+    func aramAdvice(championID: String) async -> ChampionAdvice? { nil }
+    func popularRole(championID: String) async -> Role? { nil }
 }
 
 extension OPGGClient: ChampSelectAdviceSource {
@@ -17,12 +24,38 @@ extension OPGGClient: ChampSelectAdviceSource {
     ]
 
     public func advice(championID: String, role: Role) async -> ChampionAdvice? {
-        let file = cacheFile(championID: championID, name: "\(role.rawValue)_advice")
+        await analysis(championID: championID, role: role, aram: false)
+    }
+
+    public func aramAdvice(championID: String) async -> ChampionAdvice? {
+        await analysis(championID: championID, role: .mid, aram: true)
+    }
+
+    /// The analysis endpoint is role-specific. Estimate role games from the leading page's games / pick rate.
+    /// These requests share the usual per-role cache with the chosen page and subsequent manual overrides.
+    public func popularRole(championID: String) async -> Role? {
+        await withTaskGroup(of: (Role, Double?).self) { group in
+            for role in Role.allCases {
+                group.addTask {
+                    guard !Task.isCancelled,
+                          let page = await self.advice(championID: championID, role: role)?.runes,
+                          page.play > 0, page.pickRate > 0, page.pickRate <= 1 else { return (role, nil) }
+                    return (role, Double(page.play) / page.pickRate)
+                }
+            }
+            var games: [Role: Double] = [:]
+            for await (role, count) in group { games[role] = count }
+            return Role.allCases.filter { games[$0] != nil }.max { (games[$0] ?? 0) < (games[$1] ?? 0) }
+        }
+    }
+
+    private func analysis(championID: String, role: Role, aram: Bool) async -> ChampionAdvice? {
+        let file = cacheFile(championID: championID, name: aram ? "aram_advice" : "\(role.rawValue)_advice2")
         if let cached: ChampionAdvice = Self.readCache(file) { return cached }
         let arguments: [String: Any] = [
             "champion": Self.opggName(championID),
             "position": role.rawValue,
-            "game_mode": "ranked",
+            "game_mode": aram ? "aram" : "ranked",
             "desired_output_fields": Self.adviceFields,
         ]
         guard let text = await fetchText(tool: "lol_get_champion_analysis", arguments: arguments),
@@ -91,8 +124,10 @@ extension OPGGClient: ChampSelectAdviceSource {
             if page.isValid, page.primaryNames.count == 4, page.secondaryNames.count == 2 { runes = page }
         }
 
+        var spellIDs: [Int]?
         var spells: [String] = []
         if let s = data["summoner_spells"].flatMap({ Record(firstOf($0), headers) }), let ids = s["ids"].flatMap(ints) {
+            spellIDs = ids
             spells = ids.compactMap { spellNames[$0] }
             if spells.count != ids.count { spells = s["ids_names"].flatMap(strings) ?? [] }
         }
@@ -118,7 +153,9 @@ extension OPGGClient: ChampSelectAdviceSource {
         }
 
         guard runes != nil || !counters.isEmpty else { return nil }
-        return ChampionAdvice(runes: runes, spellNames: spells, skillMax: skills, counters: counters)
+        var advice = ChampionAdvice(runes: runes, spellNames: spells, skillMax: skills, counters: counters)
+        advice.spellIDs = spellIDs
+        return advice
     }
 
     /// the lane matchup guide is plain json, not the op.gg dsl. `lane_advantage_champion` names the favored

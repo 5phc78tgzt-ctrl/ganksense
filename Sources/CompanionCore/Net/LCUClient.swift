@@ -82,7 +82,7 @@ public final class LCUClient: ClientSource, RunePageWriter, ScoutSource, Matchma
         try await send("GET", path, body: nil)
     }
 
-    private func send(_ method: String, _ path: String, body: Data?) async throws -> (Data, Int) {
+    func send(_ method: String, _ path: String, body: Data?) async throws -> (Data, Int) {
         guard let url = URL(string: "https://127.0.0.1:\(credentials.port)\(path)") else { throw URLError(.badURL) }
         var req = URLRequest(url: url)
         req.httpMethod = method
@@ -107,14 +107,34 @@ public final class LCUClient: ClientSource, RunePageWriter, ScoutSource, Matchma
         let (data, status) = try await get("/lol-champ-select/v1/session")
         if status == 404 { return nil }
         guard (200..<300).contains(status) else { throw HTTPError(status: status) }
-        return Self.decodeChampSelect(data)
+        guard var info = Self.decodeChampSelect(data) else { return nil }
+        if info.isBlind {
+            guard let (flow, code) = try? await get("/lol-gameflow/v1/session"), (200..<300).contains(code),
+                  let map = Self.selectionMap(flow), map == 11 || map == 12 else { return nil }
+            info.mapID = map
+        }
+        return info
     }
 
     /// writes the page into our own "ganksense" rune page and selects it. lists pages and slots fresh on every
     /// call; touches no other page and never deletes (see `RunePageApplier`).
     public func applyRunePage(_ page: RunePage) async -> RuneApplyOutcome {
-        guard let payload = RunePageApplier.payload(for: page),
-              let body = try? JSONEncoder().encode(payload) else { return .invalidPage }
+        await saveRunePage(page, target: .standard)
+    }
+
+    public func prepareLobbyRunes(_ page: RunePage, for pick: LobbyPick) async -> RuneApplyOutcome {
+        await saveRunePage(page, target: pick.id == 0 ? .first : .second) {
+            await swiftplayPicks().contains(pick)
+        }
+    }
+
+    func saveRunePage(_ page: RunePage, target: RunePageApplier.Page,
+                      stillSelected: () async -> Bool = { true }) async -> RuneApplyOutcome {
+        guard var payload = RunePageApplier.payload(for: page) else { return .invalidPage }
+        payload.name = target.rawValue
+        // Saving must not also select the page. Recheck the pick separately before activation.
+        payload.current = false
+        guard let body = try? JSONEncoder().encode(payload) else { return .invalidPage }
         do {
             let (pagesData, pagesStatus) = try await get("/lol-perks/v1/pages")
             guard (200..<300).contains(pagesStatus), let pages = RunePageApplier.decodePages(pagesData) else {
@@ -123,8 +143,9 @@ public final class LCUClient: ClientSource, RunePageWriter, ScoutSource, Matchma
             let (inventory, inventoryStatus) = try await get("/lol-perks/v1/inventory")
             let owned = (200..<300).contains(inventoryStatus) ? RunePageApplier.decodeOwnedCount(inventory) : nil
 
+            guard await stillSelected(), !Task.isCancelled else { return .selectionChanged }
             let id: Int
-            switch RunePageApplier.plan(pages: pages, ownedPageCount: owned) {
+            switch RunePageApplier.plan(pages: pages, ownedPageCount: owned, target: target) {
             case .noFreeSlot:
                 return .noFreeSlot
             case .update(let existing):
@@ -136,8 +157,11 @@ public final class LCUClient: ClientSource, RunePageWriter, ScoutSource, Matchma
                 guard (200..<300).contains(status), let created = RunePageApplier.decodeID(data) else { return .failed }
                 id = created
             }
+            guard await stillSelected(), !Task.isCancelled else { return .selectionChanged }
             let (_, status) = try await send("PUT", "/lol-perks/v1/currentpage", body: Data(String(id).utf8))
-            return (200..<300).contains(status) ? .applied : .failed
+            guard (200..<300).contains(status), let selected = await currentRunes(),
+                  selected.id == id, selected.matches(page) else { return .failed }
+            return .applied
         } catch {
             return .failed
         }
@@ -187,15 +211,22 @@ public final class LCUClient: ClientSource, RunePageWriter, ScoutSource, Matchma
     }
 
     private struct CSSession: Decodable {
+        var gameId: Int?
+        struct Timer: Decodable { let phase: String? }
+        var timer: Timer?
+        var actions: [[DraftStep.Action]]?
         var localPlayerCellId: Int?
         var myTeam: [Member]?
         var theirTeam: [Member]?
         var benchEnabled: Bool?
+        var benchChampionIds: [Int]?
         var bans: Bans?
         struct Member: Decodable {
             var cellId: Int?
             var championId: Int?
             var championPickIntent: Int?
+            var spell1Id: Int?
+            var spell2Id: Int?
             var assignedPosition: String?
         }
         struct Bans: Decodable {
@@ -230,9 +261,17 @@ public final class LCUClient: ClientSource, RunePageWriter, ScoutSource, Matchma
             let id = (m.championId ?? 0) != 0 ? m.championId : m.championPickIntent
             return (id ?? 0) > 0 ? id : nil
         }
-        return ChampSelectInfo(championKey: key, role: role, enemyLaner: laner,
+        var info = ChampSelectInfo(championKey: key, role: role, enemyLaner: laner,
                                enemyPicks: hasEnemyPositions ? [] : enemyLocked, unavailable: gone, allies: allies,
                                isDraft: role != nil && s.benchEnabled != true)
+        info.bench = (s.benchChampionIds ?? []).filter { $0 > 0 }
+        if info.isDraft {
+            info.step = .resolve(phase: s.timer?.phase, actions: s.actions ?? [], cell: cell, picked: picked > 0)
+        }
+        info.gameID = s.gameId
+        info.mapID = s.benchEnabled == true ? 12 : 11
+        info.spells = SpellPair(me.spell1Id, me.spell2Id)
+        return info
     }
 
     private struct History: Decodable {

@@ -25,7 +25,9 @@ final class AppModel {
 
     /// result of the last Apply click, tied to the page it wrote (a new champion's page shows no stale result).
     struct RuneApplyStatus: Equatable {
-        enum State: Equatable { case applying, applied, noFreeSlot, failed }
+        enum State: Equatable { case applying, applied, failed(String) }
+        var gameID: Int?
+        var champion: String?
         var page: RunePage
         var state: State
     }
@@ -137,29 +139,56 @@ final class AppModel {
     /// my games on the champion I hold, and into the lane opponent.
     var personalRecord: PersonalRecord? {
         if let personalRecordPreview { return personalRecordPreview }
-        guard let id = coordinator.advisor.myChampionID else { return nil }
+        guard !coordinator.advisor.isARAM, let id = coordinator.advisor.myChampionID else { return nil }
         let record = PersonalRecord.compute(records: coordinator.records, championID: id,
                                             opponent: coordinator.advisor.enemyName)
         return record.champion.games > 0 ? record : nil
     }
 
-    /// writes the shown rune page into our own "ganksense" page. only ever from the Apply button.
-    func applyRunes() {
-        if champSelectPreview, let page = shownRunes {
-            // demo: nothing is written to the client.
-            runeApply = RuneApplyStatus(page: page, state: .applied)
+    var draftStep: DraftStep {
+        champSelectPreview ? .finish : coordinator.champSelectInfo?.step ?? .finish
+    }
+
+    var draftPatch: String? { shownBuild?.patch ?? coordinator.itemCatalog?.version }
+
+    var draftBans: [CounterPick] {
+        guard let info = coordinator.champSelectInfo else { return [] }
+        return DraftStep.bans(coordinator.advisor.advice?.counters ?? [], info: info)
+    }
+
+    var shownApplyState: RuneApplyStatus.State? {
+        guard let status = runeApply, status.page == shownRunes, status.champion == coordinator.advisor.myChampionID,
+              status.gameID == coordinator.champSelectInfo?.gameID else { return nil }
+        return status.state
+    }
+
+    var shownBuild: BaseBuild? {
+        guard var build = coordinator.prefetchedBase, build.champion == coordinator.advisor.myChampionID else {
+            return nil
+        }
+        if preferMatchupRunes, matchupRunes != nil, let core = coordinator.advisor.matchup?.coreItemIDs, !core.isEmpty {
+            build.core = core
+        }
+        return build
+    }
+
+    func applyLoadout() {
+        guard let page = shownRunes, runeApply?.state != .applying else { return }
+        var status = RuneApplyStatus(gameID: coordinator.champSelectInfo?.gameID, champion: coordinator.advisor.myChampionID,
+                                     page: page, state: .applying)
+        if champSelectPreview {
+            status.state = .applied
+            runeApply = status
             return
         }
-        guard let page = shownRunes, let lcu, runeApply?.state != .applying else { return }
-        runeApply = RuneApplyStatus(page: page, state: .applying)
+        guard let lcu, let request = coordinator.loadoutForClick(page: page, matchup: preferMatchupRunes && matchupRunes != nil)
+        else { return }
+        runeApply = status
         Task {
-            let outcome = await lcu.applyRunePage(page)
-            let state: RuneApplyStatus.State = switch outcome {
-            case .applied: .applied
-            case .noFreeSlot: .noFreeSlot
-            case .invalidPage, .failed: .failed
-            }
-            runeApply = RuneApplyStatus(page: page, state: state)
+            let result = await lcu.applyLoadout(request)
+            guard runeApply == status else { return }
+            status.state = result?.succeeded == true ? .applied : .failed(result?.message ?? "Couldn’t reach the client")
+            runeApply = status
         }
     }
 

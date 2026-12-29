@@ -77,6 +77,7 @@ public struct CounterPick: Codable, Sendable, Equatable {
 public struct ChampionAdvice: Codable, Sendable, Equatable {
     public var runes: RunePage?
     public var spellNames: [String]
+    public var spellIDs: [Int]?
     /// ability max order, e.g. Q, W, E.
     public var skillMax: [String]
     public var counters: [CounterPick]

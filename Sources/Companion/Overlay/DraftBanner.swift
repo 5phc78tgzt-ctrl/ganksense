@@ -1,0 +1,102 @@
+import SwiftUI
+import CompanionCore
+
+/// Both the full and compact banner deliberately offer choices. Neither has a pick, ban or swap action.
+struct DraftBanner: View {
+    let model: AppModel
+    let width: CGFloat
+    let slim: Bool
+
+    private var advisor: ChampSelectAdvisor { model.coordinator.advisor }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            if model.draftStep == .ban {
+                bans
+            } else {
+                picks
+            }
+        }
+        .font(LeagueTheme.body(11))
+        .foregroundStyle(LeagueTheme.text)
+        .padding(.leading, 14)
+        .padding(.trailing, 64)
+        .padding(.vertical, slim ? 5 : 10)
+        .frame(width: width, height: slim ? 46 : nil, alignment: .leading)
+        .environment(\.colorScheme, .dark)
+    }
+
+    @ViewBuilder private var bans: some View {
+        let options = model.draftBans
+        HStack(spacing: 12) {
+            Text("Ban ideas").leagueLabel(color: LeagueTheme.gold)
+            if let champion = advisor.adviceChampion { Text("Counters to \(champion)") }
+            if options.isEmpty {
+                Text(advisor.myChampionID == nil ? "Hover your champion to see counters" : "No available counters yet")
+                    .foregroundStyle(LeagueTheme.muted)
+            }
+            if slim { Text(options.map(\.name).joined(separator: "  ·  ")) }
+        }
+        if !slim {
+            HStack(alignment: .top, spacing: 15) {
+                ForEach(options, id: \.championKey) { counter in
+                    HStack(spacing: 8) {
+                        ItemIcon(url: model.championIconURL(key: counter.championKey), size: 32, frameColor: LeagueTheme.bronze)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(counter.name).font(LeagueTheme.body(12, .semibold))
+                            Text(DraftSample.rate(counter.winRate, games: counter.play, patch: model.draftPatch))
+                                .foregroundStyle(counter.play < DraftSample.fewGames ? LeagueTheme.muted : LeagueTheme.text)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var picks: some View {
+        let ideas = model.coordinator.pickIdeas
+        HStack(spacing: 12) {
+            Text("Your pool").leagueLabel(color: LeagueTheme.gold)
+            if ideas.isEmpty {
+                Text("No games on available champions in your local history").foregroundStyle(LeagueTheme.muted)
+            } else if slim {
+                Text(ideas.map(\.name).joined(separator: "  ·  ")).lineLimit(1)
+            }
+            if let enemy = opponent { Text("vs \(enemy)") }
+            if let tip = advisor.matchup?.tip, !slim {
+                Text(tip).lineLimit(1).foregroundStyle(LeagueTheme.muted).help(tip)
+            }
+        }
+        if !slim {
+            HStack(alignment: .top, spacing: 12) {
+                ForEach(ideas) { idea in
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 7) {
+                            ItemIcon(url: model.championIconURL(key: idea.id), size: 26, frameColor: LeagueTheme.bronze)
+                            Text(idea.name).font(LeagueTheme.body(12, .semibold))
+                        }
+                        Text("\(idea.reason) · \(idea.damage)").foregroundStyle(LeagueTheme.gold)
+                        tally(idea.record.champion, label: "")
+                        if let opponent, idea.record.matchup.games > 0 {
+                            tally(idea.record.matchup, label: "vs \(opponent) · ")
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+    }
+
+    private var opponent: String? {
+        let c = model.coordinator
+        return advisor.enemyName ?? c.champSelectInfo?.enemyLaner.flatMap { c.championCatalog?.champion(key: $0)?.name }
+    }
+
+    private func tally(_ record: PersonalRecord.Tally, label: String) -> some View {
+        Text(label + DraftSample.personal(record))
+            .foregroundStyle(record.games < DraftSample.fewPersonalGames ? LeagueTheme.muted : LeagueTheme.text)
+    }
+}

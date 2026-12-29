@@ -2,8 +2,7 @@ import SwiftUI
 import AppKit
 import CompanionCore
 
-/// champ select banner: a league-style strip as wide as the client, right above it. runes with apply, the lane
-/// matchup and ban ideas side by side; a column shows only when its data is there.
+/// The strip above the client follows ban, pick and finish, with a compact layout on smaller screens.
 struct ChampSelectBanner: View {
     let model: AppModel
     /// the panel's width: the columns split it, so the banner keeps the client's width at any client size.
@@ -25,7 +24,6 @@ struct ChampSelectBanner: View {
     private var canCollapse: Bool { slimLayout && isExpanded }
 
     private var advisor: ChampSelectAdvisor { model.coordinator.advisor }
-    private var showsMatchupBuild: Bool { model.preferMatchupRunes && model.matchupRunes != nil }
 
     var body: some View {
         if let reveal {
@@ -43,7 +41,9 @@ struct ChampSelectBanner: View {
 
     private var content: some View {
         ZStack(alignment: .top) {
-            if slim {
+            if model.draftStep != .finish {
+                DraftBanner(model: model, width: width, slim: slim)
+            } else if slim {
                 SlimBanner(model: model, width: width).transition(.opacity)
             } else {
                 full.transition(.opacity)
@@ -66,15 +66,18 @@ struct ChampSelectBanner: View {
 
     @ViewBuilder private var full: some View {
         let runes = model.shownRunes
-        let bans = advisor.banIdeas
         let record = model.personalRecord
         let warnings = advisor.teamWarnings
         VStack(alignment: .leading, spacing: 8) {
+            if model.coordinator.champSelectInfo?.isBlind == true {
+                BlindRoles(coordinator: model.coordinator)
+            }
             HStack(alignment: .top, spacing: 0) {
                 if let runes, let advice = advisor.advice {
                     RunesColumn(model: model, champion: advisor.adviceChampion, runes: runes, advice: advice,
-                                core: showsMatchupBuild ? advisor.matchup?.coreItemIDs ?? [] : [],
-                                coreNames: advisor.matchup?.coreItems ?? [])
+                                core: model.shownBuild?.core ?? advisor.matchup?.coreItemIDs ?? [],
+                                coreNames: model.shownBuild?.core.map { model.coordinator.itemCatalog?.item($0)?.name ?? "" }
+                                    ?? advisor.matchup?.coreItems ?? [])
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .layoutPriority(2)
                 }
@@ -86,16 +89,13 @@ struct ChampSelectBanner: View {
                                maxWidth: runes == nil ? .infinity : max(220, width * 0.26), alignment: .leading)
                         .layoutPriority(3)
                 }
-                if advisor.matchup == nil, runes != nil {
+                if advisor.isARAM {
+                    ARAMColumn(model: model)
+                } else if advisor.matchup == nil, runes != nil {
                     ColumnRule()
                     MatchupWaiting(opponent: advisor.enemyName)
                         .frame(minWidth: max(200, width * 0.22), maxWidth: max(200, width * 0.22), alignment: .leading)
                         .layoutPriority(3)
-                }
-                if !bans.isEmpty {
-                    if runes != nil || advisor.matchup != nil { ColumnRule() }
-                    BansColumn(model: model, champion: advisor.adviceChampion, picks: Array(bans.prefix(3)))
-                        .fixedSize()
                 }
             }
             if record != nil || !warnings.isEmpty {
@@ -103,7 +103,7 @@ struct ChampSelectBanner: View {
             }
         }
         .padding(.leading, 14)
-        .padding(.trailing, canCollapse && bans.isEmpty ? 64 : 30)
+        .padding(.trailing, canCollapse ? 64 : 30)
         .padding(.vertical, 10)
         .frame(width: width, alignment: .leading)
         .environment(\.colorScheme, .dark)
@@ -119,18 +119,27 @@ private struct SlimBanner: View {
     private var advisor: ChampSelectAdvisor { model.coordinator.advisor }
 
     private var status: AppModel.RuneApplyStatus.State? {
-        model.runeApply.flatMap { $0.page == model.shownRunes ? $0.state : nil }
+        model.shownApplyState
     }
 
     var body: some View {
         HStack(spacing: 10) {
+            if model.coordinator.champSelectInfo?.isBlind == true {
+                BlindRoles(coordinator: model.coordinator, compact: true)
+            } else if advisor.isARAM {
+                Text("ARAM").leagueLabel(color: LeagueTheme.gold)
+            }
             if let runes = model.shownRunes, let advice = advisor.advice {
                 buildRow(runes: runes, advice: advice)
             }
             Spacer(minLength: 8)
-            ViewThatFits(in: .horizontal) {
-                trailing(record: true)
-                trailing(record: false)
+            if case let .failed(message) = status {
+                Text(message).font(LeagueTheme.body(11)).foregroundStyle(LeagueTheme.gold).lineLimit(2).help(message)
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    trailing(record: true)
+                    trailing(record: false)
+                }
             }
         }
         .padding(.leading, 12)
@@ -141,7 +150,7 @@ private struct SlimBanner: View {
 
     private func buildRow(runes: RunePage, advice: ChampionAdvice) -> some View {
         let icons = model.icons
-        let core = model.preferMatchupRunes && model.matchupRunes != nil ? advisor.matchup?.coreItemIDs ?? [] : []
+        let core = model.shownBuild?.core ?? advisor.matchup?.coreItemIDs ?? []
         return HStack(spacing: 4) {
             RuneGlyph(url: runes.primaryIDs.first.flatMap { icons?.runeURL(id: $0) }, size: 30, ring: LeagueTheme.gold)
                 .help(runes.keystoneName ?? "")
@@ -162,11 +171,11 @@ private struct SlimBanner: View {
                     ItemIcon(url: model.itemIconURL(id), size: 24, frameColor: LeagueTheme.gold)
                 }
             }
-            Button(status == .applied ? "Applied" : status == .applying ? "Applying…" : "Apply") { model.applyRunes() }
+            Button(status == .applied ? "Applied" : status == .applying ? "Applying…" : "Apply") { model.applyLoadout() }
                 .buttonStyle(SmallLeagueButtonStyle(done: status == .applied))
                 .disabled(status == .applying)
                 .padding(.leading, 6)
-                .help("Writes this page to a rune page named \"\(RunePageApplier.pageName)\" and selects it")
+                .help("Apply runes, spells and the ganksense item set")
         }
         .fixedSize()
         .layoutPriority(2)
@@ -186,8 +195,7 @@ private struct SlimBanner: View {
                 .help(tip.tip ?? tip.opponent)
             }
             if record, let r = model.personalRecord {
-                Text(r.matchup.games > 0 ? "You \(r.champion.winRate)% · vs \(r.matchup.wins)–\(r.matchup.games - r.matchup.wins)"
-                                          : "You \(r.champion.winRate)%")
+                Text(DraftSample.personal(r.champion))
                     .font(LeagueTheme.body(11))
                     .monospacedDigit()
                     .foregroundStyle(LeagueTheme.muted)
@@ -240,10 +248,9 @@ private struct CompStrip: View {
             Rectangle().fill(LeagueTheme.bronze.opacity(0.5)).frame(height: 1)
             HStack(spacing: 16) {
                 if let record {
-                    tally(label: champion.map { "You on \($0)" } ?? "You", record.champion, detail: "\(record.champion.games) games")
+                    tally(label: champion.map { "You on \($0)" } ?? "You", record.champion)
                     if record.matchup.games > 0, let opponent {
-                        tally(label: "vs \(opponent)", record.matchup,
-                              detail: "\(record.matchup.wins)–\(record.matchup.games - record.matchup.wins)")
+                        tally(label: "vs \(opponent)", record.matchup)
                     }
                 }
                 Spacer(minLength: 8)
@@ -262,12 +269,11 @@ private struct CompStrip: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func tally(label: String, _ tally: PersonalRecord.Tally, detail: String) -> some View {
+    private func tally(label: String, _ tally: PersonalRecord.Tally) -> some View {
         HStack(spacing: 6) {
             Text(label).foregroundStyle(LeagueTheme.muted)
-            Text("\(tally.winRate)%").monospacedDigit().fontWeight(.semibold)
-                .foregroundStyle(tally.winRate >= 50 ? LeagueTheme.teal : LeagueTheme.text)
-            Text(detail).monospacedDigit().foregroundStyle(LeagueTheme.muted)
+            Text(DraftSample.personal(tally)).monospacedDigit()
+                .foregroundStyle(tally.games < DraftSample.fewPersonalGames ? LeagueTheme.muted : LeagueTheme.text)
         }
         .font(LeagueTheme.body(11))
     }
@@ -345,40 +351,36 @@ private struct RunesColumn: View {
     let coreNames: [String]
 
     private var status: AppModel.RuneApplyStatus.State? {
-        model.runeApply.flatMap { $0.page == runes ? $0.state : nil }
+        model.shownApplyState
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             ColumnHeader(title: champion.map { "Runes · \($0)" } ?? "Runes") {
-                if let alt = model.matchupRunes, let opponent = model.coordinator.advisor.enemyName {
+                if model.matchupRunes != nil, let opponent = model.coordinator.advisor.enemyName {
                     SourcePicker(matchup: Binding(get: { model.preferMatchupRunes }, set: { model.preferMatchupRunes = $0 }),
-                                 opponent: opponent, games: alt.play)
-                }
-                if let note = Self.note(status) {
-                    Text(note.text)
-                        .font(LeagueTheme.body(11, .medium))
-                        .foregroundStyle(note.color)
-                        .lineLimit(1)
-                        .help(note.help)
-                        .capCentered(size: 11, weight: .medium)
-                } else if runes.play > 0 {
-                    Text("\(Self.percent(runes.winRate)) win · \(Self.percent(runes.pickRate)) pick")
-                        .font(LeagueTheme.body(11))
-                        .monospacedDigit()
-                        .foregroundStyle(LeagueTheme.muted)
-                        .lineLimit(1)
-                        .capCentered(size: 11, weight: .regular)
+                                 opponent: opponent)
                 }
                 Button(status == .applied ? "Applied" : status == .applying ? "Applying…" : "Apply") {
-                    model.applyRunes()
+                    model.applyLoadout()
                 }
                 .buttonStyle(SmallLeagueButtonStyle(done: status == .applied))
                 .disabled(status == .applying)
-                .help("Writes this page to a rune page named \"\(RunePageApplier.pageName)\" and selects it")
+                .help("Apply runes, spells and the ganksense item set")
                 .alignmentGuide(.capCenter) { $0[VerticalAlignment.center] }
             }
 
+            Text(DraftSample.rate(runes.winRate, games: runes.play, patch: model.draftPatch))
+                .font(LeagueTheme.body(11))
+                .foregroundStyle(runes.play < DraftSample.fewGames ? LeagueTheme.muted : LeagueTheme.text)
+            if let current = model.coordinator.currentRunes, !model.champSelectPreview, !current.matches(runes) {
+                Text("The active rune page differs from this recommendation.")
+                    .font(LeagueTheme.body(11, .medium)).foregroundStyle(LeagueTheme.gold)
+            }
+            if let note = Self.note(status) {
+                Text(note.text).font(LeagueTheme.body(11, .medium)).foregroundStyle(note.color)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             ViewThatFits(in: .horizontal) {
                 build(shards: true, wide: true)
                 build(shards: true, wide: false)
@@ -479,36 +481,28 @@ private struct RunesColumn: View {
         return parts.joined(separator: ". ")
     }
 
-    private struct Note { let text: String; let color: Color; let help: String }
+    private struct Note { let text: String; let color: Color }
 
     private static func note(_ state: AppModel.RuneApplyStatus.State?) -> Note? {
         switch state {
-        case .applied:
-            Note(text: "Set as \"\(RunePageApplier.pageName)\"", color: LeagueTheme.teal,
-                 help: "Written to the page \"\(RunePageApplier.pageName)\" and selected.")
-        case .noFreeSlot:
-            Note(text: "No free rune page", color: LeagueTheme.red,
-                 help: "No free rune page slot. Free one in the client, then try again.")
-        case .failed:
-            Note(text: "Couldn't apply", color: LeagueTheme.red, help: "Couldn't apply. Is the League client open?")
+        case .applied: Note(text: "Runes, spells and items applied", color: LeagueTheme.teal)
+        case .failed(let reason): Note(text: reason, color: LeagueTheme.gold)
         case .applying, nil: nil
         }
     }
 
-    private static func percent(_ value: Double) -> String { "\(Int((value * 100).rounded()))%" }
 }
 
 /// standard page or the one for this lane opponent: two small tracked-caps chips.
 private struct SourcePicker: View {
     @Binding var matchup: Bool
     let opponent: String
-    let games: Int
 
     var body: some View {
         HStack(spacing: 2) {
             chip("Standard", on: !matchup) { matchup = false }
             chip("vs \(opponent)", on: matchup) { matchup = true }
-                .help("The rune page most played into \(opponent), from \(games) games")
+                .help("The rune page most played into \(opponent)")
         }
         .fixedSize()
         .alignmentGuide(.capCenter) { $0[VerticalAlignment.center] }
@@ -586,37 +580,6 @@ private struct MatchupColumn: View {
         case .even: LeagueTheme.muted
         case .unfavored: LeagueTheme.gold
         }
-    }
-}
-
-private struct BansColumn: View {
-    let model: AppModel
-    let champion: String?
-    let picks: [CounterPick]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ColumnHeader(title: "Ban ideas") { EmptyView() }
-            HStack(alignment: .top, spacing: 10) {
-                ForEach(picks, id: \.championKey) { pick in
-                    VStack(spacing: 3) {
-                        ItemIcon(url: model.championIconURL(key: pick.championKey), size: 36, frameColor: LeagueTheme.bronze)
-                        Text(pick.name)
-                            .font(LeagueTheme.body(11, .medium))
-                            .foregroundStyle(LeagueTheme.text)
-                            .lineLimit(1)
-                        Text("\(Int((pick.winRate * 100).rounded()))% win")
-                            .font(LeagueTheme.body(10))
-                            .monospacedDigit()
-                            .foregroundStyle(LeagueTheme.muted)
-                    }
-                    .frame(width: 58)
-                }
-            }
-        }
-        .help(champion.map { "Champions that do well against \($0)" } ?? "")
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Ban ideas: \(picks.map(\.name).joined(separator: ", "))")
     }
 }
 
