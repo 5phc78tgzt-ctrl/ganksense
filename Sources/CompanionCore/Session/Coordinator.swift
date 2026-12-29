@@ -247,6 +247,22 @@ public final class Coordinator {
         scout.loadPool(playerID: playerID, env: scoutEnv)
     }
 
+    public var draftReminder: String? {
+        guard phase == .client(.champSelect), let info = champSelectInfo,
+              let role = info.role, let key = info.championKey, let catalog = championCatalog,
+              let champion = catalog.champion(key: key) else { return nil }
+        let opponent = info.enemyLaner.flatMap { catalog.champion(key: $0)?.name }
+        return GameRecord.reminder(in: records, champion: champion.id, role: role, opponent: opponent)
+    }
+
+    public func saveNote(_ text: String, for id: String) {
+        guard let index = records.firstIndex(where: { $0.id == id }), !records[index].isVoid else { return }
+        records[index].setNote(text)
+        let updated = records[index]
+        if pendingReview?.id == id { pendingReview = updated }
+        persist { store in await store.update(updated) }
+    }
+
     public func dismissReview() {
         closeReview()
     }
