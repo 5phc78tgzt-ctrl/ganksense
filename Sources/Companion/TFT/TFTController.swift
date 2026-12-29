@@ -184,8 +184,16 @@ final class TFTController {
         let size = NSSize(width: 254, height: 156)
         let x = reference.rightEdge ? area.maxX - size.width - 18 : area.minX + 18
         let frame = NSRect(x: x, y: area.midY - size.height / 2, width: size.width, height: size.height)
+        // A visible panel can be behind a full-screen game. While the
+        // foreground guard holds, refresh the pin on the existing one-second
+        // position check, including after a display or Space change.
+        if panel.isVisible && (!panel.isOnActiveSpace || !panel.frame.intersects(frame)) {
+            panel.orderOut(nil)
+        }
         if panel.frame != frame { panel.setFrame(frame, display: true) }
-        if !panel.isVisible { panel.orderFrontRegardless() }
+        let level = min(Int(CGShieldingWindowLevel()) + 1, Int(CGWindowLevelForKey(.maximumWindow)))
+        if panel.level.rawValue != level { panel.level = NSWindow.Level(rawValue: level) }
+        panel.orderFrontRegardless()
     }
 
     func show() {
@@ -214,7 +222,7 @@ private final class TFTPinPanel: NSPanel {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 254, height: 156),
                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         level = NSWindow.Level(rawValue: Int(CGShieldingWindowLevel()))
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        collectionBehavior = [.canJoinAllSpaces, .canJoinAllApplications, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         ignoresMouseEvents = true
         hasShadow = false
         isOpaque = false
