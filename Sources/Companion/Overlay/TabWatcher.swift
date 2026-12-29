@@ -2,9 +2,8 @@ import AppKit
 import Carbon.HIToolbox
 import CompanionCore
 
-/// hold-tab for the overlay. while enabled (see `tabgate`), samples whether tab is down at 20 hz with the public
-/// `cgeventsource.keystate` api: no event tap, nothing synthesized and nothing recorded. needs no macos permission:
-/// no input monitoring prompt appears (checked with an ungranted test app). the timer exists only while enabled; otherwise nothing runs.
+/// Poll only enabled shortcuts during a foreground match. No event tap,
+/// synthesized input or key history. Stop when another app takes focus.
 ///
 /// "league's game window is frontmost" comes from `nsworkspace.frontmostapplication` (bundle id
 /// `com.riotgames.leagueoflegends.gameclient`, or the `leagueoflegends` executable), kept current by the
@@ -16,6 +15,10 @@ import CompanionCore
 final class TabWatcher {
     var onChange: ((Bool) -> Void)?
     private(set) var held = false
+    private var watchShop = false
+    private var shop = ShopShortcut()
+    var shopOpen: Bool { shop.open }
+    var onShopChange: (() -> Void)?
 
     private var timer: Timer?
     private var filter = TabHoldFilter()
@@ -44,6 +47,12 @@ final class TabWatcher {
         }
     }
 
+    private var watchTab = false
+
+    func syncFrontmost() {
+        gameFrontmost = simulate || Self.isGame(NSWorkspace.shared.frontmostApplication)
+    }
+
     nonisolated static func isGame(_ app: NSRunningApplication?) -> Bool {
         guard let app else { return false }
         return LeagueProcessWatcher.kind(bundleID: app.bundleIdentifier,
@@ -51,7 +60,14 @@ final class TabWatcher {
     }
 
     /// starts or stops sampling. stopping drops the held state at once (reported through `onchange`).
-    func setActive(_ active: Bool) {
+    func setActive(_ active: Bool, tab: Bool, shopEnabled: Bool) {
+        if watchTab != tab {
+            watchTab = tab
+            filter.reset()
+            report(false)
+        }
+        watchShop = active && shopEnabled
+        if !watchShop { shop = ShopShortcut() }
         if active {
             guard timer == nil else { return }
             filter.reset()
@@ -73,6 +89,24 @@ final class TabWatcher {
     }
 
     private func tick() {
+        guard simulate || Self.isGame(NSWorkspace.shared.frontmostApplication) else {
+            gameFrontmost = false
+            onFrontmostChange?()
+            return
+        }
+        if watchShop && !simulate {
+            func down(_ key: Int) -> Bool {
+                CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(key))
+            }
+            let flags = CGEventSource.flagsState(.combinedSessionState)
+            let modified = !flags.intersection([.maskCommand, .maskAlternate, .maskControl, .maskShift]).isEmpty
+            let wasOpen = shop.open
+            shop.sample(p: down(kVK_ANSI_P), escape: down(kVK_Escape),
+                        enter: down(kVK_Return) || down(kVK_ANSI_KeypadEnter),
+                        modified: modified, now: ProcessInfo.processInfo.systemUptime)
+            if wasOpen != shop.open { onShopChange?() }
+        }
+        guard watchTab else { return }
         let (tabDown, modifierDown) = simulate ? simulatedSample() : Self.sample()
         report(filter.sample(tabDown: tabDown, modifierDown: modifierDown))
     }

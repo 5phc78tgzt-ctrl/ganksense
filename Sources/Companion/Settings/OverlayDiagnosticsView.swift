@@ -47,6 +47,7 @@ struct OverlayDiagnosticsView: View {
                 HStack {
                     Group {
                         Button("Death") { model.previewLayout?(false, .dead) }
+                        Button("Shop") { model.previewLayout?(false, .shop) }
                         Button("Tab") { model.previewLayout?(false, .tab) }
                         Button("ARAM") { model.previewLayout?(true, .tab) }
                     }

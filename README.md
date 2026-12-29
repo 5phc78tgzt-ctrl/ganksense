@@ -29,8 +29,10 @@ Works in Summoner's Rift games (draft, ranked, blind, quickplay, Clash), the Pra
 
 **During the game**
 
-The overlay is hidden by default. It appears when something important happens, while you are dead, or while you hold **Tab**. It can show:
+The overlay is hidden by default. It appears when something important happens, while you are dead, when you press **P**, or while you hold **Tab**.
 
+- **Game display** under **Settings → Overlay** follows League automatically. Choose your game monitor there if full-screen mode hides its window. Use **Settings → Status → Death** or **Shop** outside a game to check placement.
+- **Shop** shows available gold and purchase guidance. Press **P** again or **Escape** to dismiss the shopping view. It times out after 20 seconds. League does not report shop visibility, so opening it with a mouse or a remapped key can be missed. While dead, the respawn view stays up independently. Disable **Show shopping tips on P** in Overlay settings to opt out.
 - **Next item to buy.** The advice changes when the enemy team builds new items.
 - **Enemy damage mix** (AD or AP) and **item gold lead** by lane.
 - **Spike alerts** when an enemy completes a major item or reaches level 6, 11 or 16.
@@ -104,7 +106,7 @@ ganksense only uses Riot's official local APIs and public static data. It does n
 
 ganksense needs no macOS permissions. It does not ask for Input Monitoring, Screen Recording or Accessibility. It may ask to send notifications, which is optional.
 
-- To show the overlay while you hold **Tab**, it reads only whether the Tab key is down. Nothing is recorded.
+- During a supported game with League in front, enabled shortcuts check Tab, modifiers, P, Escape and Enter for display, dismissal and chat. Nothing is recorded.
 - To place the overlay and the champ select banner, it reads only the position of the League windows, never their contents or titles.
 
 ## Legal

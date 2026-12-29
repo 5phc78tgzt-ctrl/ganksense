@@ -55,6 +55,7 @@ public final class OverlayDiagnostics {
         }
         let label: String = switch moment {
         case .dead: "Death"
+        case .shop: "Shop shortcut"
         case .tab: "Tab"
         case .alive: "In lane"
         case .start: "Starting purchase"

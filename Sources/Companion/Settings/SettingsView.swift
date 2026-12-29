@@ -346,6 +346,30 @@ private struct GeneralSettings: View {
     }
 }
 
+private struct GameDisplayPicker: View {
+    let model: AppModel
+    @State private var screens = NSScreen.screens
+
+    var body: some View {
+        let selection = model.coordinator.settings.gameDisplay
+        Picker("Game display", selection: model.setting(\.gameDisplay)) {
+            Text("Automatic").tag("")
+            ForEach(Array(screens.indices), id: \.self) { i in
+                if let id = GameScreen.displayID(screens[i]) {
+                    Text("\(i + 1) · \(screens[i].localizedName)").tag(String(id))
+                }
+            }
+            if !selection.isEmpty, !screens.contains(where: { GameScreen.displayID($0) == UInt32(selection) }) {
+                Text("Disconnected · Automatic").tag(selection)
+            }
+        }
+        .labelsHidden()
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
+            screens = NSScreen.screens
+        }
+    }
+}
+
 private struct OverlaySettings: View {
     @State private var arranging = false
     let model: AppModel
@@ -356,6 +380,11 @@ private struct OverlaySettings: View {
                 SettingSwitch(isOn: model.setting(\.overlayEnabled))
             }
             RowDivider()
+            SettingRow(title: "Game display",
+                       hint: "Automatic follows League. If a full-screen game hides its window, choose the monitor where you play.") {
+                GameDisplayPicker(model: model)
+            }
+            RowDivider()
             SettingRow(title: "Keep goal visible in lane") {
                 SettingSwitch(isOn: model.setting(\.pinGoal))
             }
@@ -363,6 +392,11 @@ private struct OverlaySettings: View {
             SettingRow(title: "Show enemy jungler line",
                        hint: "From the kill feed and objectives only, never positions.") {
                 SettingSwitch(isOn: model.setting(\.showJunglerLine))
+            }
+            RowDivider()
+            SettingRow(title: "Show shopping tips on P",
+                       hint: "In League, P toggles the shopping cards for up to 20 seconds. Escape hides them. Enter pauses the shortcut for chat. Mouse clicks and remapped keys cannot be detected.") {
+                SettingSwitch(isOn: model.setting(\.showShopOverlay))
             }
             RowDivider()
             SettingRow(title: "Show while holding Tab",
@@ -606,6 +640,7 @@ private struct CardOrder: View {
                 Picker("Preview", selection: $moment) {
                     Text("Tab").tag(OverlayMoment.tab)
                     Text("While dead").tag(OverlayMoment.dead)
+                    Text("Shop").tag(OverlayMoment.shop)
                 }.pickerStyle(.segmented)
                 Button("Show for 5s", action: preview)
                     .disabled(model.previewLayout == nil || !model.canPreviewOverlays)

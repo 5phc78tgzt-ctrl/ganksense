@@ -39,6 +39,8 @@ final class OverlayController {
     private var shown = false
     private var panelAlpha: CGFloat = -1
     private var screenObserver: NSObjectProtocol?
+    private var spaceObserver: NSObjectProtocol?
+    private var recheck: Task<Void, Never>?
 
     static let previewDuration: Duration = .seconds(5)
 
@@ -53,14 +55,20 @@ final class OverlayController {
             AppLog.app.notice("Tab \(held ? "held" : "released", privacy: .public)")
             self.refreshActive()
         }
+        tab.onShopChange = { [weak self] in self?.update() }
         tab.onFrontmostChange = { [weak self] in self?.update() }
         observe()
         screenObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.applyLayout()
+                self?.displayChanged()
             }
+        }
+        spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.displayChanged() }
         }
         model.showOverlayPreview = { [weak self] in self?.showPreview(persistent: false) }
         model.previewLayout = { [weak self] aram, moment in
@@ -126,6 +134,7 @@ final class OverlayController {
         let running = feed == .live
         let liveVisible = running && settings.overlayEnabled
         let stalled = preview == .off && settings.overlayEnabled && feed == .stalled
+        if running { tab.syncFrontmost() }
         let background = liveVisible && OverlayVisibility.isBackgroundGame(
             gameFrontmost: tab.gameFrontmost, preview: preview != .off, demo: model.isDemo)
         if background || stalled, shown {
@@ -134,10 +143,11 @@ final class OverlayController {
             set(\.active, false)
             collapse()
         }
-        // hold-tab only during a running game with league in front; otherwise the timer is stopped and tab ignored.
+        // Sample enabled shortcuts only during a foreground game.
         tab.setActive(preview == .off && liveVisible && TabGate.isActive(
             phase: c.phase, hasActiveSnapshot: TabGate.isActiveSnapshot(c.snapshot),
-            gameFrontmost: tab.gameFrontmost, enabled: settings.showWhileHoldingTab))
+            gameFrontmost: tab.gameFrontmost, enabled: settings.showWhileHoldingTab || settings.showShopOverlay),
+            tab: settings.showWhileHoldingTab, shopEnabled: settings.showShopOverlay)
 
         if stalled {
             // Let existing alert deadlines expire without replaying them on recovery.
@@ -147,13 +157,16 @@ final class OverlayController {
         if preview != .off, var previewContent {
             if !settings.showJunglerLine { previewContent.jungler = nil }
             if !settings.showGoldLead { previewContent.goldLead = nil }
+            if previewMoment == .dead || previewMoment == .shop {
+                previewContent.shopping.insert(previewMoment == .dead ? "Respawn in 23s" : "Shop", at: 0)
+            }
             set(\.content, previewContent)
             show(reason: "preview")
             refreshActive()
         } else if liveVisible, let snapshot = c.snapshot {
             var content = OverlayContent(
                 goal: c.goalProgress,
-                suggestion: c.suggestion?.quantizedForDisplay(),
+                suggestion: snapshot.localPlayerDead || tab.shopOpen ? c.suggestion : c.suggestion?.quantizedForDisplay(),
                 nextIconURL: c.suggestion.flatMap { model.itemIconURL($0.next.id) },
                 thenIconURL: c.suggestion?.then.flatMap { model.itemIconURL($0.id) },
                 adShare: c.threat.map { ($0.adShare * 100).rounded() / 100 },
@@ -176,6 +189,17 @@ final class OverlayController {
                     content.source = (build.source == .opgg ? "OP.GG" : "Built-in") + " · " + build.patch
                 }
             }
+            if snapshot.localPlayerDead || tab.shopOpen {
+                var heading = "Shop"
+                if snapshot.localPlayerDead {
+                    let seconds = snapshot.me?.respawnTimer ?? 0
+                    heading = seconds > 0 && seconds <= 300 ? "Respawn in \(Int(seconds.rounded(.up)))s" : "Respawning"
+                }
+                if let value = snapshot.activePlayer?.currentGold, let gold = Int(exactly: value.rounded(.down)) {
+                    heading += " · \(gold)g"
+                }
+                content.shopping = [heading] + Array(content.shopping.prefix(3))
+            }
             detectTriggers(content: content)
             set(\.content, content)
             // Keep the original alert deadlines and trigger history. Returning to League must not replay old alerts.
@@ -185,6 +209,10 @@ final class OverlayController {
             }
             show(reason: "live")
             refreshActive()
+            if !state.active && tab.gameFrontmost {
+                // A quiet period can be the only time macOS supplies usable full-screen bounds.
+                _ = targetArea()
+            }
         } else {
             hide()
             resetEdges()
@@ -195,6 +223,23 @@ final class OverlayController {
             else if c.liveStatus == .connected { reason = "Waiting for player data or a supported mode" }
             else { reason = "Waiting for live game data" }
             model.overlayDiagnostics.record(.game, reason)
+        }
+    }
+
+    /// The new Space can become active before the window server reports the final game bounds.
+    private func displayChanged() {
+        recheck?.cancel()
+        guard shown else { return }
+        recheck = Task { [weak self] in
+            for delay in [0, 250, 750] {
+                if delay > 0 { try? await Task.sleep(for: .milliseconds(delay)) }
+                guard let self, !Task.isCancelled, self.shown else { return }
+                self.update()
+                guard self.shown, self.state.active else { continue }
+                for window in [self.panel, self.otherPanel] where window.isVisible {
+                    window.orderFrontRegardless()
+                }
+            }
         }
     }
 
@@ -213,7 +258,8 @@ final class OverlayController {
                                 anchor: settings.overlayCorner, visible: area.visible,
                                 requestedScale: CGFloat(settings.overlayScale) * Self.screenFactor(area),
                                 width: LeagueTheme.moduleWidth, padding: OverlayLayout.shadowPadding,
-                                scoreboard: state.moment == .tab, timer: state.previewEndsAt != nil,
+                                scoreboard: state.moment == .tab || state.moment == .shop || tab.shopOpen,
+                                timer: state.previewEndsAt != nil,
                                 exactScale: exactScale)
         set(\.rails, rails)
         place(panel, stack: rails.main)
@@ -304,17 +350,19 @@ final class OverlayController {
         guard shown else { return }
         defer {
             let cards = state.visibleCards
-            let visible = (panel.isVisible && !state.rails.main.frame.isEmpty)
-                || (otherPanel.isVisible && !state.rails.opposite.frame.isEmpty)
+            let visible = [panel, otherPanel].first { $0.isVisible && $0.isOnActiveSpace && !$0.frame.isEmpty }
+            let display = visible?.screen.flatMap { NSScreen.screens.firstIndex(of: $0) }
+            let suffix = state.active ? display.map { " · Display " + String($0 + 1) } ?? "" : ""
             model.overlayDiagnostics.record(.game, OverlayDiagnostics.game(
                 moment: state.moment, preset: state.preset, cards: cards, active: state.active,
-                onScreen: visible, preview: preview != .off, tabEnabled: coordinator.settings.showWhileHoldingTab))
+                onScreen: visible != nil, preview: preview != .off, tabEnabled: coordinator.settings.showWhileHoldingTab) + suffix)
         }
         let game = coordinator.snapshot
         let moment = preview != .off ? previewMoment : OverlayMoment.resolve(
-            tab: tabHeld, dead: game?.me?.isDead == true,
+            tab: tabHeld, dead: game?.localPlayerDead == true,
             time: game?.gameData?.gameTime ?? 0,
-            starting: coordinator.suggestion?.reasons.contains("starting item") == true)
+            starting: coordinator.suggestion?.reasons.contains("starting item") == true, shop: tab.shopOpen)
+        let enteringPurchase = (moment == .dead || moment == .shop) && (state.moment != moment || !state.active)
         let settings = coordinator.settings
         set(\.moment, moment)
         set(\.preset, settings.overlayPreset)
@@ -335,6 +383,13 @@ final class OverlayController {
                 applyLayout()
             }
             set(\.active, true)
+            if enteringPurchase {
+                // A pinned card may already have the panel active behind the full-screen game.
+                for window in [panel, otherPanel] where window.isVisible {
+                    window.orderFrontRegardless()
+                    window.alphaValue = 1
+                }
+            }
         } else if state.active {
             set(\.active, false)
             collapseTask?.cancel()
@@ -403,10 +458,15 @@ final class OverlayController {
 
     /// sized for a 900 pt tall screen; taller "more space" modes and big displays scale up, so the hud keeps the
     /// same share of the screen as league's own.
-    /// previews use the primary screen so screenshots are predictable; the live overlay follows the game.
+    /// Command-line screenshots use the primary screen. Settings previews respect the selected display.
     private func targetArea() -> GameScreen.Area? {
-        if preview != .off { return NSScreen.screens.first.map(GameScreen.area(of:)) }
-        return GameScreen.current()
+        let settings = coordinator.settings
+        if preview == .persistent { return NSScreen.screens.first.map { GameScreen.area(of: $0) } }
+        if preview == .timed, let id = UInt32(settings.gameDisplay),
+           NSScreen.screens.contains(where: { GameScreen.displayID($0) == id }) {
+            return GameScreen.area(of: id)
+        }
+        return GameScreen.current(preferred: settings.gameDisplay)
     }
 
     static func screenFactor(_ area: GameScreen.Area?) -> CGFloat {

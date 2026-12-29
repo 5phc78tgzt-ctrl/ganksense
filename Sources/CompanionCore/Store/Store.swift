@@ -19,6 +19,8 @@ public struct Settings: Codable, Sendable, Equatable {
     /// minute per time-based goal preset, keyed like `goalTargets`; missing = the preset's default minute.
     public var goalMinutes: [String: Int]
     public var tilt: TiltSettings
+    public var gameDisplay = ""
+    public var showShopOverlay = true
     public var overlayPreset: OverlayPreset = .standard
     public var pinGoal = false
     public var riftOrder: [OverlayModule] = []
@@ -101,7 +103,7 @@ public struct Settings: Codable, Sendable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case overlayPreset, riftOrder, aramOrder
+        case gameDisplay, showShopOverlay, overlayPreset, riftOrder, aramOrder
         case pinGoal, riftRails, aramRails
         case goal, goalTargets, goalMinutes, tilt, overlayEnabled, overlayCorner, overlayScale, useOPGG
         case launchAtLogin, fullscreenTipShown, showJunglerLine, showWhileHoldingTab, showGoldLead, bannerStyle
@@ -117,6 +119,8 @@ public struct Settings: Codable, Sendable, Equatable {
         goalTargets = (try? c.decodeIfPresent([String: Double].self, forKey: .goalTargets)) ?? d.goalTargets
         goalMinutes = (try? c.decodeIfPresent([String: Int].self, forKey: .goalMinutes)) ?? d.goalMinutes
         tilt = (try? c.decodeIfPresent(TiltSettings.self, forKey: .tilt)) ?? d.tilt
+        showShopOverlay = (try? c.decode(Bool.self, forKey: .showShopOverlay)) ?? d.showShopOverlay
+        gameDisplay = (try? c.decode(String.self, forKey: .gameDisplay)) ?? ""
         overlayPreset = (try? c.decode(OverlayPreset.self, forKey: .overlayPreset)) ?? .standard
         riftOrder = (try? c.decode([OverlayModule].self, forKey: .riftOrder)) ?? []
         aramOrder = (try? c.decode([OverlayModule].self, forKey: .aramOrder)) ?? []
