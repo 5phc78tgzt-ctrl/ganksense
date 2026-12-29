@@ -2,15 +2,95 @@ import AppKit
 import CompanionCore
 import SwiftUI
 
-/// The pin lives only for this launch. It never goes to a provider or to League history.
+/// Shared by the regular window, the optional second display and the overlay. Only the public set tables are cached.
 @MainActor @Observable
 final class TFTReference {
-    var pin = ""
+    var plan = TFTPlan()
+    // Slot numbers follow the entries in the Board field. Replacing a name keeps its location.
+    var formation = Array(0..<28)
+
+    private(set) var pin = ""
+    enum PinSource { case library, plan, catalog }
+    private(set) var pinSource = PinSource.library
+    private var data: TFTCatalogCache
+    var catalog: TFTCatalog? { data.catalog }
+    var refreshed: Date? { data.fetched }
+    var cached: Bool { data.restored }
+    var cacheFailed: Bool { data.saveFailed }
+
+    init(cacheDirectory: URL? = nil) {
+        data = TFTCatalogCache(directory: cacheDirectory)
+    }
+
+    func forgetDownloads() {
+        stop()
+        if pinSource != .library { clear() }
+        data.reset()
+        refreshFailed = false
+    }
+
+    private(set) var refreshing = false
+    private(set) var refreshFailed = false
+    private(set) var daily = false
+    @ObservationIgnored private var request: Task<Void, Never>?
+    @ObservationIgnored private var timer: Task<Void, Never>?
+
+    /// One public static catalog request. No board, player or opponent information is sent.
+    func refresh() {
+        guard !refreshing else { return }
+        refreshing = true
+        refreshFailed = false
+        request = Task { [weak self] in
+            let result = try? await TFTCatalog.fetch()
+            guard let self, !Task.isCancelled else { return }
+            let previous = self.catalog
+            self.refreshFailed = !self.data.update(result)
+            if self.catalog != previous && self.pinSource != .library { self.clear() }
+            self.refreshing = false
+            self.request = nil
+        }
+    }
+
+    func setDaily(_ enabled: Bool) {
+        timer?.cancel()
+        timer = nil
+        daily = enabled
+        guard enabled else { return }
+        refresh()
+        timer = Task { [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(86_400)) } catch { return }
+                guard let self else { return }
+                self.refresh()
+            }
+        }
+    }
+
+    func stop() {
+        setDaily(false)
+        request?.cancel()
+        request = nil
+        refreshing = false
+    }
+
+    func setPin(_ text: String, source: PinSource = .library) {
+        guard let value = TFTReferenceNote.pinText(text) else { return }
+        pin = value
+        pinSource = source
+    }
+
+    func resetPlan() {
+        plan = TFTPlan()
+        formation = Array(0..<28)
+        if pinSource == .plan { clear() }
+    }
+
     var enabled = false
     var rightEdge = true
     func clear() {
         enabled = false
         pin = ""
+        pinSource = .library
     }
 }
 
@@ -55,6 +135,7 @@ final class TFTController {
 
     func stop() {
         active = false
+        model.tftReference.stop()
         positionTask?.cancel()
         positionTask = nil
         panel.orderOut(nil)
@@ -110,19 +191,15 @@ final class TFTController {
     func show() {
         let window = self.window ?? {
             let model = self.model
-            let view = GeometryReader { proxy in
-                ScrollView {
-                    TFTWorkspace(model: model)
-                        .frame(maxWidth: .infinity, minHeight: max(700, proxy.size.height))
-                }
-            }
+            let view = TFTWorkspace(model: model)
             let w = NSWindow(contentViewController: NSHostingController(rootView: view))
             w.title = "Teamfight Tactics"
             w.styleMask = [.closable, .titled, .resizable, .miniaturizable]
             w.isReleasedWhenClosed = false
             w.contentMinSize = NSSize(width: 620, height: 460)
             let height = min(780, (NSScreen.main?.visibleFrame.height ?? 840) - 60)
-            w.setContentSize(NSSize(width: 700, height: max(460, height)))
+            let width = min(860, (NSScreen.main?.visibleFrame.width ?? 920) - 48)
+            w.setContentSize(NSSize(width: max(620, width), height: max(460, height)))
             w.center()
             self.window = w
             return w
@@ -157,7 +234,7 @@ private struct TFTPinCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            Label("TFT   •   PINNED", systemImage: "pin.fill")
+            Label(reference.pinSource != .library ? "TFT   •   SNAPSHOT" : "TFT   •   PINNED", systemImage: "pin.fill")
                 .font(.caption.bold()).tracking(1).foregroundStyle(Color.mint)
             Text(verbatim: reference.pin)
                 .font(.system(size: 14, weight: .medium))
@@ -174,16 +251,24 @@ private struct TFTPinCard: View {
     }
 }
 
-private struct TFTWorkspace: View {
+struct TFTWorkspace: View {
     let model: AppModel
     private var state: TFTState { model.coordinator.tft }
 
     var body: some View {
+        GeometryReader { proxy in
+            ScrollView {
+                content.frame(maxWidth: .infinity, minHeight: max(752, proxy.size.height))
+            }
+        }
+    }
+
+    @ViewBuilder private var content: some View {
         @Bindable var reference = model.tftReference
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 16) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Label(state.active ? "TFT session detected" : "TFT reference", systemImage: "square.grid.3x3")
+                    Label(state.active ? "TFT session detected" : "Teamfight Tactics", systemImage: "square.grid.3x3")
                         .font(.headline)
                     Toggle("Show pin in TFT", isOn: $reference.enabled)
                         .toggleStyle(.switch).disabled(reference.pin.isEmpty)
@@ -196,7 +281,7 @@ private struct TFTWorkspace: View {
                 }
                 Spacer()
                 if reference.pin.isEmpty {
-                    Text("Pin a recipe or a note below, then turn on the overlay. Pins last until you quit.")
+                    Text("Pin a plan line, recipe or note, then turn on the overlay. Pins are snapshots and last until you quit.")
                         .font(.callout).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(width: 254, alignment: .leading)
@@ -208,16 +293,19 @@ private struct TFTWorkspace: View {
             }
             .padding(.horizontal, 16)
             TabView {
+                TFTPlannerView(reference: reference)
+                    .tabItem { Label("Planner", systemImage: "list.bullet.rectangle") }
+                TFTCatalogView(reference: reference)
+                    .tabItem { Label("Set data", systemImage: "square.stack.3d.up") }
                 TFTLibraryView(currentPin: reference.pin) { text in
-                    reference.pin = TFTReferenceNote.pinText(text) ?? ""
-                    if reference.pin.isEmpty { reference.enabled = false }
+                    reference.setPin(text)
                 }.tabItem { Label("Library", systemImage: "books.vertical") }
                 TFTResultView(result: state.lastResult)
                     .tabItem { Label("Last finish", systemImage: "flag.checkered") }
             }
         }
         .padding(.vertical, 12)
-        .frame(minWidth: 610, minHeight: 680)
+        .frame(minWidth: 590, minHeight: 680)
     }
 }
 
@@ -266,6 +354,6 @@ struct TFTMenuButton: View {
         }
         .buttonStyle(.plain)
         .popoverRow()
-        .help("TFT recipes, personal pins and the last confirmed finish")
+        .help("TFT planner, set data, recipes, pins and the last confirmed finish")
     }
 }
