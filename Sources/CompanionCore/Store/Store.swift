@@ -28,6 +28,7 @@ public struct Settings: Codable, Sendable, Equatable {
     public var showWhileHoldingTab: Bool
     /// show the item gold lead card while tab is held.
     public var showGoldLead = true
+    public var setupComplete = true
     public var useOPGG: Bool
     public var bannerStyle: BannerStyle = .auto
     /// accept the ready check as soon as it opens.
@@ -96,6 +97,7 @@ public struct Settings: Codable, Sendable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case goal, goalTargets, goalMinutes, tilt, overlayEnabled, overlayCorner, overlayScale, useOPGG
         case launchAtLogin, fullscreenTipShown, showJunglerLine, showWhileHoldingTab, showGoldLead, bannerStyle
+        case setupComplete
         case autoAccept, notifyMatchFound, checkForUpdates
     }
 
@@ -110,7 +112,8 @@ public struct Settings: Codable, Sendable, Equatable {
         overlayEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .overlayEnabled)) ?? d.overlayEnabled
         overlayCorner = (try? c.decodeIfPresent(OverlayAnchor.self, forKey: .overlayCorner)) ?? d.overlayCorner
         overlayScale = (try? c.decodeIfPresent(Double.self, forKey: .overlayScale)) ?? d.overlayScale
-        useOPGG = (try? c.decodeIfPresent(Bool.self, forKey: .useOPGG)) ?? d.useOPGG
+        setupComplete = (try? c.decode(Bool.self, forKey: .setupComplete)) ?? c.contains(.useOPGG)
+        useOPGG = setupComplete && ((try? c.decode(Bool.self, forKey: .useOPGG)) ?? false)
         launchAtLogin = (try? c.decodeIfPresent(Bool.self, forKey: .launchAtLogin)) ?? d.launchAtLogin
         fullscreenTipShown = (try? c.decodeIfPresent(Bool.self, forKey: .fullscreenTipShown)) ?? d.fullscreenTipShown
         showJunglerLine = (try? c.decodeIfPresent(Bool.self, forKey: .showJunglerLine)) ?? d.showJunglerLine

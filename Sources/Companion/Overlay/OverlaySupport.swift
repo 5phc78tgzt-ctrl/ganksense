@@ -47,7 +47,7 @@ enum GameScreen {
         screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
     }
 
-    private static func gameWindowBounds() -> CGRect? {
+    static func gameWindowBounds() -> CGRect? {
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
                 as? [[String: Any]] else { return nil }
         var best: CGRect?

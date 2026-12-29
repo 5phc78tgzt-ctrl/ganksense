@@ -2,11 +2,12 @@ import SwiftUI
 import CompanionCore
 
 enum SettingsTab: String, CaseIterable, Hashable {
-    case general, overlay, goals, tilt
+    case general, overlay, goals, tilt, status
 
     var title: String {
         switch self {
         case .general: "General"
+        case .status: "Status"
         case .overlay: "Overlay"
         case .goals: "Goals"
         case .tilt: "Tilt guard"
@@ -60,6 +61,7 @@ struct SettingsView: View {
                 }
             }
         }
+        .onAppear { if !model.coordinator.settings.setupComplete { tab = .status } }
         .frame(width: SettingsMetrics.width)
         .fixedSize(horizontal: false, vertical: true)
         .background(Color(nsColor: .windowBackgroundColor))
@@ -69,6 +71,7 @@ struct SettingsView: View {
     @ViewBuilder private func content(_ page: SettingsTab) -> some View {
         switch page {
         case .general: GeneralSettings(model: model)
+        case .status: SetupStatusView(model: model)
         case .overlay: OverlaySettings(model: model)
         case .goals: GoalSettings(model: model)
         case .tilt: TiltSettingsView(model: model)
@@ -119,7 +122,7 @@ enum SettingsMetrics {
     static let valueWidth: CGFloat = 48
     static let corner: CGFloat = 10
     /// the segmented tab control: its width and the gap above and below it.
-    static let tabPickerWidth: CGFloat = 340
+    static let tabPickerWidth: CGFloat = 416
     static let tabPickerGap: CGFloat = 16
 }
 
@@ -161,7 +164,7 @@ struct RowDivider: View {
 
 /// one setting: title (and an optional caption hint directly under it) on the left, its control right-aligned in
 /// the fixed trailing column, both vertically centred in the row.
-private struct SettingRow<Control: View>: View {
+struct SettingRow<Control: View>: View {
     let title: String
     var hint: String?
     @ViewBuilder var control: Control
@@ -272,6 +275,7 @@ private struct GeneralSettings: View {
                         footer: "Base builds come from OP.GG when available, otherwise from built-in templates.") {
             SettingRow(title: "Use OP.GG builds") {
                 SettingSwitch(isOn: model.setting(\.useOPGG))
+                    .disabled(!model.coordinator.settings.setupComplete)
             }
         }
         privacy
