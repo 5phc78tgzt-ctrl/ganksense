@@ -48,8 +48,20 @@ final class GameSession {
         suspended = false
         lastSnapshot = s
         lastGameTime = gameTime
-        for death in DeathRecorder.deaths(in: s) where deaths[death.id] == nil {
-            deaths[death.id] = death
+        for death in DeathRecorder.deaths(in: s) {
+            guard var recorded = deaths[death.id] else {
+                deaths[death.id] = death
+                continue
+            }
+            // A partial roster may not resolve a killer or all assisters until a later poll.
+            // Retain the best attribution for the same event across reconnects and incomplete replays.
+            guard recorded.time == death.time, recorded != death else { continue }
+            if recorded.killer == nil { recorded.killer = death.killer }
+            if death.assisters.count > recorded.assisters.count,
+               recorded.assisters.allSatisfy(death.assisters.contains) {
+                recorded.assisters = death.assisters
+            }
+            deaths[death.id] = recorded
         }
         guard let end = s.events.last(where: { $0.name == "GameEnd" }) else { return }
         ended = true

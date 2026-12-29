@@ -43,6 +43,17 @@ import Testing
         #expect(s.me?.championName == "Jinx")
     }
 
+    @Test func duplicateIDsAndAmbiguousAliasesDoNotFallThroughToChampionNames() {
+        var s = game()
+        s.allPlayers[0].riotId = "Echo#EUW"
+        #expect(s.me == nil)
+        #expect(GameContext.resolve("Echo#EUW", players: s.allPlayers) == nil)
+        s.allPlayers[2].championName = "Echo"
+        #expect(GameContext.resolve("Echo", players: s.allPlayers) == nil)
+        #expect(GameContext.resolve("Jinx", players: s.allPlayers) == "Jinx")
+        #expect(GameContext.resolve("Turret_T2", players: s.allPlayers) == GameContext.turretMarker)
+    }
+
     @Test func fullIDBeatsAnUntaggedRowButLegacyOnlyPayloadsStillWork() {
         var s = game()
         s.allPlayers[0].riotId = nil
@@ -99,6 +110,27 @@ import Testing
         #expect(record.role == .adc)
         #expect(record.deaths == [DeathEvent(id: 2, time: 430, killer: "Lee Sin")])
         #expect(record.context?.participants.first(where: \.isMe)?.champion == "Jinx")
+    }
+
+    @MainActor @Test func replayFillsMissingDeathDetailsWithoutLosingEarlierAttribution() {
+        var complete = game()
+        complete.events = [
+            GameEvent(id: 1, name: "ChampionKill", time: 440, killer: "Solo#ONE", victim: "Echo#EUW",
+                      assisters: ["Echo#NA1"]),
+        ]
+        var partial = complete
+        partial.allPlayers[2].riotIdGameName = nil
+        partial.allPlayers[2].summonerName = nil
+        partial.allPlayers[0].riotId = nil
+        partial.allPlayers[0].summonerName = nil
+        let session = GameSession(id: "test", startDate: .now, champion: "Jinx", role: .adc,
+                                  rosterKey: Coordinator.rosterKey(complete), gameTime: 450)
+        session.ingest(partial, gameTime: 450)
+        #expect(session.deaths[1] == DeathEvent(id: 1, time: 440))
+        session.ingest(complete, gameTime: 451)
+        session.ingest(partial, gameTime: 452)
+        #expect(session.deaths.count == 1)
+        #expect(session.deaths[1] == DeathEvent(id: 1, time: 440, killer: "Lee Sin", assisters: ["Zed"]))
     }
 
     @Test func junglerSightingsNeedAnUnambiguousParticipant() {
