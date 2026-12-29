@@ -26,6 +26,8 @@ enum SettingsTab: String, CaseIterable, Hashable {
 /// Keep the tab picker in place and allow tall settings pages to scroll on laptop screens.
 struct SettingsView: View {
     let model: AppModel
+    var inGameHeight: CGFloat? = nil
+    var arrangeInGame: (() -> Void)? = nil
     @State private var tab = SettingsTab.fromArguments
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -59,9 +61,13 @@ struct SettingsView: View {
                     .accessibilityHidden(!selected)
                 }
             }
-            .frame(height: min(660, max(360, (NSScreen.main?.visibleFrame.height ?? 800) - 145)))
+            .frame(height: inGameHeight.map { max(100, $0 - 62) }
+                   ?? min(660, max(360, (NSScreen.main?.visibleFrame.height ?? 800) - 145)))
         }
-        .onAppear { if !model.coordinator.settings.setupComplete { tab = .status } }
+        .onAppear {
+            if inGameHeight != nil { tab = .overlay }
+            else if !model.coordinator.settings.setupComplete { tab = .status }
+        }
         .frame(width: SettingsMetrics.width)
         .fixedSize(horizontal: false, vertical: true)
         .background(Color(nsColor: .windowBackgroundColor))
@@ -72,7 +78,7 @@ struct SettingsView: View {
         switch page {
         case .general: GeneralSettings(model: model)
         case .status: SetupStatusView(model: model)
-        case .overlay: OverlaySettings(model: model)
+        case .overlay: OverlaySettings(model: model, arrangeInGame: arrangeInGame)
         case .goals: GoalSettings(model: model)
         case .tilt: TiltSettingsView(model: model)
         }
@@ -373,16 +379,33 @@ private struct GameDisplayPicker: View {
 private struct OverlaySettings: View {
     @State private var arranging = false
     let model: AppModel
+    var arrangeInGame: (() -> Void)? = nil
 
     var body: some View {
         SettingsSection(header: "In game") {
-            SettingRow(title: "Show overlay in game") {
+            SettingRow(title: "Show overlay in game",
+                       hint: "When off, the second display can still switch views on Tab.") {
                 SettingSwitch(isOn: model.setting(\.overlayEnabled))
             }
             RowDivider()
             SettingRow(title: "Game display",
                        hint: "Automatic follows League. If a full-screen game hides its window, choose the monitor where you play.") {
                 GameDisplayPicker(model: model)
+            }
+            RowDivider()
+            SettingRow(title: "In-game quick settings",
+                       hint: "Press Option + Command + comma in League to change HUD cards without switching apps. Use the same keys to close.") {
+                SettingSwitch(isOn: model.setting(\.quickHUD))
+            }
+            RowDivider()
+            SettingRow(title: "Restore game HUD",
+                       hint: "Enable the HUD and Tab, and add the three suggested pins. Keeps your displays and extra cards.") {
+                Button("Restore HUD") {
+                    var settings = model.coordinator.settings
+                    settings.restoreGameHUD()
+                    model.coordinator.updateSettings(settings)
+                    if model.canPreviewOverlays { model.previewLayout?(false, .tab) }
+                }
             }
             RowDivider()
             SettingRow(title: "Keep goal visible in lane") {
@@ -436,8 +459,12 @@ private struct OverlaySettings: View {
             }
             RowDivider()
             SettingRow(title: "Card layout", hint: "Pin cards to show without Tab. Choose order and edges for each map.") {
-                Button("Arrange overlay") { arranging = true }
-                    .sheet(isPresented: $arranging) { CardOrder(model: model) }
+                if let arrangeInGame {
+                    Button("Arrange overlay", action: arrangeInGame)
+                } else {
+                    Button("Arrange overlay") { arranging = true }
+                        .sheet(isPresented: $arranging) { CardOrder(model: model) }
+                }
             }
             RowDivider()
             SettingRow(title: "Main position") {
@@ -589,8 +616,9 @@ private struct TiltSettingsView: View {
     }
 }
 
-private struct CardOrder: View {
+struct CardOrder: View {
     let model: AppModel
+    var onDone: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var aram = false
     @State private var moment = OverlayMoment.tab
@@ -647,7 +675,7 @@ private struct CardOrder: View {
                 Text("Rift").tag(false)
                 Text("ARAM").tag(true)
             }.pickerStyle(.segmented)
-            Text("Pin a card to keep it visible without Tab on supported maps. Drag to reorder. Automatic balances both edges.")
+            Text("Pin a card to keep it visible without Tab on supported maps. Drag to reorder. Automatic keeps Jungler on the right and balances the other cards.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             ScrollView {
                 VStack(spacing: 5) {
@@ -676,7 +704,9 @@ private struct CardOrder: View {
                 }
                 Button("Reset this map", action: reset)
                 Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+                Button("Done") {
+                    if let onDone { onDone() } else { dismiss() }
+                }.keyboardShortcut(.defaultAction)
             }
         }
         .padding(20)
@@ -691,9 +721,7 @@ private struct CardOrder: View {
                 .accessibilityHidden(true)
             Button {
                 var settings = model.coordinator.settings
-                var cards = settings.persistentCards
-                if cards.remove(card) == nil { cards.insert(card) }
-                settings.persistentCards = cards
+                settings.togglePin(card)
                 model.coordinator.updateSettings(settings)
             } label: {
                 Image(systemName: model.coordinator.settings.persistentCards.contains(card) ? "pin.fill" : "pin")

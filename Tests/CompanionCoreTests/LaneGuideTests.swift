@@ -151,3 +151,56 @@ private func laneGame() throws -> LiveGameSnapshot {
     game.gameData?.mapNumber = 12
     #expect(notes.indicator(game, event: nil) == nil)
 }
+
+@Test func supportPinkAdviceAccountsForBudgetInventoryAndObjectiveTiming() throws {
+    var game = try laneGame()
+    var notebook = LaneNotebook()
+    func guide(_ seconds: Int = 75, price: Int? = 80, finish: Bool = false) throws -> LaneGuide {
+        let result = notebook.guide(game, lead: nil, jungler: nil, objective: "Baron", support: true,
+                                    objectiveSeconds: seconds, wardCost: price, prioritizeItem: finish)
+        return try #require(result)
+    }
+    game.activePlayer?.currentGold = 79
+    #expect(try guide().controlWard?.contains("Save 80g") == true)
+    game.activePlayer?.currentGold = 80
+    #expect(try guide().controlWard?.contains("80g spare") == true)
+    #expect(try guide().wards.first?.contains("Reset") == true)
+    #expect(try guide(42).wards.last?.contains("upper river") == true)
+    #expect(try guide(18).wards.last?.contains("over wall") == true)
+    #expect(try guide(price: nil).controlWard?.contains("Check") == true)
+    #expect(try guide(finish: true).controlWard?.contains("Finish") == true)
+    game.allPlayers[0].items = (0..<6).map { PlayerItem(itemID: 1001, slot: $0) }
+    #expect(try guide().controlWard?.contains("slot") == true)
+    game.allPlayers[0].items.append(PlayerItem(itemID: 2055, slot: 7))
+    #expect(try guide().controlWard?.contains("Baron pit") == true)
+    notebook.mark(.missing, now: 410)
+    #expect(try guide().controlWard?.contains("Hold") == true)
+    game.allPlayers[0].position = "BOTTOM"
+    #expect(try guide().controlWard == nil)
+}
+
+@Test func jungleSideCueRequiresRecentLocationEvidence() {
+    var status = JunglerStatus(champion: "Vi", state: .seen(.dragon, .justNow))
+    #expect(status.mapCue == nil)
+    status.ageSeconds = 3
+    #expect(status.mapCue?.contains("Bot side") == true)
+    status.state = .seen(.top, .justNow)
+    #expect(status.mapCue == nil)
+    status.state = .marked("Mid")
+    #expect(status.mapCue?.contains("your mark") == true)
+    status.state = .seen(.baron, .underMinute)
+    #expect(status.mapCue?.contains("Top side") == true)
+    status.ageSeconds = 90
+    #expect(status.mapCue == nil)
+}
+
+@Test func wardSetupUsesOnlyKnownRespawns() throws {
+    var game = try laneGame()
+    #expect(WardSetup.next(in: game) == nil)
+    game.events = [.init(id: 1, name: "DragonKill", time: 160)]
+    #expect(WardSetup.next(in: game)?.seconds == 50)
+    game.events.append(.init(id: 2, name: "BaronKill", time: 82))
+    #expect(WardSetup.next(in: game)?.label == "Baron")
+    game.gameData?.gameTime = 460
+    #expect(WardSetup.next(in: game) == nil)
+}

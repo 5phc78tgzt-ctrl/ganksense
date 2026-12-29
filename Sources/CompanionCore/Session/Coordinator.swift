@@ -52,8 +52,13 @@ public final class Coordinator {
 
     private func updateLaneGuide(_ game: GameSession, _ s: LiveGameSnapshot) {
         let support = settings.wardAllRoles || s.me?.position.flatMap(Role.init(livePosition:)) == .support
-        let objective: String? = nil
-        let next = game.laneNotebook.guide(s, lead: goldLead, jungler: jungler, objective: objective, support: support)
+        let objective = WardSetup.next(in: s)
+        let wardCost = itemCatalog?.item(2055).flatMap {
+            $0.onSummonersRift && $0.purchasable && $0.inStore ? $0.goldTotal : nil
+        }
+        let next = game.laneNotebook.guide(s, lead: goldLead, jungler: jungler, objective: objective?.label,
+                                           support: support, objectiveSeconds: objective?.seconds,
+                                           wardCost: wardCost, prioritizeItem: suggestion?.costRemaining == 0)
         if laneGuide != next { laneGuide = next }
         let line = settings.showJunglerLine ? game.laneNotebook.indicator(s, event: jungler) : nil
         if jungleIndicator != line { jungleIndicator = line }

@@ -21,6 +21,15 @@ final class TabWatcher {
     var onShopChange: (() -> Void)?
     var onMarkLane: ((LaneMark) -> Void)?
     var onPointer: (() -> Void)?
+    var onQuickCommand: ((QuickHUDShortcut.Command) -> Void)?
+    var quickOpen: (() -> Bool)?
+    private var quickKeys = QuickHUDShortcut()
+    private var watchQuick = false
+
+    func showShop() {
+        shop.show(now: ProcessInfo.processInfo.systemUptime)
+        onShopChange?()
+    }
     private var lastLaneKey: Int?
     private var watchLane = false
     private var watchPointer = false
@@ -65,7 +74,9 @@ final class TabWatcher {
     }
 
     /// starts or stops sampling. stopping drops the held state at once (reported through `onchange`).
-    func setActive(_ active: Bool, tab: Bool, shopEnabled: Bool, lane: Bool, pointer: Bool) {
+    func setActive(_ active: Bool, tab: Bool, shopEnabled: Bool, lane: Bool, pointer: Bool, quick: Bool) {
+        watchQuick = active && quick
+        if !watchQuick { quickKeys = QuickHUDShortcut() }
         if watchTab != tab {
             watchTab = tab
             filter.reset()
@@ -100,6 +111,26 @@ final class TabWatcher {
         guard simulate || Self.isGame(NSWorkspace.shared.frontmostApplication) else {
             gameFrontmost = false
             onFrontmostChange?()
+            return
+        }
+        if watchQuick && !simulate {
+            let mods = CGEventSource.flagsState(.combinedSessionState)
+                .intersection([.maskCommand, .maskAlternate, .maskControl, .maskShift])
+            let open = quickOpen?() == true
+            let keys = [kVK_ANSI_Comma, kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4]
+            let pressed = QuickHUDShortcut.Command.allCases.filter { command in
+                (command == .menu || open) &&
+                    CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(keys[command.rawValue]))
+            }
+            if let command = quickKeys.sample(pressed, modifiers: mods == [.maskCommand, .maskAlternate], open: open) {
+                onQuickCommand?(command)
+            }
+        }
+        // Typing in the settings window must not open shopping cards, toggle
+        // the scoreboard or record a game mark. Resume on a fresh press.
+        if quickOpen?() == true {
+            filter.reset()
+            report(false)
             return
         }
         if watchPointer && !simulate { onPointer?() }

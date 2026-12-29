@@ -39,6 +39,20 @@ public struct JunglerStatus: Sendable, Hashable {
         if case .dead = state { true } else { false }
     }
 
+    /// Only location-bearing events and explicit sightings get a map side.
+    /// A victim's assigned role cannot establish the location of a fight.
+    package var mapCue: String? {
+        guard let ageSeconds, (0..<90).contains(ageSeconds) else { return nil }
+        switch state {
+        case .marked("Top"): return "↑  Top · your mark"
+        case .marked("Mid"): return "◆  Mid · your mark"
+        case .marked("Bot"): return "↓  Bot · your mark"
+        case .seen(.baron, _), .seen(.topSide, _): return "↑  Top side · objective event"
+        case .seen(.dragon, _): return "↓  Bot side · objective event"
+        default: return nil
+        }
+    }
+
     public var headline: String {
         switch state {
         case .noReport: champion.isEmpty ? "Enemy JG" : "Enemy JG · " + champion

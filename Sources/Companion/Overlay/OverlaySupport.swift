@@ -9,6 +9,8 @@ enum GameScreen {
     struct Area {
         let frame: NSRect
         let visible: NSRect
+        var display: CGDirectDisplayID?
+        var order = GameDisplay.Order()
     }
 
     static func displayID(_ screen: NSScreen) -> CGDirectDisplayID? {
@@ -32,29 +34,45 @@ enum GameScreen {
         })
     }
 
-    private static func window(processes: Set<Int32>, screens: [GameDisplay.Screen]) -> GameDisplay.Window? {
+    private static func window(processes: Set<Int32>, screens: [GameDisplay.Screen],
+                               order: inout GameDisplay.Order) -> GameDisplay.Window? {
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
                 as? [[String: Any]] else { return nil }
-        let candidates = list.compactMap { info -> GameDisplay.Window? in
-            guard let pid = (info[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value,
-                  processes.isEmpty || processes.contains(pid),
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        let candidates = list.enumerated().compactMap { index, info -> GameDisplay.Window? in
+            guard let pid = (info[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value else { return nil }
+            if pid == ownPID, let number = (info[kCGWindowNumber as String] as? NSNumber)?.intValue {
+                order.own[number] = index
+                return nil
+            }
+            guard processes.isEmpty || processes.contains(pid),
                   (info[kCGWindowAlpha as String] as? NSNumber)?.doubleValue != 0,
                   let dict = info[kCGWindowBounds as String] as? NSDictionary,
                   let frame = CGRect(dictionaryRepresentation: dict as CFDictionary) else { return nil }
-            return GameDisplay.Window(pid: pid, owner: info[kCGWindowOwnerName as String] as? String ?? "", bounds: frame)
+            return GameDisplay.Window(pid: pid, owner: info[kCGWindowOwnerName as String] as? String ?? "", bounds: frame, index: index)
         }
-        return GameDisplay.window(candidates, processes: processes, screens: screens)
+        let game = GameDisplay.window(candidates, processes: processes, screens: screens)
+        order.game = game?.index
+        return game
     }
 
     static func gameWindowBounds() -> CGRect? {
-        window(processes: processes(nil), screens: screens)?.bounds
+        var order = GameDisplay.Order()
+        return window(processes: processes(nil), screens: screens, order: &order)?.bounds
     }
 
     static func gameDisplay(preferred: String, companion: String, processID: pid_t? = nil,
                             requireWindow: Bool = false) -> CGDirectDisplayID? {
+        var order = GameDisplay.Order()
+        return resolve(preferred: preferred, companion: companion, processID: processID,
+                       requireWindow: requireWindow, order: &order)
+    }
+
+    private static func resolve(preferred: String, companion: String, processID: pid_t?,
+                                requireWindow: Bool, order: inout GameDisplay.Order) -> CGDirectDisplayID? {
         let displays = screens
         let pids = processes(processID)
-        let game = window(processes: pids, screens: displays)
+        let game = window(processes: pids, screens: displays, order: &order)
         if requireWindow && game == nil { return nil }
         var pointer: CGDirectDisplayID?
         if game == nil, let front = NSWorkspace.shared.frontmostApplication, pids.contains(front.processIdentifier) {
@@ -67,11 +85,15 @@ enum GameScreen {
 
     static func current(preferred: String = "", companion: String = "") -> Area {
         let primary = CGMainDisplayID()
-        let display = gameDisplay(preferred: preferred, companion: companion)
+        var order = GameDisplay.Order()
+        let display = resolve(preferred: preferred, companion: companion, processID: nil,
+                              requireWindow: false, order: &order)
             ?? screens.first(where: { $0.id != UInt32(companion) && $0.id == primary })?.id
             ?? screens.first(where: { $0.id != UInt32(companion) })?.id
             ?? primary
-        return area(of: display)
+        var result = area(of: display)
+        result.order = order
+        return result
     }
 
     static func area(of screen: NSScreen) -> Area {
@@ -85,7 +107,9 @@ enum GameScreen {
         let b = CGDisplayBounds(display)
         let frame = NSRect(x: b.minX, y: primaryHeight - b.maxY, width: b.width, height: b.height)
         let screen = NSScreen.screens.first { displayID($0) == display && $0.frame == frame }
-        return Area(frame: frame, visible: screen?.visibleFrame ?? frame)
+        // The visible frame can be empty for the first few ticks after a Space change.
+        let visible = screen?.visibleFrame.intersection(frame) ?? frame
+        return Area(frame: frame, visible: visible.isEmpty ? frame : visible, display: display)
     }
 }
 

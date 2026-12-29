@@ -89,7 +89,10 @@ final class OverlayState {
         if alerts[.spike] != nil { allowed.insert(.spike) }
         if alerts[.jungler] != nil { allowed.insert(.jungler) }
         if !full && alerts[.nextBuy] != nil { allowed.insert(.nextBuy) }
-        if content.guide?.notes.isEmpty == false { allowed.insert(.vision) }
+        if content.guide?.notes.isEmpty == false ||
+            ((moment == .dead || moment == .shop) && content.guide?.controlWard != nil) {
+            allowed.insert(.vision)
+        }
         return OverlayModule.ordered(order).filter { allowed.contains($0) && available($0) }
     }
 
@@ -139,14 +142,10 @@ struct OverlayView: View {
         .animation(spring, value: list)
         .animation(spring, value: content.suggestion?.next.id)
         .padding(OverlayLayout.shadowPadding * k)
-        // flatten to one metal-rendered layer (including the shadow margin, so shadows and slides are not
-        // clipped): otherwise every change, and every frame of a transition, re-rasterizes each text run and
-        // gradient with coregraphics on the cpu.
-        // the layer spans the whole panel, not the stack: while the stack grows, its animated bounds would
-        // otherwise clip a row sliding in.
+        // Use the normal window compositor. A single offscreen Metal texture
+        // for the whole stack can go stale across fullscreen surface changes.
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
         .coordinateSpace(name: "hud-panel")
-        .drawingGroup()
         .overlayPreferenceValue(CountdownSpots.self) { spots in
             GeometryReader { proxy in
                 ForEach(spots, id: \.timer.token) { spot in

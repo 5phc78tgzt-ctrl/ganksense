@@ -13,7 +13,7 @@ extension OverlayModule {
     /// Upper bounds including the inter-card gap at 1x. The comparison can add a second item-value row.
     fileprivate var height: CGFloat {
         switch self {
-        case .vision: 224
+        case .vision: 266
         case .goal: 44
         case .jungler: 64
         case .nextBuy: 210
@@ -37,23 +37,18 @@ public struct OverlayRails: Equatable, Sendable {
         public var scale: CGFloat = 1
         fileprivate var height: CGFloat = 0
 
-        fileprivate mutating func place(in screen: CGRect, requested: CGFloat, width: CGFloat,
-                                        padding: CGFloat, scoreboard: Bool, exactScale: CGFloat?) {
+        fileprivate mutating func place(in screen: CGRect, scale: CGFloat, width: CGFloat, padding: CGFloat) {
             guard height > 0 else { return }
             let margin = min(16, 0.02 * screen.width, 0.06 * screen.height)
             // Keep space below the kill feed and above the portrait strip and minimap.
             let left = anchor == .leftUpper
             let centered = anchor == .topCenter
-            let top = screen.maxY - (left || centered ? margin : 0.28 * screen.height)
-            let bottom = screen.maxY - (left || centered ? 0.74 : 0.58) * screen.height
-            let half = screen.width / 2
-            let outside = half - 0.52 * screen.height
-            // A narrow window may have no usable scoreboard gutter. Keep the two edges separate.
-            let usable = scoreboard ? max(outside, min(0.28 * screen.width, 160)) : half
-            let fitWidth = min(half / (width + 2 * padding),
-                               max(1, (centered ? half : usable) - margin) / (width + padding))
-            let fitHeight = (top - bottom) / height
-            scale = exactScale ?? min(requested, fitWidth, fitHeight)
+            // On dense layouts let right-side cards extend upward before shrinking
+            // both edges. Keep the lower right clear for the minimap.
+            let rightTop = max(0.14 * screen.height, min(0.28 * screen.height, 0.60 * screen.height - height * scale))
+            let top = screen.maxY - (left || centered ? margin : rightTop)
+            let bottom = screen.maxY - (left || centered ? 0.74 : 0.60) * screen.height
+            self.scale = scale
             let pad = padding * scale
             let w = (width + 2 * padding) * scale
             let h = height * scale + 2 * pad
@@ -73,8 +68,12 @@ public struct OverlayRails: Equatable, Sendable {
                 visible: CGRect, requestedScale: CGFloat, width: CGFloat, padding: CGFloat,
                 scoreboard: Bool, timer: Bool, exactScale: CGFloat? = nil) {
         guard visible.width > 0, visible.height > 0, width > 0, padding >= 0 else { return }
-        // Move the top-centre stack out of the scoreboard while Tab is held.
-        main.anchor = scoreboard && anchor == .topCenter ? .rightUpper : anchor
+        // Keep the automatic jungle line on the right, independent of the
+        // main anchor. Explicit assignments in Arrange overlay still win.
+        var placements = placements
+        let autoJungle = cards.contains(.jungler) && (placements["jungler"] ?? .automatic) == .automatic
+        if autoJungle { placements["jungler"] = anchor == .leftUpper ? .opposite : .main }
+        main.anchor = (scoreboard || autoJungle) && anchor == .topCenter ? .rightUpper : anchor
         opposite.anchor = anchor == .leftUpper ? .rightUpper : .leftUpper
         let scale = min(max(requestedScale, 0.6), 4.8)
         let budget = visible.height * (main.anchor == .leftUpper || main.anchor == .topCenter ? 0.70 : 0.30) / scale
@@ -98,13 +97,43 @@ public struct OverlayRails: Equatable, Sendable {
                 if placement == .automatic { main.height += card.height }
             }
         }
-        // The countdown must not change the previewed card positions.
-        if timer { main.height += 44 }
         // A central stack can overlap a second edge on small displays.
         if main.anchor == .topCenter && !opposite.cards.isEmpty { main.anchor = .rightUpper }
-        main.place(in: visible, requested: scale, width: width, padding: padding,
-                   scoreboard: scoreboard, exactScale: exactScale)
-        opposite.place(in: visible, requested: scale, width: width, padding: padding,
-                       scoreboard: scoreboard, exactScale: exactScale)
+        let margin = min(16, 0.02 * visible.width, 0.06 * visible.height)
+        let half = visible.width / 2
+        let gutter = max(half - 0.52 * visible.height, min(0.28 * visible.width, 160))
+        let usable = scoreboard ? gutter : half
+        let widthLimit = min(half / (width + 2 * padding), max(1, usable - margin) / (width + padding))
+        let requested = min(scale, widthLimit)
+        let tall = 0.74 * visible.height - margin
+        let short = 0.46 * visible.height
+        let mainRoom = main.anchor == .leftUpper || main.anchor == .topCenter ? tall : short
+        let otherRoom = opposite.anchor == .leftUpper ? tall : short
+        // Preserve the usual placement on quiet layouts. If crowded, move only
+        // automatic cards, choosing the move which most improves the common fit.
+        // Leave the preview timer out of these decisions to keep the same sides.
+        var onMain = Set(main.cards)
+        func pressure(_ a: CGFloat, _ b: CGFloat) -> CGFloat { max(a / mainRoom, b / otherRoom) }
+        while main.anchor != .topCenter && pressure(main.height, opposite.height) * requested > 1 {
+            var best = pressure(main.height, opposite.height)
+            var move: OverlayModule?
+            for card in cards where (placements[card.rawValue] ?? .automatic) == .automatic {
+                let delta = onMain.contains(card) ? -card.height : card.height
+                let score = pressure(main.height + delta, opposite.height - delta)
+                if score < best { best = score; move = card }
+            }
+            guard let card = move else { break }
+            let delta = onMain.contains(card) ? -card.height : card.height
+            onMain.formSymmetricDifference([card])
+            main.height += delta
+            opposite.height -= delta
+        }
+        main.cards = cards.filter { onMain.contains($0) }
+        opposite.cards = cards.filter { !onMain.contains($0) }
+        if timer { main.height += 44 }
+        let load = pressure(main.height, opposite.height)
+        let shared = exactScale ?? (load > 0 ? min(requested, 1 / load) : requested)
+        main.place(in: visible, scale: shared, width: width, padding: padding)
+        opposite.place(in: visible, scale: shared, width: width, padding: padding)
     }
 }

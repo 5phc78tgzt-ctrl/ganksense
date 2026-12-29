@@ -10,15 +10,18 @@ package struct LaneGuide: Equatable, Sendable {
     package let stance: String
     package let reason: String
     package let wards: [String]
+    package let controlWard: String?
     package let notes: [String]
     package let caution: Bool
     package let focus: String?
     package let roleLine: String?
 
-    package init(stance: String, reason: String, wards: [String], notes: [String], caution: Bool, focus: String? = nil, roleLine: String? = nil) {
+    package init(stance: String, reason: String, wards: [String], notes: [String], caution: Bool, focus: String? = nil, roleLine: String? = nil,
+                 controlWard: String? = nil) {
         self.stance = stance
         self.reason = reason
         self.wards = wards
+        self.controlWard = controlWard
         self.notes = notes
         self.caution = caution
         self.focus = focus
@@ -61,7 +64,8 @@ package struct LaneNotebook {
     }
 
     package mutating func guide(_ game: LiveGameSnapshot, lead: GoldLead?, jungler: JunglerStatus?,
-                                objective: String?, support: Bool) -> LaneGuide? {
+                                objective: String?, support: Bool, objectiveSeconds: Int? = nil,
+                                wardCost: Int? = nil, prioritizeItem: Bool = false) -> LaneGuide? {
         guard game.isSummonersRift || game.isPracticeTool, let me = game.me,
               let now = game.gameData?.gameTime, (0.01...86400).contains(now) else { return nil }
         let role = me.position.flatMap(Role.init(livePosition:))
@@ -93,7 +97,7 @@ package struct LaneNotebook {
         }
         if let start = ward {
             if now < start || now - start >= 7 { ward = nil }
-            else { notes.append("Ward marked · Ping enemy vision") }
+            else { notes.append("Ward marked · Ping enemy vision now") }
         }
         let stats = game.activePlayer?.championStats
         var hp: Double?
@@ -150,8 +154,16 @@ package struct LaneNotebook {
             wards = [now < 840 ? "Defend · " + cover : "Defend · jungle exit near your tower",
                      "Next · nearest lane brush from safety"]
         } else if let objective {
-            wards = [objective + " · pit entrance with allies",
-                     objective == "Baron" ? "Next · upper river pixel brush" : "Next · lower river pixel brush"]
+            let side = objective == "Baron" ? "upper" : "lower"
+            switch objectiveSeconds {
+            case let .some(seconds) where (61...90).contains(seconds):
+                wards = ["\(objective) in \(seconds)s · Reset for wards",
+                         "After push · ward \(side) river entry"]
+            case .some(1...29):
+                wards = ["\(objective) soon · Stay with allies", "Ward pit over wall · Avoid face-checks"]
+            default:
+                wards = ["\(objective) · Ward approach with allies", "Next · \(side) river pixel brush"]
+            }
         } else if now < 90 {
             wards = ["Watch your bot jungle entrance", "Next · bot river brush after the wave"]
         } else if now < 840 {
@@ -212,8 +224,44 @@ package struct LaneNotebook {
             }
         }
         let line = role.map { Self.roleLine($0, game, me, opponent, allies, now) }
+        var pink: String?
+        if support, role == .support {
+            let carried = me.items.contains { $0.itemID == 2055 && $0.count > 0 }
+            let slots = Set(me.items.filter { $0.itemID > 0 && (0..<6).contains($0.slot) }.map(\.slot))
+            if carried {
+                if game.localPlayerDead {
+                    pink = "Control Ward ready · Regroup before placing"
+                } else if cautious {
+                    pink = "Hold pink until safe · Defend your jungle entry"
+                } else if let objective {
+                    pink = "Pink in \(objective) pit with allies if you can defend it"
+                } else if now < 840 {
+                    pink = me.team == .order ? "Pink in bot tri-brush if you can defend it" :
+                        "After push · Pink in a safe bot river brush"
+                } else {
+                    pink = "Pink on your side of river · Protect it with allies"
+                }
+            } else if now < 90 {
+                pink = "Starting items first · Check pink on recall"
+            } else if !me.hasInventory || slots.count == 6 {
+                pink = "Check your ward slot before buying a pink"
+            } else if prioritizeItem {
+                pink = "Finish your item first · Pink with spare gold"
+            } else if let cost = wardCost, cost > 0, let gold = game.activePlayer?.currentGold,
+                      gold.isFinite, gold >= 0 {
+                if gold < Double(cost) {
+                    pink = "Save \(cost)g for a Control Ward after core buys"
+                } else if let objective {
+                    pink = "Pink · \(cost)g spare on reset for \(objective) setup"
+                } else {
+                    pink = "Buy a pink on recall with \(cost)g to spare"
+                }
+            } else {
+                pink = "Check Control Ward price and spare gold on recall"
+            }
+        }
         return LaneGuide(stance: stance, reason: reason, wards: wards, notes: notes,
-                         caution: cautious, focus: focus, roleLine: line)
+                         caution: cautious, focus: focus, roleLine: line, controlWard: pink)
     }
 
     private static func roleLine(_ role: Role, _ game: LiveGameSnapshot, _ me: Player,
@@ -265,5 +313,22 @@ package struct CardClick {
     package mutating func sample(pressed: Bool, over card: OverlayModule?) -> OverlayModule? {
         defer { down = pressed }
         return pressed && !down ? card : nil
+    }
+}
+
+/// Offer a setup window only after a recorded kill. Stop using the ordinary
+/// dragon interval when an Elder spawn becomes possible.
+enum WardSetup {
+    static func next(in game: LiveGameSnapshot) -> (label: String, seconds: Int)? {
+        guard let now = game.gameData?.gameTime, (1...86400).contains(now) else { return nil }
+        let kills = game.events.filter { $0.time > 0 && $0.time <= now }
+        var nearby = [(label: String, seconds: Int)]()
+        for (name, interval) in [("Dragon", 300.0), ("Baron", 360.0)] {
+            let events = kills.filter { $0.name == name + "Kill" }
+            guard name != "Dragon" || events.count < 4, let time = events.map(\.time).max() else { continue }
+            let left = Int((time + interval - now).rounded(.up))
+            if (1...90).contains(left) { nearby.append((name, left)) }
+        }
+        return nearby.min { $0.seconds < $1.seconds }
     }
 }

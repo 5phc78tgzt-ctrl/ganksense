@@ -44,6 +44,7 @@ import Testing
                 let p = OverlayRails(cards: OverlayModule.allCases, placements: ["goal": .opposite],
                                      anchor: anchor, visible: .init(x: -w, y: -h, width: w, height: h),
                                      requestedScale: 1.3, width: 260, padding: 14, scoreboard: true, timer: true)
+                #expect(p.main.scale == p.opposite.scale)
                 #expect(!p.main.frame.intersects(p.opposite.frame))
                 #expect(Set(p.main.cards + p.opposite.cards) == Set(OverlayModule.allCases))
                 for stack in [p.main, p.opposite] {
@@ -52,6 +53,21 @@ import Testing
                     #expect(stack.scale > 0)
                 }
             }
+        }
+    }
+
+    @Test func busySupportHudUsesOneScaleForBothSides() {
+        let pins: [OverlayModule] = [.vision, .goal, .nextBuy, .shopping, .jungler, .spike]
+        for tab in [true, false] {
+            let normal = plan(pins, tab: tab)
+            #expect(normal.main.scale == 1 && normal.opposite.scale == 1)
+            let busy = plan(OverlayModule.cards(forARAM: false, order: pins),
+                            ["vision": .opposite, "jungler": .main], tab: tab)
+            #expect(busy.main.scale == busy.opposite.scale)
+            #expect(busy.main.scale > 0.5)
+            #expect(busy.main.cards.contains(.jungler))
+            #expect(busy.opposite.cards.contains(.vision))
+            #expect(!busy.main.frame.intersects(busy.opposite.frame))
         }
     }
 
@@ -64,4 +80,23 @@ import Testing
         #expect(live.main.cards == preview.main.cards)
         #expect(live.opposite.cards == preview.opposite.cards)
     }
+}
+
+@Test func autoJungleStaysOnTheRightAcrossTransitionsUnlessExplicitlyMoved() {
+    for anchor in OverlayAnchor.allCases {
+        for moment in [OverlayMoment.alive, .shop, .dead, .tab] {
+            let cards = OverlayModule.ordered([]).filter { moment.modules(.everything).union([.vision, .jungler, .nextBuy]).contains($0) }
+            let plan = OverlayRails(cards: cards, placements: [:], anchor: anchor,
+                                    visible: .init(x: 0, y: 0, width: 1920, height: 1080),
+                                    requestedScale: 1.2, width: 260, padding: 14, scoreboard: moment == .tab || moment == .shop, timer: false)
+            let jungle = plan.main.cards.contains(.jungler) ? plan.main : plan.opposite
+            #expect(jungle.cards.contains(.jungler))
+            #expect(jungle.frame.minX >= 960)
+            #expect(plan.main.scale == plan.opposite.scale)
+        }
+    }
+    let custom = OverlayRails(cards: [.jungler], placements: ["jungler": .opposite], anchor: .rightUpper,
+                              visible: .init(x: 0, y: 0, width: 1920, height: 1080), requestedScale: 1,
+                              width: 260, padding: 14, scoreboard: false, timer: false)
+    #expect(custom.opposite.cards == [.jungler] && custom.opposite.frame.maxX < 960)
 }

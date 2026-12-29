@@ -371,23 +371,30 @@ struct JunglerRow: View {
     private var tint: Color { highlighted ? LeagueTheme.gold : LeagueTheme.muted }
 
     var body: some View {
-        HStack(alignment: .capCenter, spacing: 6 * k) {
-            Image(systemName: highlighted ? "exclamationmark.triangle.fill" : status.isDead ? "moon.zzz.fill" : "eye.fill")
-                .font(.system(size: 9 * k, weight: .semibold))
-                .foregroundStyle(tint)
-                .alignmentGuide(.capCenter) { $0[VerticalAlignment.center] }
-            Text((highlighted ? "Caution · " : "") + status.headline)
-                .font(LeagueTheme.body(12 * k, .medium))
-                .foregroundStyle(tint)
-                .lineLimit(1).minimumScaleFactor(0.65)
-                .capCentered(size: 12 * k, weight: .medium)
-            Spacer(minLength: 4 * k)
-            // same small tracked caps as "close" / "spike", so the stack reads as one system.
-            Text(status.detail)
-                .hudLabel(scale: k, color: tint)
-                .lineLimit(1)
-                .fixedSize()
-                .capCentered(size: 12 * k, weight: .semibold)
+        VStack(alignment: .leading, spacing: 3 * k) {
+            HStack(alignment: .capCenter, spacing: 6 * k) {
+                Image(systemName: highlighted ? "exclamationmark.triangle.fill" : status.isDead ? "moon.zzz.fill" : "eye.fill")
+                    .font(.system(size: 9 * k, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .alignmentGuide(.capCenter) { $0[VerticalAlignment.center] }
+                Text((highlighted ? "Caution · " : "") + status.headline)
+                    .font(LeagueTheme.body(12 * k, .medium))
+                    .foregroundStyle(tint)
+                    .lineLimit(1).minimumScaleFactor(0.65)
+                    .capCentered(size: 12 * k, weight: .medium)
+                Spacer(minLength: 4 * k)
+                Text(status.detail)
+                    .hudLabel(scale: k, color: tint)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .capCentered(size: 12 * k, weight: .semibold)
+            }
+            if let cue = status.mapCue {
+                Text(cue)
+                    .font(LeagueTheme.body(12 * k, .semibold))
+                    .foregroundStyle(highlighted ? LeagueTheme.gold : LeagueTheme.teal)
+                    .lineLimit(1)
+            }
         }
         .padding(.horizontal, 10 * k)
         .padding(.vertical, 10 * k)
@@ -514,6 +521,9 @@ struct LaneGuideCard: View {
             if !guide.wards.isEmpty {
                 Divider()
                 Text("Ward priorities").leagueLabel(scale: k, color: LeagueTheme.teal)
+                if let pink = guide.controlWard {
+                    Text(pink).foregroundStyle(LeagueTheme.gold).lineLimit(2)
+                }
                 ForEach(guide.wards, id: \.self) { Text($0).lineLimit(1) }
             }
         }

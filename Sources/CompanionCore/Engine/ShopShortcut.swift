@@ -9,6 +9,11 @@ package struct ShopShortcut {
 
     package init() {}
 
+    package mutating func show(now: Double) {
+        chatting = false
+        deadline = now + 20
+    }
+
     package mutating func sample(p: Bool, escape: Bool, enter: Bool, modified: Bool, now: Double) {
         defer { pWasDown = p; enterWasDown = enter }
         if let deadline, now >= deadline { self.deadline = nil }

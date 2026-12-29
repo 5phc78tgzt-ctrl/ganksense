@@ -12,10 +12,28 @@ package struct GameDisplay {
         package let pid: Int32
         package let owner: String
         package let bounds: CGRect
-        package init(pid: Int32, owner: String, bounds: CGRect) {
+        package let index: Int?
+        package init(pid: Int32, owner: String, bounds: CGRect, index: Int? = nil) {
+            self.index = index
             self.pid = pid
             self.owner = owner
             self.bounds = bounds
+        }
+    }
+
+    /// WindowServer lists visible windows from front to back. Keep only the game
+    /// position and this process's window positions for the current layout pass.
+    package struct Order {
+        package enum Position { case unknown, missing, behind, above }
+
+        package var game: Int?
+        package var own: [Int: Int] = [:]
+        package init() {}
+
+        package func position(of number: Int) -> Position {
+            guard let game else { return .unknown }
+            guard let index = own[number] else { return .missing }
+            return index < game ? .above : .behind
         }
     }
 
