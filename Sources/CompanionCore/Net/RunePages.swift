@@ -1,7 +1,7 @@
 import Foundation
 
 public enum RuneApplyOutcome: Equatable, Sendable {
-    case applied, noFreeSlot, invalidPage, selectionChanged, failed
+    case applied, noFreeSlot, invalidPage, selectionChanged, failed, unverified
 }
 
 /// writes a rune page into the client. only ever on the user's click.

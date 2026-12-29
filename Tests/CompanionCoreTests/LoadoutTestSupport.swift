@@ -45,8 +45,12 @@ final class DraftStub: URLProtocol {
         var staleReadback = false
         var losePickAfter: String?
         var lostPick = false
+        var hoverAfter: String?
+        var hoverNext = false
+        var hoverDuringFinalCollectionRead = false
         var unavailableSelection = false
         var staleSpellReadback = false
+        var staleRuneReadback = false
         var savedAsCurrent: Bool?
         var selections = 0
         var collectionReads = 0
@@ -58,11 +62,17 @@ final class DraftStub: URLProtocol {
             if method != "GET" { writes.append("\(method) \(path)") }
             defer {
                 if "\(method) \(path)" == losePickAfter { lostPick = true }
+                if "\(method) \(path)" == hoverAfter { hoverNext = true }
             }
             switch (method, path) {
             case ("GET", "/lol-champ-select/v1/session"):
                 selections += 1
                 if unavailableSelection { return DraftFixtures.data("{}") }
+                if hoverNext {
+                    hoverNext = false
+                    return DraftFixtures.data(DraftFixtures.draft.replacingOccurrences(
+                        of: #""championId":103"#, with: #""championId":0,"championPickIntent":103"#))
+                }
                 if lostPick { return DraftFixtures.data(DraftFixtures.draft.replacingOccurrences(of: "103", with: "104")) }
                 let second = spellsChanged ? "7" : (patch == nil || staleSpellReadback ? "12" : "14")
                 return DraftFixtures.data(DraftFixtures.draft.replacingOccurrences(of: "12", with: second))
@@ -81,6 +91,7 @@ final class DraftStub: URLProtocol {
             case ("GET", "/lol-perks/v1/pages"):
                 return DraftFixtures.data(#"[{"id":2,"name":"ganksense","isEditable":true,"isDeletable":true}]"#)
             case ("GET", "/lol-perks/v1/currentpage"):
+                if staleRuneReadback { return DraftFixtures.data("{}") }
                 return DraftFixtures.data(#"{"id":2,"primaryStyleId":8100,"subStyleId":8200,"selectedPerkIds":[8112,8139,8140,8106,8210,8226,5005,5008,5001]}"#)
             case ("PATCH", "/lol-champ-select/v1/session/my-selection"):
                 patch = body
@@ -88,6 +99,7 @@ final class DraftStub: URLProtocol {
                 return DraftFixtures.data(#"{"summonerId":99,"accountId":55}"#)
             case ("GET", "/lol-item-sets/v1/item-sets/99/sets"):
                 collectionReads += 1
+                if hoverDuringFinalCollectionRead && collectionReads == 2 { hoverNext = true }
                 if itemRace && collectionReads > 1 { return DraftFixtures.data("{}") }
                 if !staleReadback, let written { return written }
                 return DraftFixtures.data(DraftFixtures.sets)

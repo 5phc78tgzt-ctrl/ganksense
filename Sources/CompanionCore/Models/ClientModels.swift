@@ -34,9 +34,11 @@ public struct ChampSelectInfo: Sendable, Equatable {
     public var isBlind: Bool { mapID == 11 && !isDraft }
     public var spells: SpellPair?
 
-    func samePick(as other: ChampSelectInfo) -> Bool {
-        championKey != nil && championKey == other.championKey && role == other.role &&
-            mapID == other.mapID && gameID == other.gameID && isDraft == other.isDraft
+    /// A hover can have the same champion key as a previous lock.
+    public func sameLockedPick(as other: ChampSelectInfo) -> Bool {
+        step == .finish && other.step == .finish && (championKey ?? 0) > 0 &&
+            championKey == other.championKey && role == other.role && mapID == other.mapID &&
+            gameID == other.gameID && isDraft == other.isDraft
     }
 
     public init(championKey: Int?, role: Role?, enemyLaner: Int? = nil, enemyPicks: [Int] = [], unavailable: Set<Int> = [],
@@ -59,6 +61,7 @@ public struct MatchSummary: Codable, Sendable, Equatable {
     public var win: Bool
     public var championKey: Int
     public var remake: Bool
+
 
     public init(gameId: Int, start: Date, durationSec: Int, queueId: Int, win: Bool, championKey: Int, remake: Bool) {
         self.gameId = gameId

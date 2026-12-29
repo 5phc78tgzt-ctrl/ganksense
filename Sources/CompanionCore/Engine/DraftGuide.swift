@@ -6,6 +6,7 @@ public enum DraftStep: Sendable, Equatable {
     struct Action: Decodable {
         let type: String?
         let actorCellId: Int?
+        let championId: Int?
         let completed: Bool?
         let isInProgress: Bool?
     }

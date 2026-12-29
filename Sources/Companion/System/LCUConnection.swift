@@ -47,6 +47,11 @@ actor LCUConnection: ClientSource, LobbySource, CurrentRunesSource, RunePageWrit
         return await c.prepareLobbyRunes(page, for: pick)
     }
 
+    func applyItems(_ request: ItemSetRequest) async -> LoadoutResult.Outcome? {
+        guard let c = try? await connected() else { return nil }
+        return await c.applyItems(request)
+    }
+
     func applyLoadout(_ request: Loadout) async -> LoadoutResult? {
         guard let c = try? connected() else { return nil }
         return await c.applyLoadout(request)

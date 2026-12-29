@@ -37,6 +37,7 @@ public final class LobbyPreparation {
             case .invalidPage: "Invalid rune page"
             case .selectionChanged: "Your lobby picks changed"
             case .failed: "Check your picks and the League client"
+            case .unverified: "Couldn’t verify the active rune page"
             }
         }
     }

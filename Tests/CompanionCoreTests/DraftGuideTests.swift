@@ -49,3 +49,31 @@ import Testing
     }
     #expect(DraftStep.bans(counters, info: info).map(\.championKey) == [14, 15, 16])
 }
+
+@Test func finalTimerAndBlindPickDoNotPromoteIntentToALock() throws {
+    for position in ["middle", ""] {
+        let session = """
+        {"localPlayerCellId":1,"myTeam":[{"cellId":1,"championId":-1,"championPickIntent":103,
+          "assignedPosition":"\(position)"}],"timer":{"phase":"FINALIZATION"}}
+        """
+        let info = try #require(LCUClient.decodeChampSelect(DraftFixtures.data(session)))
+        #expect(info.championKey == 103)
+        #expect(info.step == .pick)
+        #expect(!info.sameLockedPick(as: info))
+    }
+}
+
+@Test func allyPicksAndHoversExcludeNegativeSentinelsFromBanIdeas() throws {
+    let session = """
+    {"localPlayerCellId":0,"myTeam":[{"cellId":0,"assignedPosition":"middle"},
+       {"cellId":1,"championId":-1,"championPickIntent":238},
+       {"cellId":2,"championId":-1,"championPickIntent":0},
+       {"cellId":3,"championId":222,"championPickIntent":119}],
+     "actions":[[{"type":"pick","actorCellId":2,"championId":22,"isInProgress":true},
+                 {"type":"ban","actorCellId":0,"championId":119,"isInProgress":true}]]}
+    """
+    let info = try #require(LCUClient.decodeChampSelect(DraftFixtures.data(session)))
+    #expect(info.allies == [238, 22, 222])
+    let counters = [238, 22, 222, 119].map { CounterPick(championKey: $0, name: String($0), winRate: 0.55, play: 425) }
+    #expect(DraftStep.bans(counters, info: info).map(\.championKey) == [119])
+}

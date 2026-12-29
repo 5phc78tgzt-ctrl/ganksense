@@ -247,16 +247,45 @@ public final class Coordinator {
         reconcile()
     }
 
+    /// Share the validated core between the banner and both click actions. A rune reply
+    /// can beat the build request, and the provider can return IDs from another patch.
+    public func draftBuild(matchup: Bool) -> BaseBuild? {
+        guard let info = champSelectInfo, let key = info.championKey,
+              let champion = championCatalog?.champion(key: key), let items = itemCatalog else { return nil }
+        let role = info.isARAM ? .mid : info.role ?? assumedRole ?? Self.defaultRole(for: ChampionArchetype(champion: champion))
+        func validated(_ build: BaseBuild) -> BaseBuild? {
+            guard let plan = ItemSetPlan(champion: key, map: info.mapID, build: build, catalog: items),
+                  let core = plan.blocks.first(where: { $0.title == "Core" }) else { return nil }
+            var value = build
+            value.core = core.ids
+            return value
+        }
+        if settings.useOPGG, prefetchedARAM == info.isARAM, let build = prefetchedBase,
+           build.champion == champion.id, info.isARAM || build.role == role {
+            if matchup, let core = advisor.matchup?.coreItemIDs, !core.isEmpty {
+                var alternative = build
+                alternative.core = core
+                if let resolved = validated(alternative) { return resolved }
+            }
+            if let resolved = validated(build) { return resolved }
+        }
+        return validated(ClassTemplates.baseBuild(for: champion, role: role, aram: info.isARAM,
+                                                  catalog: items, patch: items.version))
+    }
+
+    public func itemsForClick(matchup: Bool) -> ItemSetRequest? {
+        guard phase == .client(.champSelect), let info = champSelectInfo, info.step == .finish,
+              let key = info.championKey, let items = itemCatalog, let build = draftBuild(matchup: matchup),
+              let plan = ItemSetPlan(champion: key, map: info.mapID, build: build, catalog: items) else { return nil }
+        return ItemSetRequest(selection: info, plan: plan)
+    }
+
     /// Only called from the banner's Apply button. Freeze the displayed pick and recommendations together.
     public func loadoutForClick(page: RunePage, matchup: Bool) -> Loadout? {
-        guard phase == .client(.champSelect), settings.useOPGG, let info = champSelectInfo,
+        guard phase == .client(.champSelect), settings.useOPGG, let info = champSelectInfo, info.step == .finish,
               let key = info.championKey, let champion = championCatalog?.champion(key: key),
               champion.id == advisor.myChampionID, let advice = advisor.advice else { return nil }
-        var plan: ItemSetPlan?
-        if var build = prefetchedBase, build.champion == champion.id, let items = itemCatalog {
-            if matchup, let core = advisor.matchup?.coreItemIDs, !core.isEmpty { build.core = core }
-            plan = ItemSetPlan(champion: key, map: info.mapID, build: build, catalog: items)
-        }
+        let plan = itemsForClick(matchup: matchup)?.plan
         let pair = info.spells?.recommendation(advice.spellIDs ?? [], flash: settings.flashSlot)
         return Loadout(selection: info, page: page, spells: pair, items: plan, spellGuard: spellGuard)
     }
