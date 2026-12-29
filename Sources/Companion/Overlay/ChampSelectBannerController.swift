@@ -76,7 +76,14 @@ final class ChampSelectBannerController {
         }
         if inChampSelect, !wasInChampSelect { model.preferMatchupRunes = true; model.bannerExpanded = false }
         wasInChampSelect = inChampSelect
-        if inChampSelect, hasContent, !dismissed { startTracking() } else { stopTracking() }
+        if inChampSelect, hasContent, !dismissed {
+            startTracking()
+        } else {
+            stopTracking()
+            let reason = !inChampSelect ? "Waiting for a draft" :
+                (dismissed ? "Dismissed for this draft" : "Waiting for a pick or recommendations")
+            model.overlayDiagnostics.record(.draft, reason)
+        }
     }
 
     private func startTracking() {
@@ -105,14 +112,22 @@ final class ChampSelectBannerController {
 
     private func update() {
         model.loadIcons()
-        guard previewClient != nil || Self.clientOrSelfInFront() else { hide(); return }
+        guard previewClient != nil || Self.clientOrSelfInFront() else {
+            hide()
+            model.overlayDiagnostics.record(.draft, "Hidden · League client is in the background")
+            return
+        }
         let client = previewClient ?? ClientWindow.frame() ?? (model.champSelectPreview ? Self.standInClient() : nil)
         if previewClient == nil, client != loggedClient {
             loggedClient = client
             AppLog.app.notice("Champ select banner: client window \(client.map { "\(Int($0.width))x\(Int($0.height)) at \(Int($0.minX)),\(Int($0.minY))" } ?? "not found", privacy: .public)")
         }
         let screen = client.flatMap(Self.screen(containing:)) ?? NSScreen.main
-        guard let visible = screen?.visibleFrame else { return }
+        guard let visible = screen?.visibleFrame else {
+            hide()
+            model.overlayDiagnostics.record(.draft, "Hidden · No usable display")
+            return
+        }
         let width = min(client?.width ?? BannerPlacement.fallbackWidth, visible.width)
         fullSizer.rootView = ChampSelectBanner(model: model, width: width)
         let layout = BannerPlacement.layout(style: model.coordinator.settings.bannerStyle, client: client, visible: visible,
@@ -155,6 +170,9 @@ final class ChampSelectBannerController {
             if panel.frame != frame { panel.setFrame(frame, display: true) }
         }
         show()
+        let kind = model.champSelectPreview ? "Preview" : "Shown"
+        let location = client == nil ? " · Client window missing, using primary display" : ""
+        model.overlayDiagnostics.record(.draft, kind + (slimLayout && !expanded ? " · Compact" : " · Full") + location)
     }
 
     private func show() {

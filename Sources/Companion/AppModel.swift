@@ -14,6 +14,7 @@ final class AppModel {
     /// nil until one exists, which disables the button.
     var showOverlayPreview: (() -> Void)?
     var previewLayout: ((Bool, OverlayMoment) -> Void)?
+    let overlayDiagnostics = OverlayDiagnostics()
     /// the settings overlay preview closes at this time (nil: not running).
     var overlayPreviewEndsAt: Date?
 
