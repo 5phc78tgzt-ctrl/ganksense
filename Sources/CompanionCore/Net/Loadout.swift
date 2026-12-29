@@ -149,7 +149,9 @@ struct ItemSetPlan: Sendable {
             left.removeValue(forKey: "timestamp")
             right.removeValue(forKey: "timestamp")
         }
-        return (left as NSDictionary).isEqual(to: right)
+        guard let lhs = try? JSONSerialization.data(withJSONObject: left, options: [.sortedKeys]),
+              let rhs = try? JSONSerialization.data(withJSONObject: right, options: [.sortedKeys]) else { return false }
+        return lhs == rhs
     }
 }
 

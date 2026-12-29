@@ -13,11 +13,14 @@ import Testing
         guardState.observe(pair)
         guardState.observe(SpellPair(4, 12))
         guardState.observe(pair)
-        #expect(!guardState.reserve(pair))
+        let denied = guardState.reserve(pair)
+        #expect(!denied)
         var untouched = SpellGuard()
         untouched.observe(pair)
-        #expect(untouched.reserve(pair))
-        #expect(!untouched.reserve(pair))
+        let allowed = untouched.reserve(pair)
+        #expect(allowed)
+        let repeated = untouched.reserve(pair)
+        #expect(!repeated)
     }
 
     @Test func updatesOnlyOwnedSetAndPreservesEnvelope() throws {
