@@ -25,11 +25,12 @@ extension OPGGClient: ChampSelectAdviceSource {
             "game_mode": "ranked",
             "desired_output_fields": Self.adviceFields,
         ]
+        let generation = DownloadCache.shared.generation
         guard let text = await fetchText(tool: "lol_get_champion_analysis", arguments: arguments),
               let parsed = try? OPGGParser.parse(text),
               let advice = Self.advice(from: parsed.root, headers: parsed.headers)
         else { return nil }
-        Self.writeCache(advice, to: file)
+        Self.writeCache(advice, to: file, generation: generation)
         return advice
     }
 
@@ -42,10 +43,11 @@ extension OPGGClient: ChampSelectAdviceSource {
             "opponent_champion": Self.opggName(opponentID),
             "position": role.rawValue,
         ]
+        let generation = DownloadCache.shared.generation
         guard let text = await fetchText(tool: "lol_get_lane_matchup_guide", arguments: arguments),
               let tip = Self.matchupTip(fromJSON: text, mine: championName, opponent: opponentName)
         else { return nil }
-        Self.writeCache(tip, to: file)
+        Self.writeCache(tip, to: file, generation: generation)
         return tip
     }
 

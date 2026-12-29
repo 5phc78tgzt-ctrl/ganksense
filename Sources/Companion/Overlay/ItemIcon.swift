@@ -44,11 +44,11 @@ actor ItemIconCache {
         if let data = try? Data(contentsOf: file) { return data }
         if let task = inFlight[url] { return await task.value }
         let session = self.session
+        let generation = DownloadCache.shared.generation
         let task = Task<Data?, Never> {
             guard let (data, response) = try? await session.data(from: url),
                   (response as? HTTPURLResponse)?.statusCode == 200, !data.isEmpty else { return nil }
-            try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? data.write(to: file, options: .atomic)
+            DownloadCache.shared.write(data, to: file, generation: generation)
             return data
         }
         inFlight[url] = task

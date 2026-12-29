@@ -77,13 +77,13 @@ The app is not notarized by Apple yet, so a browser download would be blocked. A
 
 To update, run the same install command again. Your settings and history are kept.
 
-To remove the app:
+To remove the app and keep your data, run this before moving the app to Trash. Supported versions unregister the login item and clear the app’s notifications. If you have an older version, check Login Items and Notifications in System Settings.
 
 ```bash
 curl -fsSL https://ganksense.app/uninstall.sh | bash
 ```
 
-To also delete your settings and game history:
+For a clean uninstall, this command also permanently deletes the current user’s settings, game history, app-created backups, saved state and caches. This data is shared across installations. It leaves downloaded installers, macOS-managed logs and permission records, and changes you applied in the League client in place.
 
 ```bash
 curl -fsSL https://ganksense.app/uninstall.sh | bash -s -- --purge

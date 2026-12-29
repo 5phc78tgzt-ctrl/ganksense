@@ -65,6 +65,7 @@ public actor DataDragon {
     private func load(version: String, file: String) async throws -> Data {
         let local = cacheDir.appendingPathComponent(version).appendingPathComponent(file)
         if let d = try? Data(contentsOf: local) { return d }
+        let generation = DownloadCache.shared.generation
         let data = try await fetch(URL(string: "\(Self.base)/cdn/\(version)/data/en_US/\(file)")!)
         // validate before caching so a bad payload never poisons the cache.
         switch file {
@@ -72,8 +73,7 @@ public actor DataDragon {
         case "champion.json": _ = try ChampionCatalog.decode(data, version: version)
         default: _ = try JSONSerialization.jsonObject(with: data)
         }
-        try? FileManager.default.createDirectory(at: local.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: local, options: .atomic)
+        DownloadCache.shared.write(data, to: local, generation: generation)
         return data
     }
 
