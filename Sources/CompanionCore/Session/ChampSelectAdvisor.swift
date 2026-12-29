@@ -109,13 +109,17 @@ public final class ChampSelectAdvisor {
 
     /// in game: the opponent in my live position, once per game. champ select may have fetched it already.
     func inGame(_ snapshot: LiveGameSnapshot, env: Env) {
-        guard !previewing, matchupKey == nil, env.enabled, snapshot.isSummonersRift, let source = env.source,
+        guard !previewing, env.enabled, snapshot.isSummonersRift, let source = env.source,
               let catalog = env.catalog, let me = snapshot.me,
               let role = me.position.flatMap({ Role(livePosition: $0) }),
               let mine = Self.champion(of: me, in: catalog),
               let enemy = snapshot.enemies.first(where: { $0.position.flatMap { Role(livePosition: $0) } == role })
                 .flatMap({ Self.champion(of: $0, in: catalog) })
         else { return }
+        // A live lane assignment supersedes a draft guess or swap. fetchMatchup deduplicates the pair.
+        if enemyID != enemy.id { enemyID = enemy.id; enemyName = enemy.name }
+        if myChampionID != mine.id { myChampionID = mine.id }
+        if enemyInferred { enemyInferred = false }
         fetchMatchup(mine: mine, enemy: enemy, role: role, source: source)
     }
 

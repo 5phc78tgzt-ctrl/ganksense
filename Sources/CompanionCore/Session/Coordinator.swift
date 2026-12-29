@@ -232,6 +232,7 @@ public final class Coordinator {
         settings = s
         settingsTouched = true
         persist { store in await store.save(s) }
+        if old.useOPGG != s.useOPGG { resetBuildSource() }
         if old.tilt != s.tilt { evaluateTilt() }
         if old.showJunglerLine != s.showJunglerLine, !s.showJunglerLine { jungler = nil }
         if old.showGoldLead != s.showGoldLead, let game = session, snapshot != nil { recompute(game) }
@@ -615,6 +616,29 @@ private extension Coordinator {
 
 
 private extension Coordinator {
+    func resetBuildSource() {
+        advisor.reset()
+        scout.clearPools()
+        prefetchTask?.cancel()
+        prefetchTask = nil
+        prefetchedBase = nil
+        augments = []
+        if let game = session {
+            game.baseFetch?.cancel()
+            game.baseFetch = nil
+            game.base = nil
+            game.augmentFetch?.cancel()
+            game.augmentFetch = nil
+            game.augmentsRequested = false
+            baseBuild = nil
+            suggestion = nil
+            recompute(game)
+        } else if settings.useOPGG, lcuPhase == .champSelect, let info = champSelectInfo {
+            champSelectInfo = nil
+            handleChampSelect(info)
+        }
+    }
+
     var scoutEnv: ScoutTracker.Env {
         .init(scout: client as? ScoutSource, pool: buildSource as? ChampionPoolSource, poolEnabled: settings.useOPGG,
               sleep: sleep)
@@ -676,14 +700,18 @@ private extension Coordinator {
         guard let me = s.me else { return }
         let champion = Self.champion(of: me, in: engine.champions)
         let championID = champion?.id ?? me.championID
-        guard game.base?.champion != championID else { return }
+        let role = me.position.flatMap(Role.init(livePosition:)) ?? game.role ?? .mid
+        guard game.base?.champion != championID || game.base?.role != role else { return }
+        game.baseFetch?.cancel()
+        game.baseFetch = nil
+        suggestion = nil
         let aram = s.isHowlingAbyss
         // the champ select prefetch is a ranked build.
-        if !aram, let prefetched = prefetchedBase, prefetched.champion == championID {
+        if settings.useOPGG, !aram, let prefetched = prefetchedBase,
+           prefetched.champion == championID, prefetched.role == role {
             setBaseBuild(prefetched, for: game)
             return
         }
-        let role = game.role ?? .mid
         let catalog = engine.catalog
         let template = champion.map {
             ClassTemplates.baseBuild(for: $0, role: role, catalog: catalog, patch: catalog.version)
@@ -697,8 +725,8 @@ private extension Coordinator {
         guard settings.useOPGG, let buildSource, game.baseFetch == nil else { return }
         game.baseFetch = Task { [weak self, weak game] in
             guard let build = await buildSource.baseBuild(championID: championID, role: role, aram: aram),
-                  !Task.isCancelled,
-                  let self, let game, self.session === game else { return }
+                  !Task.isCancelled, build.role == role, build.champion == championID,
+                  let self, self.settings.useOPGG, let game, self.session === game else { return }
             self.setBaseBuild(build, for: game)
             if self.snapshot != nil { self.recompute(game) }
         }
