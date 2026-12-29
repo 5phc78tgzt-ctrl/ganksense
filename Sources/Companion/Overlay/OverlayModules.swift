@@ -15,7 +15,7 @@ struct GoalBadge: View {
     static func shortTitle(_ g: Goal) -> String {
         let clock = "\(g.minutes ?? 0):00"
         return switch g.preset {
-        case .deathsBefore14: "Deaths < \(clock)"
+        case .deathsBefore14: "By \(clock)"
         case .csAt10: "CS @ \(clock)"
         case .csPerMinAt20: "By \(clock)"
         case .goldAt15: "Gold @ \(clock)"

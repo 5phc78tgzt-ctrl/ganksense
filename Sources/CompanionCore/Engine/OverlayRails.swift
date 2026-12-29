@@ -66,7 +66,8 @@ public struct OverlayRails: Equatable, Sendable {
 
     public init(cards: [OverlayModule], placements: [String: OverlayRail], anchor: OverlayAnchor,
                 visible: CGRect, requestedScale: CGFloat, width: CGFloat, padding: CGFloat,
-                scoreboard: Bool, timer: Bool, exactScale: CGFloat? = nil) {
+                scoreboard: Bool, timer: Bool, exactScale: CGFloat? = nil,
+                heights: [OverlayModule: CGFloat] = [:]) {
         guard visible.width > 0, visible.height > 0, width > 0, padding >= 0 else { return }
         // Keep the automatic jungle line on the right, independent of the
         // main anchor. Explicit assignments in Arrange overlay still win.
@@ -76,25 +77,31 @@ public struct OverlayRails: Equatable, Sendable {
         main.anchor = (scoreboard || autoJungle) && anchor == .topCenter ? .rightUpper : anchor
         opposite.anchor = anchor == .leftUpper ? .rightUpper : .leftUpper
         let scale = min(max(requestedScale, 0.6), 4.8)
+        // Use the rows that can actually render. Unmeasured cards retain
+        // their maximum. No SwiftUI size feedback loop while cards animate.
+        func height(_ card: OverlayModule) -> CGFloat {
+            guard let value = heights[card], value.isFinite, value > 0 else { return card.height }
+            return value
+        }
         let budget = visible.height * (main.anchor == .leftUpper || main.anchor == .topCenter ? 0.70 : 0.30) / scale
         for card in cards {
             switch placements[card.rawValue] ?? .automatic {
-            case .main: main.height += card.height
-            case .opposite: opposite.height += card.height
+            case .main: main.height += height(card)
+            case .opposite: opposite.height += height(card)
             case .automatic: break
             }
         }
         // Reserve explicitly pinned cards first. Preserve the user's order on each edge.
         for card in cards {
             let placement = placements[card.rawValue] ?? .automatic
-            let overflow = main.height + card.height > budget && main.height > 0
+            let overflow = main.height + height(card) > budget && main.height > 0
             let useOther = placement == .opposite || (placement == .automatic && overflow)
             if useOther {
                 opposite.cards.append(card)
-                if placement == .automatic { opposite.height += card.height }
+                if placement == .automatic { opposite.height += height(card) }
             } else {
                 main.cards.append(card)
-                if placement == .automatic { main.height += card.height }
+                if placement == .automatic { main.height += height(card) }
             }
         }
         // A central stack can overlap a second edge on small displays.
@@ -118,12 +125,12 @@ public struct OverlayRails: Equatable, Sendable {
             var best = pressure(main.height, opposite.height)
             var move: OverlayModule?
             for card in cards where (placements[card.rawValue] ?? .automatic) == .automatic {
-                let delta = onMain.contains(card) ? -card.height : card.height
+                let delta = onMain.contains(card) ? -height(card) : height(card)
                 let score = pressure(main.height + delta, opposite.height - delta)
                 if score < best { best = score; move = card }
             }
             guard let card = move else { break }
-            let delta = onMain.contains(card) ? -card.height : card.height
+            let delta = onMain.contains(card) ? -height(card) : height(card)
             onMain.formSymmetricDifference([card])
             main.height += delta
             opposite.height -= delta

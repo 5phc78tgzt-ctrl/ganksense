@@ -359,7 +359,7 @@ final class OverlayController {
                                 width: LeagueTheme.moduleWidth, padding: OverlayLayout.shadowPadding,
                                 scoreboard: state.moment == .tab || state.moment == .shop || tab.shopOpen,
                                 timer: state.previewEndsAt != nil,
-                                exactScale: exactScale)
+                                exactScale: exactScale, heights: state.cardHeights)
         set(\.rails, rails)
         let changedDisplay = targetDisplay != area.display
         targetDisplay = area.display

@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import CompanionCore
 
@@ -69,6 +70,23 @@ import Testing
             #expect(busy.opposite.cards.contains(.vision))
             #expect(!busy.main.frame.intersects(busy.opposite.frame))
         }
+    }
+
+    @Test func shortDeathCardsReleaseSpaceForBothSides() {
+        let cards = OverlayModule.cards(forARAM: false, order: [])
+        func layout(_ sizes: [OverlayModule: Double]) -> OverlayRails {
+            OverlayRails(cards: cards, placements: [:], anchor: .rightUpper,
+                         visible: .init(x: 0, y: 0, width: 1920, height: 1080), requestedScale: 1.2,
+                         width: 260, padding: 14, scoreboard: false, timer: false,
+                         heights: sizes.mapValues { CGFloat($0) })
+        }
+        let full = layout([:])
+        let trim = layout([.vision: 96, .defense: 78, .jungler: 44, .gold: 76])
+        #expect(trim.main.scale > full.main.scale)
+        #expect(trim.main.scale == trim.opposite.scale)
+        #expect(trim.main.cards.contains(.jungler))
+        #expect(Set(trim.main.cards + trim.opposite.cards) == Set(cards))
+        #expect(layout([.vision: .nan, .gold: -1]) == full)
     }
 
     @Test func previewCountdownDoesNotMoveCardsAcrossTheScreen() {

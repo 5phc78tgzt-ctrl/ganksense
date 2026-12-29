@@ -80,6 +80,26 @@ final class OverlayState {
         }
     }
 
+    /// Heights at 1× include padding and the inter-card gap. Reserve wrapped
+    /// lines only where the card allows them. A short reset or a single timer
+    /// should not shrink the opposite side to fit rows that are absent.
+    var cardHeights: [OverlayModule: CGFloat] {
+        var sizes = [OverlayModule: CGFloat]()
+        if let guide = content.guide {
+            var h = 78 + (guide.roleLine == nil ? 0 : 18) + (guide.focus == nil ? 0 : 36)
+            h += guide.notes.count * 20
+            if !guide.wards.isEmpty {
+                h += 28 + guide.wards.count * 20 + (guide.controlWard == nil ? 0 : 36)
+            }
+            sizes[.vision] = CGFloat(h)
+        }
+        if let plan = content.plan { sizes[.defense] = CGFloat(58 + 20 * plan.equipment.count) }
+        sizes[.jungler] = content.jungler?.mapCue == nil ? 44 : 64
+        sizes[.gold] = (content.goldLead == nil ? 0 : 76) + (content.comparison == nil ? 0 : 54)
+        sizes[.shopping] = CGFloat(26 + 19 * (content.shopping.count + (content.source == nil ? 0 : 1)))
+        return sizes
+    }
+
     var visibleCards: [OverlayModule] {
         var allowed = full ? moment.modules(preset) : []
         if !showGold { allowed.remove(.gold) }
