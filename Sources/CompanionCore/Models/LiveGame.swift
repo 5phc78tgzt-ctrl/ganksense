@@ -366,7 +366,13 @@ extension LiveGameSnapshot {
     /// loading screen / partial data yields empty `allplayers` or no `gamedata`.
     public var isReady: Bool { !allPlayers.isEmpty && gameData != nil }
 
-    public var isSummonersRift: Bool { gameData?.gameMode == "CLASSIC" && gameData?.mapNumber == 11 }
+    /// swiftplay is its own game mode in riot's constants, played on the same map. event modes stay out.
+    private static let riftModes: Set<String> = ["CLASSIC", "SWIFTPLAY"]
+
+    public var isSummonersRift: Bool {
+        guard let gameData else { return false }
+        return gameData.mapNumber == 11 && Self.riftModes.contains(gameData.gameMode)
+    }
     /// the practice tool runs on summoner's rift; it gets the live features but is never recorded.
     public var isPracticeTool: Bool { gameData?.gameMode == "PRACTICETOOL" && gameData?.mapNumber == 11 }
     /// howling abyss (aram and its variants). detected by map, since a variant such as mayhem may report another game mode.
