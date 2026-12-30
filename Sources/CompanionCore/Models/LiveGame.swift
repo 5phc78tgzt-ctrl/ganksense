@@ -140,6 +140,13 @@ public struct Player: Decodable, Sendable, Equatable {
     public var items: [PlayerItem]
     public var runes: Runes?
     public var scores: Scores
+    /// Keep omitted inventory and score fields distinct from a real empty inventory or zero.
+    var hasInventory = true
+    var hasCreepScore = true
+    var hasKills = true
+    var hasTakedowns = true
+    var hasWardScore = true
+    var hasDeaths = true
     public var summonerName: String?
     public var riotId: String?
     public var riotIdGameName: String?
@@ -148,6 +155,11 @@ public struct Player: Decodable, Sendable, Equatable {
     public var respawnTimer: Double
     public var position: String?
     public var summonerSpellNames: [String]
+    var spellKeys = [String]()
+    var isBot = false
+    var carriesSmite: Bool {
+        spellKeys.contains("SummonerSmite") || summonerSpellNames.contains { $0.localizedCaseInsensitiveContains("smite") }
+    }
 
     public init(championName: String, rawChampionName: String? = nil, team: Team = .unknown, level: Int = 0,
                 items: [PlayerItem] = [], runes: Runes? = nil, scores: Scores = Scores(),
@@ -162,24 +174,29 @@ public struct Player: Decodable, Sendable, Equatable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case championName, rawChampionName, team, level, items, runes, scores
+        case championName, rawChampionName, team, level, items, runes, scores, isBot
         case summonerName, riotId, riotIdGameName, riotIdTagLine, isDead, respawnTimer, position, summonerSpells
     }
 
     private struct Spell: Decodable {
-        var displayName: String?
-        init(from decoder: Decoder) throws {
-            displayName = try? decoder.container(keyedBy: Keys.self).lenient(String.self, .displayName)
+        let displayName: String?
+        let rawDisplayName: String?
+        var key: String? {
+            guard let raw = rawDisplayName?.lowercased() else { return nil }
+            // GeneratedTip_SummonerSpell_S5_SummonerSmiteDuel_DisplayName and localized variants.
+            return ["SummonerSmite", "SummonerHeal", "SummonerBarrier", "SummonerBoost", "SummonerExhaust"]
+                .first { raw.contains($0.lowercased()) }
         }
-        enum Keys: String, CodingKey { case displayName }
     }
     private struct Spells: Decodable {
         var names: [String]
+        var keys: [String]
         enum Keys: String, CodingKey { case summonerSpellOne, summonerSpellTwo }
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: Keys.self)
-            names = [c.lenient(Spell.self, .summonerSpellOne), c.lenient(Spell.self, .summonerSpellTwo)]
-                .compactMap { $0?.displayName }
+            let spells = [c.lenient(Spell.self, .summonerSpellOne), c.lenient(Spell.self, .summonerSpellTwo)].compactMap { $0 }
+            names = spells.compactMap { $0.displayName ?? $0.key }
+            keys = spells.compactMap { spell in (spell.displayName ?? spell.key).map { _ in spell.key ?? "" } }
         }
     }
 
@@ -189,17 +206,32 @@ public struct Player: Decodable, Sendable, Equatable {
         rawChampionName = c.lenient(String.self, .rawChampionName)
         team = c.lenient(Team.self, .team) ?? .unknown
         level = c.lenient(Int.self, .level) ?? 0
-        items = (c.lenient([Lossy<PlayerItem>].self, .items) ?? []).compactMap(\.value)
+        let inventory = c.lenient([Lossy<PlayerItem>].self, .items)
+        items = inventory?.compactMap(\.value) ?? []
+        hasInventory = inventory?.count == items.count && items.allSatisfy { $0.itemID > 0 }
         runes = c.lenient(Runes.self, .runes)
         scores = c.lenient(Scores.self, .scores) ?? Scores()
+        let rawScores = try? c.nestedContainer(keyedBy: Scores.CodingKeys.self, forKey: .scores)
+        hasCreepScore = rawScores?.lenient(Int.self, .creepScore) != nil
+        hasWardScore = rawScores?.lenient(Double.self, .wardScore) != nil
+        hasDeaths = rawScores?.lenient(Int.self, .deaths) != nil
+        hasKills = rawScores?.lenient(Int.self, .kills) != nil
+        hasTakedowns = hasKills && rawScores?.lenient(Int.self, .assists) != nil
         summonerName = c.lenient(String.self, .summonerName)
         riotId = c.lenient(String.self, .riotId)
         riotIdGameName = c.lenient(String.self, .riotIdGameName)
         riotIdTagLine = c.lenient(String.self, .riotIdTagLine)
-        isDead = c.lenient(Bool.self, .isDead) ?? false
-        respawnTimer = c.lenient(Double.self, .respawnTimer) ?? 0
+        let seconds = c.lenient(Double.self, .respawnTimer)
+            ?? c.lenient(String.self, .respawnTimer).flatMap(Double.init) ?? 0
+        respawnTimer = seconds > 0 && seconds <= 300 ? seconds : 0
+        let flag = c.lenient(Bool.self, .isDead) ?? (c.lenient(Int.self, .isDead) == 1
+            || ["true", "1"].contains(c.lenient(String.self, .isDead)?.lowercased() ?? ""))
+        isDead = flag || respawnTimer > 0
         position = c.lenient(String.self, .position)
-        summonerSpellNames = c.lenient(Spells.self, .summonerSpells)?.names ?? []
+        let spells = c.lenient(Spells.self, .summonerSpells)
+        summonerSpellNames = spells?.names ?? []
+        spellKeys = spells?.keys ?? []
+        isBot = c.lenient(Bool.self, .isBot) ?? false
     }
 
     /// data dragon style champion id: from `rawchampionname` if it has the riot prefix, else the display name
@@ -217,8 +249,14 @@ public struct Player: Decodable, Sendable, Equatable {
                           tagLine: riotIdTagLine)
     }
 
+    func matchesPlayer(_ other: Player) -> Bool {
+        team == other.team && championID == other.championID &&
+            LiveIdentity(identifiers).match(LiveIdentity(other.identifiers)) != nil
+    }
+
     public func isSameAs(_ name: String?) -> Bool {
-        identifiers.contains { namesMatch($0, name) }
+        guard let name else { return false }
+        return LiveIdentity(identifiers).match(LiveIdentity([name])) != nil
     }
 }
 
@@ -270,6 +308,7 @@ public struct GameEvent: Decodable, Sendable, Equatable {
     public var victim: String?
     public var assisters: [String]
     public var result: String?
+    public var dragonType: String?
 
     public init(id: Int, name: String, time: Double, killer: String? = nil, victim: String? = nil,
                 assisters: [String] = [], result: String? = nil) {
@@ -279,7 +318,7 @@ public struct GameEvent: Decodable, Sendable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case id = "EventID", name = "EventName", time = "EventTime"
-        case killer = "KillerName", victim = "VictimName", assisters = "Assisters", result = "Result"
+        case killer = "KillerName", victim = "VictimName", assisters = "Assisters", result = "Result", dragonType = "DragonType"
     }
 
     public init(from decoder: Decoder) throws {
@@ -291,6 +330,7 @@ public struct GameEvent: Decodable, Sendable, Equatable {
         victim = c.lenient(String.self, .victim)
         assisters = c.lenient([String].self, .assisters) ?? []
         result = c.lenient(String.self, .result)
+        dragonType = c.lenient(String.self, .dragonType)
     }
 }
 
@@ -298,17 +338,25 @@ public struct GameData: Decodable, Sendable, Equatable {
     public var gameMode: String
     public var gameTime: Double
     public var mapNumber: Int
+    var queueID: Int?
+    var custom = false
 
     public init(gameMode: String = "", gameTime: Double = 0, mapNumber: Int = 0) {
         self.gameMode = gameMode; self.gameTime = gameTime; self.mapNumber = mapNumber
     }
 
-    enum CodingKeys: String, CodingKey { case gameMode, gameTime, mapNumber }
+    enum CodingKeys: String, CodingKey { case gameMode, gameTime, mapNumber, mapName, queueId, isCustomGame, isCustom }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        gameMode = c.lenient(String.self, .gameMode) ?? ""
-        gameTime = c.lenient(Double.self, .gameTime) ?? 0
-        mapNumber = c.lenient(Int.self, .mapNumber) ?? 0
+        gameMode = c.lenient(String.self, .gameMode)?.uppercased() ?? ""
+        // An absent clock is a partial frame. Never turn it into a rewind to zero.
+        // LiveGameSnapshot decodes gameData leniently and keeps the remaining fields.
+        gameTime = try c.decode(Double.self, forKey: .gameTime)
+        queueID = c.lenient(Int.self, .queueId)
+        custom = c.lenient(Bool.self, .isCustomGame) == true || c.lenient(Bool.self, .isCustom) == true
+        let mapName = c.lenient(String.self, .mapName)?.lowercased()
+        let number = c.lenient(Int.self, .mapNumber) ?? c.lenient(String.self, .mapNumber).flatMap(Int.init)
+        mapNumber = number ?? (mapName == "map11" ? 11 : mapName == "map12" ? 12 : 0)
     }
 }
 
@@ -346,9 +394,17 @@ public struct LiveGameSnapshot: Decodable, Sendable, Equatable {
 extension LiveGameSnapshot {
     public var me: Player? {
         guard let ap = activePlayer else { return nil }
-        let ids = ap.identifiers
-        guard !ids.isEmpty else { return nil }
-        return allPlayers.first { p in ids.contains { p.isSameAs($0) } }
+        return LiveRoster(allPlayers).activePlayer(ap)
+    }
+
+    /// The local death HUD can still appear when the roster flag arrives late.
+    /// Require a real health pool and a recorded death before trusting zero HP.
+    package var localPlayerDead: Bool {
+        guard let me else { return false }
+        if me.isDead || me.respawnTimer > 0 { return true }
+        guard let stats = activePlayer?.championStats, let maximum = stats.maxHealth,
+              maximum > 0, stats.currentHealth == 0 else { return false }
+        return me.scores.deaths > 0
     }
 
     public var myTeam: Team? { me?.team }
@@ -366,36 +422,110 @@ extension LiveGameSnapshot {
     /// loading screen / partial data yields empty `allplayers` or no `gamedata`.
     public var isReady: Bool { !allPlayers.isEmpty && gameData != nil }
 
-    public var isSummonersRift: Bool { gameData?.gameMode == "CLASSIC" && gameData?.mapNumber == 11 }
+    /// swiftplay is its own game mode in riot's constants, played on the same map. event modes stay out.
+    private static let riftModes: Set<String> = ["CLASSIC", "SWIFTPLAY"]
+
+    public var isSummonersRift: Bool {
+        guard let gameData else { return false }
+        return gameData.mapNumber == 11 && Self.riftModes.contains(gameData.gameMode)
+    }
     /// the practice tool runs on summoner's rift; it gets the live features but is never recorded.
     public var isPracticeTool: Bool { gameData?.gameMode == "PRACTICETOOL" && gameData?.mapNumber == 11 }
     /// howling abyss (aram and its variants). detected by map, since a variant such as mayhem may report another game mode.
     public var isHowlingAbyss: Bool { gameData?.mapNumber == 12 }
     public var hasLiveFeatures: Bool { isSummonersRift || isPracticeTool || isHowlingAbyss }
     /// only ranked-style summoner's rift games get a record, goal result and death review.
-    public var isRecordable: Bool { isSummonersRift }
+    public var isRecordable: Bool {
+        isSummonersRift && gameData?.custom != true && !allPlayers.contains(where: \.isBot)
+            && (gameData?.queueID.map(LeagueQueue.rift.contains) ?? true)
+    }
 }
 
 /// case-insensitive. equal if the full strings are equal, or the game-name part (before `#`) is equal
 /// when either side lacks a tag. nil/empty never matches.
 public func namesMatch(_ a: String?, _ b: String?) -> Bool {
-    guard let a = a?.trimmingCharacters(in: .whitespaces).lowercased(), !a.isEmpty,
-          let b = b?.trimmingCharacters(in: .whitespaces).lowercased(), !b.isEmpty else { return false }
-    if a == b { return true }
-    let aHasTag = a.contains("#"), bHasTag = b.contains("#")
-    guard !(aHasTag && bHasTag) else { return false }
-    return gameNamePart(a) == gameNamePart(b)
+    guard let a, let b else { return false }
+    return LiveIdentity([a]).match(LiveIdentity([b])) != nil
 }
 
-/// every name the live client may use for a player: riot id, summoner name, then game name (with tag when known).
+/// Older snapshots and some event names omit the tag. A shared alias can never override conflicting full IDs.
+private struct LiveIdentity {
+    enum Match { case full, alias }
+
+    private let full: String?
+    private let aliases: [String]
+
+    init(_ identifiers: [String]) {
+        let ids = identifiers.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+        full = ids.first { $0.contains("#") }
+        aliases = ids.map(gameNamePart).filter { !$0.isEmpty }
+    }
+
+    func match(_ other: Self) -> Match? {
+        if let full, let target = other.full { return full == target ? .full : nil }
+        return aliases.contains(where: other.aliases.contains) ? .alias : nil
+    }
+}
+
+/// Resolve against all players before attributing an event. Cache the normalized aliases for the event pass.
+/// An exact Riot ID beats a legacy untagged row, and ties stay unresolved regardless of roster order.
+struct LiveRoster {
+    enum Resolution {
+        case missing, ambiguous, found(Player)
+
+        var player: Player? {
+            guard case .found(let player) = self else { return nil }
+            return player
+        }
+
+        mutating func include(_ candidate: Player) {
+            if case .missing = self { self = .found(candidate) }
+            else { self = .ambiguous }
+        }
+    }
+
+    let players: [Player]
+    private let identities: [LiveIdentity]
+
+    init(_ players: [Player]) {
+        self.players = players
+        identities = players.map { LiveIdentity($0.identifiers) }
+    }
+
+    func activePlayer(_ active: ActivePlayer?) -> Player? {
+        guard let active else { return nil }
+        return resolve(LiveIdentity(active.identifiers)).player
+    }
+
+    func resolve(_ raw: String?) -> Resolution {
+        guard let raw else { return .missing }
+        return resolve(LiveIdentity([raw]))
+    }
+
+    private func resolve(_ target: LiveIdentity) -> Resolution {
+        var exact = Resolution.missing
+        var alias = Resolution.missing
+        for index in players.indices {
+            switch identities[index].match(target) {
+            case .full: exact.include(players[index])
+            case .alias: alias.include(players[index])
+            case nil: break
+            }
+        }
+        if case .missing = exact { return alias }
+        return exact
+    }
+}
+
+/// Prefer the explicit Riot ID and its split fields to the legacy summoner name.
 private func playerIdentifiers(riotId: String?, summonerName: String?, gameName: String?,
                                tagLine: String?) -> [String] {
     var ids: [String] = []
     if let riotId { ids.append(riotId) }
-    if let summonerName { ids.append(summonerName) }
     if let gameName, !gameName.isEmpty {
         if let tagLine, !tagLine.isEmpty { ids.append("\(gameName)#\(tagLine)") } else { ids.append(gameName) }
     }
+    if let summonerName { ids.append(summonerName) }
     return ids
 }
 

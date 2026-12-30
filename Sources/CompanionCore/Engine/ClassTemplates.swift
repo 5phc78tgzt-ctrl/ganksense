@@ -26,6 +26,7 @@ public enum ChampionArchetype: String, CaseIterable, Sendable {
 /// item **names** are resolved through the catalog; unresolvable names are dropped.
 public enum ClassTemplates {
     struct Template {
+        /// for a lane; junglers, supports and aram start with something else (see `starter`).
         var starter: [String]
         var core: [String]
         var boots: String
@@ -62,25 +63,49 @@ public enum ClassTemplates {
             situational: ["Force of Nature", "Frozen Heart", "Dead Man's Plate", "Jak'Sho, The Protean",
                           "Abyssal Mask", "Warmog's Armor"]),
         .enchanter: Template(
-            starter: ["World Atlas", "Health Potion"],
+            starter: ["Doran's Ring", "Health Potion"],
             core: ["Moonstone Renewer", "Ardent Censer", "Redemption", "Mikael's Blessing", "Staff of Flowing Water"],
             boots: "Ionian Boots of Lucidity",
             situational: ["Locket of the Iron Solari", "Echoes of Helia", "Imperial Mandate", "Morellonomicon",
                           "Zhonya's Hourglass"]),
     ]
 
-    public static func baseBuild(for champion: DDChampion, role: Role, catalog: ItemCatalog, patch: String) -> BaseBuild {
+    static func starter(_ archetype: ChampionArchetype, role: Role, aram: Bool) -> [String] {
+        if aram {
+            switch archetype {
+            case .marksman, .fighter: return ["Guardian's Hammer", "Health Potion"]
+            case .assassinAD: return ["Guardian's Blade", "Health Potion"]
+            case .mage, .enchanter: return ["Guardian's Orb", "Health Potion"]
+            case .tank: return ["Guardian's Horn", "Health Potion"]
+            }
+        }
+        switch role {
+        case .jungle:
+            switch archetype {
+            case .tank: return ["Mosstomper Seedling", "Health Potion"]
+            case .assassinAD: return ["Gustwalker Hatchling", "Health Potion"]
+            default: return ["Scorchclaw Pup", "Health Potion"]
+            }
+        case .support: return ["World Atlas", "Health Potion"]
+        default: return templates[archetype]!.starter
+        }
+    }
+
+    public static func baseBuild(for champion: DDChampion, role: Role, aram: Bool = false, catalog: ItemCatalog,
+                                 patch: String) -> BaseBuild {
         var archetype = ChampionArchetype(champion: champion)
         // a marksman or mage sent to support keeps its class; a fighter/tank in support plays like a tank.
         if role == .support, archetype == .fighter { archetype = .tank }
-        return baseBuild(archetype: archetype, champion: champion.id, role: role, catalog: catalog, patch: patch)
+        return baseBuild(archetype: archetype, champion: champion.id, role: role, aram: aram, catalog: catalog,
+                         patch: patch)
     }
 
     public static func baseBuild(archetype: ChampionArchetype, champion: String, role: Role,
-                                 catalog: ItemCatalog, patch: String) -> BaseBuild {
+                                 aram: Bool = false, catalog: ItemCatalog, patch: String) -> BaseBuild {
         let t = templates[archetype]!
         func ids(_ names: [String]) -> [Int] { names.compactMap { catalog.item(named: $0)?.id } }
-        return BaseBuild(champion: champion, role: role, starter: ids(t.starter), core: ids(t.core),
+        return BaseBuild(champion: champion, role: role, starter: ids(starter(archetype, role: role, aram: aram)),
+                         core: ids(t.core),
                          boots: catalog.item(named: t.boots)?.id, situational: ids(t.situational),
                          source: .template, patch: patch)
     }

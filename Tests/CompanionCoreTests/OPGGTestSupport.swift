@@ -1,5 +1,8 @@
 // foundation only, never testing: see coordinatortestsupport.swift.
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import Synchronization
 @testable import CompanionCore
 
@@ -49,6 +52,27 @@ enum OPGGTestSupport {
     static func freshCacheDir() -> URL {
         FileManager.default.temporaryDirectory
             .appendingPathComponent("opgg-tests-\(UUID().uuidString)", isDirectory: true)
+    }
+
+    static func contents(_ dir: URL) -> [String] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []).sorted()
+    }
+
+    static func makeFolders(_ dir: URL, _ names: [String]) {
+        for name in names {
+            try? FileManager.default.createDirectory(at: dir.appendingPathComponent(name), withIntermediateDirectories: true)
+        }
+    }
+
+    /// makes every cached file look `hours` old.
+    static func age(_ dir: URL, hours: Double) {
+        for patch in contents(dir) {
+            let folder = dir.appendingPathComponent(patch)
+            for file in contents(folder) {
+                try? FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-hours * 3600)],
+                                                       ofItemAtPath: folder.appendingPathComponent(file).path)
+            }
+        }
     }
 
     static func extractText(_ body: String) -> String? {

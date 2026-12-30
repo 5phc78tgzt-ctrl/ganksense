@@ -1,69 +1,96 @@
 #!/usr/bin/env bash
-# removes the app; --purge also deletes settings, game history and caches.
-# everything runs inside main(), called on the last line, so a truncated download runs nothing.
+# Only --purge deletes user data. All installations with the same app identity share the data.
 set -euo pipefail
 
-APP_NAME="ganksense"
+APP="ganksense.app"
 BUNDLE_ID="app.ganksense.ganksense"
 
-# colour only on a terminal, and never when NO_COLOR is set (https://no-color.org).
-if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-}" != "dumb" ]; then
-  RESET=$'\033[0m'; BOLD=$'\033[1m'; DIM=$'\033[2m'
-  GOLD=$'\033[38;2;200;170;110m'; PALE=$'\033[38;2;240;230;210m'; BRONZE=$'\033[38;2;120;90;40m'
-  TEAL=$'\033[38;2;10;200;185m'; MUTED=$'\033[38;2;160;155;140m'
-else
-  RESET=""; BOLD=""; DIM=""; GOLD=""; PALE=""; BRONZE=""; TEAL=""; MUTED=""
-fi
-
-tidy() { local d="$1"; printf '%s' "${d/#$HOME/~}"; }
-done_line() {
-  printf '  %s✓%s %s' "$TEAL" "$RESET" "$1"
-  [ -n "${2:-}" ] && printf '  %s%s%s' "$MUTED" "$(tidy "$2")" "$RESET"
-  printf '\n'
-}
-skip_line() {
-  printf '  %s–%s %s%s%s' "$BRONZE" "$RESET" "$MUTED" "$1" "$RESET"
-  [ -n "${2:-}" ] && printf '  %s%s%s' "$DIM" "$2" "$RESET"
-  printf '\n'
+fail() { printf 'Uninstall stopped. %s\n' "$*" >&2; exit 1; }
+running() { pgrep -u "$UID" -f '/ganksense\.app/Contents/MacOS/ganksense( |$)' >/dev/null; }
+quit_app() {
+  if running; then
+    osascript -e "tell application id \"$BUNDLE_ID\" to quit" >/dev/null 2>&1 || true
+    for _ in {1..20}; do running || return 0; sleep 0.3; done
+    fail "Quit ganksense and run the uninstaller again."
+  fi
 }
 
-app_pids() { pgrep -f "/$APP_NAME\.app/Contents/MacOS/$APP_NAME\$" || true; }
+remove_owned() {
+  local path="$1"
+  if [ -e "$path" ] || [ -L "$path" ]; then
+    rm -rf -- "$path" || fail "Could not remove $path"
+    if [ -e "$path" ] || [ -L "$path" ]; then fail "Still present at $path"; fi
+    printf 'Removed %s\n' "$path"
+  fi
+}
+
+purge_data() {
+  local lib="$HOME/Library" path cache temp
+  # Ask cfprefsd to discard its cached preferences before removing any on-disk files.
+  defaults delete "$BUNDLE_ID" >/dev/null 2>&1 || true
+  defaults -currentHost delete "$BUNDLE_ID" >/dev/null 2>&1 || true
+  for path in \
+    "$lib/Application Support/ganksense" "$lib/Caches/ganksense" "$lib/Caches/$BUNDLE_ID" \
+    "$lib/Preferences/$BUNDLE_ID.plist" "$lib/Preferences/ByHost/$BUNDLE_ID".*.plist \
+    "$lib/Saved Application State/$BUNDLE_ID.savedState" "$lib/HTTPStorages/$BUNDLE_ID" \
+    "$lib/HTTPStorages/$BUNDLE_ID.binarycookies" "$lib/Cookies/$BUNDLE_ID.binarycookies" \
+    "$lib/WebKit/$BUNDLE_ID" "$lib/Logs/$BUNDLE_ID" "$lib/Application Scripts/$BUNDLE_ID"; do
+    remove_owned "$path"
+  done
+  cache="$(getconf DARWIN_USER_CACHE_DIR 2>/dev/null || true)"
+  if [[ "$cache" = /* && "$cache" != / ]]; then remove_owned "$cache/$BUNDLE_ID"; fi
+  temp="$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null || true)"
+  if [[ "$temp" = /* && "$temp" != / ]]; then
+    remove_owned "$temp/$BUNDLE_ID"
+    # The cache uses this fallback when the standard Caches location is unavailable.
+    if [ -d "$temp/ganksense" ] && [ ! -L "$temp/ganksense" ]; then
+      for path in ddragon opgg icons tft-catalog-v1.json; do remove_owned "$temp/ganksense/$path"; done
+      rmdir "$temp/ganksense" 2>/dev/null || true
+    fi
+    local demo_pattern='^ganksense-(demo|popover-preview)-[0-9A-Fa-f]{8}-([0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}$'
+    for path in "$temp/ganksense-demo-"* "$temp/ganksense-popover-preview-"*; do
+      if [[ "${path##*/}" =~ $demo_pattern ]]; then remove_owned "$path"; fi
+    done
+  fi
+  printf 'Removed shared ganksense settings, history, notes and caches for this macOS user.\n'
+}
 
 main() {
-  local purge="${GANKSENSE_PURGE:-0}"
-  [ "${1:-}" = "--purge" ] && purge=1
-
-  printf '\n  %s◆%s %s%s%s%s %s·%s %suninstall%s\n\n' "$GOLD" "$RESET" "$BOLD" "$PALE" "$APP_NAME" "$RESET" \
-    "$BRONZE" "$RESET" "$GOLD" "$RESET"
-
-  if [ -n "$(app_pids)" ]; then
-    osascript -e "tell application id \"$BUNDLE_ID\" to quit" >/dev/null 2>&1 || true
-    for _ in 1 2 3 4 5 6 7 8 9 10; do [ -n "$(app_pids)" ] || break; sleep 0.3; done
-    # shellcheck disable=SC2046
-    kill $(app_pids) 2>/dev/null || true
-    done_line "Quit $APP_NAME"
+  [ "$(uname -s)" = Darwin ] || fail "macOS is required."
+  [[ "$HOME" = /* && "$HOME" != / && -d "$HOME" ]] || fail "Invalid home directory."
+  local purge=0 dir app actual
+  if [ "$#" = 1 ] && [ "$1" = --purge ]; then purge=1
+  elif [ "$#" != 0 ]; then fail "Use --purge for a clean uninstall, or no arguments to keep data."
   fi
-
-  local removed=0 dir
-  for dir in "${GANKSENSE_DIR:-}" /Applications "$HOME/Applications"; do
-    [ -n "$dir" ] && [ -d "$dir/$APP_NAME.app" ] || continue
-    rm -rf "${dir:?}/$APP_NAME.app"
-    done_line "Removed the app" "$dir/$APP_NAME.app"
-    removed=1
+  local dirs=(/Applications "$HOME/Applications")
+  if [ -n "$GANKSENSE_DIR" ]; then dirs=("$GANKSENSE_DIR"); fi
+  for dir in "${dirs[@]}"; do
+    [[ "$dir" = /* && "$dir" != / ]] || fail "Invalid application directory."
+    app="$dir/$APP"
+    if [ ! -e "$app" ] && [ ! -L "$app" ]; then continue; fi
+    [ -d "$app" ] && [ ! -L "$app" ] || fail "Not a regular app bundle at $app"
+    actual="$(plutil -extract CFBundleIdentifier raw -o - "$app/Contents/Info.plist")" || fail "Cannot identify $app"
+    [ "$actual" = "$BUNDLE_ID" ] || fail "Refusing to remove a different app at $app"
+    codesign --verify --deep --strict "$app" || fail "Cannot verify the installed app."
   done
-  [ "$removed" = 1 ] || skip_line "$APP_NAME.app wasn't in /Applications or ~/Applications"
-
-  if [ "$purge" = "1" ]; then
-    rm -rf "$HOME/Library/Application Support/$APP_NAME" "$HOME/Library/Caches/$APP_NAME"
-    rm -rf "$HOME/Library/Caches/$BUNDLE_ID" "$HOME/Library/Preferences/$BUNDLE_ID.plist"
-    done_line "Deleted settings, game history and caches"
-    printf '\n  %sAll gone. GG.%s\n\n' "$PALE" "$RESET"
+  quit_app
+  for dir in "${dirs[@]}"; do
+    app="$dir/$APP"
+    [ -d "$app" ] || continue
+    # Older builds ignore the option and would launch the app instead.
+    if [ "$(plutil -extract GankSenseSupportsUninstall raw -o - "$app/Contents/Info.plist" 2>/dev/null || true)" = true ]; then
+      "$app/Contents/MacOS/ganksense" --prepare-uninstall || fail "Could not unregister the login item. Turn off Launch at login and retry."
+    else
+      printf 'Older build detected. Check Login Items and Notifications in System Settings.\n' >&2
+    fi
+    remove_owned "$app"
+  done
+  if [ "$purge" = 1 ]; then
+    purge_data
   else
-    skip_line "Kept settings and game history" "~/Library/Application Support/$APP_NAME"
-    printf '\n  %sDone. Run with %s--purge%s%s to delete your settings and history too:%s\n' \
-      "$PALE" "$GOLD" "$RESET" "$PALE" "$RESET"
-    printf '  %scurl -fsSL https://ganksense.app/uninstall.sh | bash -s -- --purge%s\n\n' "$MUTED" "$RESET"
+    printf 'Kept your settings and game history. Use --purge to erase shared ganksense data.\n'
   fi
 }
 
+: "${GANKSENSE_DIR:=}"
 main "$@"
