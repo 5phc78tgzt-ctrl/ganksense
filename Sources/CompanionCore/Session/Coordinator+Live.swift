@@ -142,6 +142,7 @@ extension Coordinator {
         roleTask = nil
         prefetchKey = nil
         advisor.reset()
+        draftCounters.reset()
         scout.clearPools()
         prefetchTask?.cancel()
         prefetchTask = nil
@@ -409,6 +410,7 @@ extension Coordinator {
         pollGap = nil
         lastFrameTime = nil
         advisor.reset()
+        draftCounters.reset()
         snapshot = nil
         goalProgress = nil
         suggestion = nil

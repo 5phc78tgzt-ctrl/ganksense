@@ -183,7 +183,12 @@ final class AppModel {
 
     var draftSource: String {
         guard let info = coordinator.champSelectInfo else { return "Waiting for draft" }
-        guard let key = info.championKey else { return "Select a champion to preview" }
+        guard let key = info.championKey else {
+            if let opponent = coordinator.draftCounters.opponent {
+                return (coordinator.uiLanguage == "de" ? "Gegen " : "Facing ") + opponent
+            }
+            return coordinator.uiLanguage == "de" ? "Champion für Vorschau auswählen" : "Select a champion to preview"
+        }
         let name = coordinator.championCatalog?.champion(key: key)?.name ?? "Champion \(key)"
         let advisor = coordinator.advisor
         guard coordinator.settings.useOPGG else { return "\(name) · Built-in · OP.GG off" }

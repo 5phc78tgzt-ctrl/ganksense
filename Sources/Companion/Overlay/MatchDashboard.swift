@@ -62,8 +62,9 @@ struct OpponentPicker: View {
                     }
                 }
             } label: {
-                let mode = c.chosenOpponent != nil ? "Selected" : c.advisor.enemyInferred ? "Estimated" : "Automatic"
-                Text("\(mode) · \(c.advisor.enemyName ?? "Lane opponent")")
+                let inferred = c.draftCounters.estimated || c.advisor.enemyInferred
+                let mode = c.chosenOpponent != nil ? "Selected" : inferred ? "Estimated" : "Automatic"
+                Text("\(mode) · \(c.draftCounters.opponent ?? c.advisor.enemyName ?? "Lane opponent")")
             }
             .fixedSize()
         }

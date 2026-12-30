@@ -11,29 +11,69 @@ struct DraftBanner: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 10) {
-                Text(model.draftSource).foregroundStyle(LeagueTheme.teal).lineLimit(1)
-                if let keystone = model.shownRunes?.keystoneName { Text(keystone).lineLimit(1) }
-                if !slim { OpponentPicker(model: model) }
-                Spacer(minLength: 0)
-                Button("Companion") { model.openCompanion?() }
-                Button("Settings") { model.openSettings?() }
+            if slim && width < 500 && !counters.options.isEmpty {
+                Text(counterTitle).foregroundStyle(LeagueTheme.gold).lineLimit(1)
+            } else {
+                header
             }
-            .controlSize(.small)
             if model.draftStep == .ban {
                 bans
             } else {
-                picks
+                if !counters.options.isEmpty { counterRow }
+                if !slim || counters.options.isEmpty { picks }
             }
         }
         .font(LeagueTheme.body(11))
         .foregroundStyle(LeagueTheme.text)
         .padding(.leading, 14)
-        .padding(.trailing, 64)
+        .padding(.trailing, width < 600 ? 8 : 64)
         .padding(.vertical, slim ? 5 : 10)
         .environment(\.locale,model.uiLocale)
         .frame(width: width, height: slim ? 46 : nil, alignment: .leading)
         .environment(\.colorScheme, .dark)
+    }
+
+    private var counters: DraftCounters { model.coordinator.draftCounters }
+    private var counterTitle: String {
+        let de = model.coordinator.uiLanguage == "de"
+        let label = de ? "Konter gegen " : "Counters vs "
+        let guess = counters.estimated ? (de ? " (geschätzt)" : " (estimated)") : ""
+        return label + (counters.opponent ?? "") + guess + " · OP.GG"
+    }
+
+    @ViewBuilder private var counterRow: some View {
+        if !slim && width < 720 { Text(counterTitle).foregroundStyle(LeagueTheme.gold) }
+        HStack(spacing: 8) {
+            if width >= 720 || (slim && width >= 500) { Text(counterTitle).foregroundStyle(LeagueTheme.gold) }
+            ForEach(counters.options, id: \.championKey) { row in
+                HStack(spacing: 4) {
+                    if !slim {
+                        ItemIcon(url: model.championIconURL(key: row.championKey), size: 22, frameColor: LeagueTheme.bronze)
+                    }
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(row.name).fontWeight(.semibold)
+                        if !slim {
+                            Text(row.winRate.formatted(.percent.precision(.fractionLength(1))) + " · n=" + row.play.formatted())
+                                .foregroundStyle(LeagueTheme.muted)
+                        }
+                    }
+                }
+            }
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.9)
+    }
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            Text(model.draftSource).foregroundStyle(LeagueTheme.teal).lineLimit(1)
+            if let keystone = model.shownRunes?.keystoneName { Text(keystone).lineLimit(1) }
+            if !slim { OpponentPicker(model: model) }
+            Spacer(minLength: 0)
+            Button("Companion") { model.openCompanion?() }
+            Button("Settings") { model.openSettings?() }
+        }
+        .controlSize(.small)
     }
 
     @ViewBuilder private func examples(bans: Bool) -> some View {

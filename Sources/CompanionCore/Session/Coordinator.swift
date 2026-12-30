@@ -146,6 +146,7 @@ public final class Coordinator {
         guard settings.useOPGG else { return }
         if phase == .client(.champSelect), let info = champSelectInfo {
             advisor.reset()
+            draftCounters.reset()
             prefetchTask?.cancel()
             prefetchKey = nil
             handleChampSelect(info)
@@ -184,6 +185,7 @@ public final class Coordinator {
     @ObservationIgnored var readyCheckHandled = false
     @ObservationIgnored var acceptAttempts = 0
     /// champ select rune page, spells, ban ideas and the lane matchup tip (kept through the game).
+    package let draftCounters = DraftCounters()
     public let advisor = ChampSelectAdvisor()
     public let lobby = LobbyPreparation()
     public internal(set) var currentRunes: CurrentRunes?

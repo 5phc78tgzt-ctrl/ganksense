@@ -293,15 +293,22 @@ public final class LCUClient: ClientSource, RunePageWriter, ScoutSource, Matchma
         guard let s = try? JSONDecoder().decode(CSSession.self, from: data),
               let cell = s.localPlayerCellId,
               let me = s.myTeam?.first(where: { $0.cellId == cell }) else { return nil }
-        let picked = me.championId ?? 0
         // Some clients use -1 for no pick or put a hover only on the active pick action.
         let pendingPicks = (s.actions ?? []).joined().filter {
             $0.type?.lowercased() == "pick" && $0.completed != true
         }
         let activePicks = pendingPicks.filter { $0.isInProgress == true }
+        let bans = Set((s.bans?.myTeamBans ?? []) + (s.bans?.theirTeamBans ?? [])).filter { $0 > 0 }
+        // A ban can arrive one poll before the client clears the champion field.
+        func validPick(_ member: CSSession.Member) -> Int? {
+            guard let id = member.championId, id > 0, !bans.contains(id) else { return nil }
+            return id
+        }
+        let picked = validPick(me) ?? 0
         func championOrHover(_ member: CSSession.Member) -> Int? {
             let action = member.cellId.flatMap { id in activePicks.first { $0.actorCellId == id }?.championId }
-            return [member.championId, action, member.championPickIntent].compactMap { $0 }.first { $0 > 0 }
+            if let id = validPick(member) { return id }
+            return [action, member.championPickIntent].compactMap { $0 }.first { $0 > 0 && !bans.contains($0) }
         }
         let key = championOrHover(me)
         let role = me.assignedPosition.flatMap { Role(lcuPosition: $0) }
@@ -310,15 +317,13 @@ public final class LCUClient: ClientSource, RunePageWriter, ScoutSource, Matchma
             let assigned = (s.theirTeam ?? []).filter {
                 $0.assignedPosition.flatMap(Role.init(lcuPosition:)) == role
             }
-            guard assigned.count == 1, let id = assigned[0].championId, id > 0 else { return nil }
-            return id
+            return assigned.count == 1 ? validPick(assigned[0]) : nil
         }
         // normal draft reports no enemy positions: hand over the locked picks so the lane can be inferred.
-        let enemyLocked = (s.theirTeam ?? []).compactMap { ($0.championId ?? 0) > 0 ? $0.championId : nil }
+        let enemyLocked = (s.theirTeam ?? []).compactMap(validPick)
         let hasEnemyPositions = (s.theirTeam ?? []).contains { $0.assignedPosition.flatMap { Role(lcuPosition: $0) } != nil }
         // bans and locked picks: champions nobody can pick any more.
-        var gone = Set<Int>()
-        for id in (s.bans?.myTeamBans ?? []) + (s.bans?.theirTeamBans ?? []) where id > 0 { gone.insert(id) }
+        var gone = bans
         for member in (s.myTeam ?? []) + (s.theirTeam ?? []) {
             if let id = member.championId, id > 0 { gone.insert(id) }
         }

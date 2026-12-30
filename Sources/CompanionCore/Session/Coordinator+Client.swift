@@ -117,8 +117,9 @@ extension Coordinator {
             prefetchKey = nil
             spellGuard = SpellGuard()
             if Self.preGamePhases.contains(p), champSelectInfo != nil { clearSelection() }
+            draftCounters.reset()
+            advisor.leftChampSelect(keepMatchup: !Self.preGamePhases.contains(p))
         }
-        if p != .champSelect { advisor.leftChampSelect(keepMatchup: !Self.preGamePhases.contains(p)) }
         scout.phase(p, env: scoutEnv)
         if let game = session, game.suspended, !Self.gameAlivePhases.contains(p) { finalize() }
         if !tiltFetchedForClient { refreshTilt() }

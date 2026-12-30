@@ -218,7 +218,7 @@ public final class ChampSelectAdvisor {
     }
 
     /// asks until there is an answer, the delays run out or the task is cancelled (pick changed, champ select left).
-    private static func retrying<T: Sendable>(sleep: @Sendable (Duration) async throws -> Void,
+    static func retrying<T: Sendable>(sleep: @Sendable (Duration) async throws -> Void,
                                               _ request: @Sendable () async -> T?) async -> T? {
         for delay in retryDelays {
             guard !Task.isCancelled else { return nil }

@@ -1,8 +1,11 @@
 import Foundation
 
 extension Coordinator {
-    func clearSelection() {
-        chosenOpponent = nil
+    func clearSelection(preserveOpponent: Bool = false) {
+        if !preserveOpponent {
+            chosenOpponent = nil
+            draftCounters.reset()
+        }
         currentRunes = nil
         roleTask?.cancel()
         roleTask = nil
@@ -29,11 +32,13 @@ extension Coordinator {
         spellGuard.observe(info.spells)
         if champSelectInfo?.championKey != info.championKey || champSelectInfo?.role != info.role ||
             champSelectInfo?.mapID != info.mapID || champSelectInfo?.gameID != info.gameID {
-            clearSelection()
+            clearSelection(preserveOpponent: champSelectInfo?.gameID == info.gameID &&
+                           champSelectInfo?.mapID == info.mapID && champSelectInfo?.role == info.role)
             advisor.reset()
         }
         if let chosenOpponent, !info.revealedEnemies.contains(chosenOpponent) { self.chosenOpponent = nil }
         if champSelectInfo != info { champSelectInfo = info }
+        draftCounters.update(info, chosen: chosenOpponent, env: adviceEnv)
         guard settings.useOPGG, let catalog = championCatalog else { return }
         let bench = info.isARAM ? BenchRecord.records(keys: info.bench, recent: matches ?? [], catalog: catalog) : []
         if benchRecords != bench { benchRecords = bench }
