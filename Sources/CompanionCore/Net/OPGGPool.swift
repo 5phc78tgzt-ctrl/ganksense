@@ -7,13 +7,13 @@ extension OPGGClient: ChampionPoolSource {
     static let poolSize = 3
 
     public func championPool(gameName: String, tagLine: String, region: String) async -> [PoolChampion]? {
-        let arguments: [String: Any] = [
+        await request(.scout, tool: "lol_get_summoner_profile", arguments: [
             "game_name": gameName, "tag_line": tagLine, "region": region,
             "desired_output_fields": Self.poolFields,
-        ]
-        guard let text = await fetchText(tool: "lol_get_summoner_profile", arguments: arguments),
-              let parsed = try? OPGGParser.parse(text) else { return nil }
-        return Self.pool(from: parsed.root, headers: parsed.headers)
+        ]) { text in
+            let parsed = try OPGGParser.parse(text)
+            return Self.pool(from: parsed.root, headers: parsed.headers)
+        }
     }
 
     /// the most played champions (this season's ranked games), most games first. nil when the shape is unknown.

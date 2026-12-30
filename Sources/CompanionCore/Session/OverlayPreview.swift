@@ -9,6 +9,29 @@ public struct OverlayPreview: Sendable {
     public var spikeAlert: SpikeAlert
     public var jungler: JunglerStatus?
     public var itemCatalog: ItemCatalog
+
+    public var pace: LivePace? {
+        var practice = PracticeRates()
+        practice.cs = 7
+        practice.gold = 390
+        return LivePace.make(snapshot, queue: nil, tier: nil, catalog: itemCatalog,
+                             records: [], rates: [Role.adc.rawValue: practice])
+    }
+
+    public var tip: CoachingTip? {
+        CoachingTip.select(snapshot, lead: nil, pace: pace, threat: threat, matchup: nil,
+                           spike: spikeAlert, suggestion: suggestion)
+    }
+
+    public var spells: [MatchRow] {
+        snapshot.enemies.prefix(5).map { enemy in
+            var player = enemy
+            if player.summonerSpellNames.isEmpty {
+                player.summonerSpellNames = ["Flash", player.position == "JUNGLE" ? "Smite" : "Ignite"]
+            }
+            return MatchRow(player)
+        }
+    }
 }
 
 extension Coordinator {

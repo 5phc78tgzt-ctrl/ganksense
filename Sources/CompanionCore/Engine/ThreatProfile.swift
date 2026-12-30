@@ -98,7 +98,7 @@ public struct ThreatProfile: Sendable, Equatable {
 
             if items.filter({ ($0.stats["FlatCritChanceMod"] ?? 0) > 0 }).count >= 2 { critCarries.append(name) }
             if ccChampions.contains(id) || (champ?.tags.first == "Tank") { ccNames.append(name) }
-            let completed = items.filter { CounterBuildEngine.isFinished($0) && !$0.tags.contains("Boots") }.count
+            let completed = items.filter { CounterBuildEngine.isFinished($0) && !$0.isBoots }.count
             if champ?.tags.contains("Assassin") == true, champ?.tags.first != "Marksman",
                enemy.scores.kills >= 3 || completed >= 2 {
                 let label = enemy.scores.kills >= 3 ? "\(name) \(enemy.scores.kills) kills" : "\(name) \(completed) items"

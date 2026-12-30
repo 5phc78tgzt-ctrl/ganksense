@@ -66,7 +66,7 @@ public struct SpikeDetector: Sendable {
     private static func completedCounts(_ p: Player, _ catalog: ItemCatalog) -> [Int: Int] {
         var out: [Int: Int] = [:]
         for it in p.items {
-            guard let d = catalog.item(it.itemID), d.isCompleted, !d.tags.contains("Boots") else { continue }
+            guard let d = catalog.item(it.itemID), d.isCompleted, !d.isBoots else { continue }
             let id = transforms[d.name].flatMap { catalog.item(named: $0)?.id } ?? it.itemID
             out[id, default: 0] += max(1, it.count)
         }

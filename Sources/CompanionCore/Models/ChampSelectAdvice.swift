@@ -77,6 +77,7 @@ public struct CounterPick: Codable, Sendable, Equatable {
 public struct ChampionAdvice: Codable, Sendable, Equatable {
     public var runes: RunePage?
     public var spellNames: [String]
+    public var spellIDs: [Int]?
     /// ability max order, e.g. Q, W, E.
     public var skillMax: [String]
     public var counters: [CounterPick]
@@ -86,6 +87,20 @@ public struct ChampionAdvice: Codable, Sendable, Equatable {
         self.spellNames = spellNames
         self.skillMax = skillMax
         self.counters = counters
+    }
+}
+
+/// Standard and opponent advice arrive independently. Keep the page and item source in sync.
+public struct DraftRuneChoice: Sendable {
+    public let page: RunePage?
+    public let usesMatchup: Bool
+    public let canSwitch: Bool
+
+    public init(standard: RunePage?, matchup: RunePage?, preferMatchup: Bool) {
+        let distinct = matchup != nil && matchup?.perkIDs != standard?.perkIDs
+        canSwitch = standard != nil && distinct
+        usesMatchup = distinct && (preferMatchup || standard == nil)
+        page = usesMatchup ? matchup : standard
     }
 }
 
