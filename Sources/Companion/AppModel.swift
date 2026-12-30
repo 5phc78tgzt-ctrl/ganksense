@@ -15,6 +15,8 @@ final class AppModel {
     let overlayDiagnostics = OverlayDiagnostics()
     var unavailableHUDShortcut: HUDMenuShortcut?
     @ObservationIgnored var clearOverlayPin: (() -> Void)?
+    @ObservationIgnored var learnShopButton: (() -> Void)?
+    @ObservationIgnored var overlayChoicesChanged: ((OverlayModule) -> Void)?
     @ObservationIgnored var previewTFTPin: (() -> Void)?
     var showOverlayPreview: (() -> Void)?
     var previewLayout: ((Bool, OverlayMoment) -> Void)?
@@ -34,6 +36,7 @@ final class AppModel {
     /// A filtered foreground-game hold shared by the HUD and both companion windows.
     var companionTabHeld = false
     var lastTab: Date?
+    var lastShop: (date: Date, source: TabWatcher.ShopTrigger)?
     var unregisteredKeys = [String]()
     var lastControl = ""
     var controlExpires = Date.distantPast

@@ -59,21 +59,41 @@ public enum OverlayMoment: String, Sendable, Equatable {
         }
     }
 
+    /// The matrix has independent columns. A click on the scoreboard pins
+    /// a card for lane, without changing the shop, death or scoreboard layout.
+    package func pins(lane: Set<OverlayModule>, temporary: OverlayModule?) -> Set<OverlayModule> {
+        guard self == .alive || self == .start else { return [] }
+        var result = lane
+        if let temporary { result.insert(temporary) }
+        return result
+    }
+
     package func includes(_ module: OverlayModule, preset: OverlayPreset, pins: Set<OverlayModule>,
                           custom: [String: Bool]) -> Bool {
-        pins.contains(module) || (custom[rawValue + "." + module.rawValue] ?? modules(preset).contains(module))
+        if self == .alive {
+            // The one short event slot is enabled until explicitly turned off.
+            if module == .spike { return custom["alive.spike"] ?? true }
+            return pins.contains(module)
+        }
+        return custom[rawValue + "." + module.rawValue] ?? (pins.contains(module) || modules(preset).contains(module))
     }
 
     package func cards(preset: OverlayPreset, ordered: [OverlayModule], pins: Set<OverlayModule>,
                        available: Set<OverlayModule>, custom: [String: Bool], alert: Bool) -> [OverlayModule] {
         let cap = switch self {
-        case .alive, .shop, .start: 2
+        // The default lane has two cards. Additional choices are limited
+        // by the measured space on each rail, never by the opposite edge.
+        case .alive, .start: Int.max
+        case .shop: 2
         case .dead: 4
         case .tab: preset == .everything ? Int.max : 6
         }
-        let order = OverlayModule.ordered(ordered).filter { available.contains($0) }
+        let order = OverlayModule.ordered(ordered).filter { card in
+            if self == .alive, card == .spike, !alert, !pins.contains(card) { return false }
+            return available.contains(card) && includes(card, preset: preset, pins: pins, custom: custom)
+        }
         let pinned = order.filter { pins.contains($0) }
-        let rest = order.filter { !pins.contains($0) && includes($0, preset: preset, pins: pins, custom: custom) }
+        let rest = order.filter { !pins.contains($0) }
         // A selected jungle card must survive an older saved order with more pins
         // than slots. Keep the order of the surviving cards and the moment's cap.
         let candidates = pinned + rest
@@ -81,12 +101,24 @@ public enum OverlayMoment: String, Sendable, Equatable {
         if !result.contains(.jungler), candidates.contains(.jungler) {
             result[result.count - 1] = .jungler
         }
-        if alert, available.contains(.spike), !result.contains(.spike) { result.append(.spike) }
+        // A crowded custom shop should retain at least one requested
+        // purchase card, alongside the jungle line if selected.
+        if self == .shop, !result.contains(.shopping), !result.contains(.nextBuy),
+           let purchase = [OverlayModule.shopping, .nextBuy].first(where: candidates.contains),
+           let index = result.lastIndex(where: { $0 != .jungler }) {
+            result[index] = purchase
+        }
         return result
     }
 }
 
 public enum ShoppingPlan {
+    package static func unavailableReason(snapshot: LiveGameSnapshot, catalogReady: Bool) -> String {
+        guard catalogReady else { return "Loading the item catalog" }
+        guard snapshot.me?.hasInventory == true else { return "Waiting for inventory" }
+        return "No further purchase in this build"
+    }
+
     package static func affordable(_ items: [ItemRef], gold: Int) -> [ItemRef] {
         guard gold > 0 else { return [] }
         // Keep the lexicographically earliest recipe indices on equal spend.

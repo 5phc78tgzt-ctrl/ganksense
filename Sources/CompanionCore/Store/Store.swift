@@ -37,6 +37,7 @@ public struct Settings: Codable, Sendable, Equatable {
     public var tilt: TiltSettings
     public var gameDisplay = ""
     public var showShopOverlay = true
+    package var shopButton: ShopButton?
     public var quickHUD = true
     public var cardMoments = [String: Bool]()
     public var minimapLeft = false
@@ -93,6 +94,7 @@ public struct Settings: Codable, Sendable, Equatable {
         clickToPin = defaults.clickToPin
         laneShortcuts = defaults.laneShortcuts
         wardAllRoles = defaults.wardAllRoles
+        shopButton = nil
         showShopOverlay = defaults.showShopOverlay
         showWhileHoldingTab = defaults.showWhileHoldingTab
         showGoldLead = defaults.showGoldLead
@@ -113,13 +115,17 @@ public struct Settings: Codable, Sendable, Equatable {
     }
 
     package func isPinned(_ module: OverlayModule) -> Bool {
-        (module != .jungler || showJunglerLine) && persistentCards.contains(module)
+        isSelected(module, for: .alive)
+    }
+
+    private func sourceEnabled(_ module: OverlayModule) -> Bool {
+        (module != .jungler || showJunglerLine) && (module != .gold || showGoldLead)
     }
 
     package func isSelected(_ card: OverlayModule, for moment: OverlayMoment) -> Bool {
-        if card == .jungler && !showJunglerLine { return false }
-        if moment == .alive { return isPinned(card) }
-        return cardMoments[moment.rawValue + "." + card.rawValue] ?? moment.modules(overlayPreset).contains(card)
+        guard sourceEnabled(card) else { return false }
+        return moment.includes(card, preset: overlayPreset, pins: moment.pins(lane: persistentCards, temporary: nil),
+                               custom: cardMoments)
     }
 
     package mutating func select(_ card: OverlayModule, for moment: OverlayMoment, enabled: Bool) {
@@ -127,12 +133,15 @@ public struct Settings: Codable, Sendable, Equatable {
             if isPinned(card) != enabled { togglePin(card) }
         } else {
             if card == .jungler && enabled { showJunglerLine = true }
+            if card == .gold && enabled { showGoldLead = true }
             cardMoments[moment.rawValue + "." + card.rawValue] = enabled
         }
     }
 
     package mutating func togglePin(_ module: OverlayModule) {
-        if isPinned(module) {
+        let remove = isPinned(module)
+        if module == .spike { cardMoments["alive.spike"] = !remove }
+        if remove {
             persistentCards.remove(module)
         } else {
             persistentCards.insert(module)
@@ -253,7 +262,7 @@ public struct Settings: Codable, Sendable, Equatable {
         case tftFavorites, tftSaved, lastGameLocale, languageMode, clientItems, artEnabled, autoTFT, showGear, layoutProfile, splitMoments, hudLayouts, gearPositions, markModifiers, coachEnabled
         case schemaVersion, shortcutKeys, minimapLeft, leagueHUDSize, panelOpacity, cardMoments, skillReminder
         case pinnedCards, laneShortcuts, clickToPin, wardAllRoles
-        case gameDisplay, quickHUD, hudMenuShortcut, showShopOverlay, overlayPreset, riftOrder, aramOrder, companionDisplay
+        case gameDisplay, quickHUD, hudMenuShortcut, shopButton, showShopOverlay, overlayPreset, riftOrder, aramOrder, companionDisplay
         case highlightLaneEvents, showObjectiveTimers, buffShortcuts, pickupSeconds, heldSeconds, campSeconds
         case flashSlot
         case pinGoal, pinPace, pinTips, practiceRates, riftRails, aramRails
@@ -302,6 +311,7 @@ public struct Settings: Codable, Sendable, Equatable {
         }
         quickHUD = (try? c.decode(Bool.self, forKey: .quickHUD)) ?? true
         hudMenuShortcut = (try? c.decode(HUDMenuShortcut.self, forKey: .hudMenuShortcut)) ?? d.hudMenuShortcut
+        shopButton = try? c.decode(ShopButton.self, forKey: .shopButton)
         showShopOverlay = (try? c.decode(Bool.self, forKey: .showShopOverlay)) ?? d.showShopOverlay
         gameDisplay = (try? c.decode(String.self, forKey: .gameDisplay)) ?? ""
         overlayPreset = (try? c.decode(OverlayPreset.self, forKey: .overlayPreset)) ?? .standard

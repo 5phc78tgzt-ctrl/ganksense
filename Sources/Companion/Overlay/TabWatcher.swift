@@ -23,9 +23,19 @@ final class TabWatcher {
     private let marks = MarkRegistration()
     private(set) var held = false
     private var watchShop = false
+    private var watchShopClick = false
+    private var watchPins = false
+    private var shopMonitor: Any?
+    private var shopEnabledAt: TimeInterval = 0
     private var shop = ShopShortcut()
+    var onShopClick: ((CGPoint) -> Void)?
     var shopOpen: Bool { shop.open }
-    var onShopChange: (() -> Void)?
+    enum ShopTrigger: String {
+        case key = "Shop key"
+        case button = "Gold counter"
+        case menu = "Shop now"
+    }
+    var onShopChange: ((ShopTrigger) -> Void)?
     var onMarkLane: ((LaneMark) -> Void)?
     var onPointer: (() -> Void)?
     var onQuickCommand: ((QuickHUDShortcut.Command) -> Void)?
@@ -36,9 +46,9 @@ final class TabWatcher {
     private var quickKeys = QuickHUDShortcut()
     private var watchQuick = false
 
-    func showShop() {
+    func showShop(from trigger: ShopTrigger) {
         shop.show(now: ProcessInfo.processInfo.systemUptime)
-        onShopChange?()
+        onShopChange?(trigger)
     }
     private var watchLane = false
     private var pointerMonitor: Any?
@@ -46,17 +56,65 @@ final class TabWatcher {
     var bindings: [String: Int] = [:]
     func updateDeath(_ dead: Bool) { shop.updateDeath(dead) }
 
+    isolated deinit {
+        if let pointerMonitor { NSEvent.removeMonitor(pointerMonitor) }
+        if let shopMonitor { NSEvent.removeMonitor(shopMonitor) }
+        if let activationObserver { NSWorkspace.shared.notificationCenter.removeObserver(activationObserver) }
+        timer?.invalidate()
+    }
+
+    /// A short press can fall between two samples. Only supplement polling
+    /// when macOS already permits observation. Do not register League's key.
+    private func monitorShopKeys(_ enable: Bool) {
+        if let shopMonitor {
+            NSEvent.removeMonitor(shopMonitor)
+            self.shopMonitor = nil
+        }
+        guard enable, !simulate, CGPreflightListenEventAccess() else { return }
+        shopEnabledAt = ProcessInfo.processInfo.systemUptime
+        shopMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            MainActor.assumeIsolated {
+                guard let self, self.watchShop, !self.paused, !event.isARepeat,
+                      event.timestamp >= self.shopEnabledAt, self.quickOpen?() != true,
+                      Self.isGame(NSWorkspace.shared.frontmostApplication) else { return }
+                let key: ShopShortcut.Key
+                switch Int(event.keyCode) {
+                case kVK_Escape: key = .escape
+                case kVK_Return, kVK_ANSI_KeypadEnter: key = .enter
+                case self.bindings["Shop"] ?? kVK_ANSI_P: key = .shop
+                default: return
+                }
+                let modified = !event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty
+                let before = self.shop.open
+                self.shop.press(key, modified: modified, timestamp: event.timestamp)
+                if self.shop.open != before { self.onShopChange?(.key) }
+            }
+        }
+    }
+
     private func monitorPointer(_ enable: Bool) {
         if !enable, let pointerMonitor {
             NSEvent.removeMonitor(pointerMonitor)
             self.pointerMonitor = nil
         } else if enable && pointerMonitor == nil {
-            pointerMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown) { [weak self] _ in
+            pointerMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
                 MainActor.assumeIsolated {
-                    guard let self, self.held, !self.paused, self.quickOpen?() != true,
-                          Self.isGame(NSWorkspace.shared.frontmostApplication),
-                          self.sample().tab, !self.sample().modifier else { return }
-                    self.onPointer?()
+                    guard let self, !self.paused, self.quickOpen?() != true,
+                          event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
+                          Self.isGame(NSWorkspace.shared.frontmostApplication) else { return }
+                    let keys = self.sample()
+                    guard !keys.modifier else { return }
+                    if self.watchPins, self.held, keys.tab {
+                        self.onPointer?()
+                    } else if self.watchShopClick, !self.held, !keys.tab {
+                        // Use the event point even if the pointer has already moved.
+                        // Quartz measures y downwards from the primary display.
+                        if let point = event.cgEvent?.location, let top = NSScreen.screens.first?.frame.maxY {
+                            self.onShopClick?(CGPoint(x: point.x, y: top - point.y))
+                        } else {
+                            self.onShopClick?(NSEvent.mouseLocation)
+                        }
+                    }
                 }
             }
         }
@@ -101,7 +159,8 @@ final class TabWatcher {
     }
 
     /// starts or stops sampling. stopping drops the held state at once (reported through `onchange`).
-    func setActive(_ active: Bool, tab: Bool, buffs: Bool, shopEnabled: Bool, lane: Bool, pointer: Bool, quick: Bool,
+    func setActive(_ active: Bool, tab: Bool, buffs: Bool, shopEnabled: Bool, shopClick: Bool,
+                   lane: Bool, pointer: Bool, quick: Bool,
                    shortcut: HUDMenuShortcut) {
         watchQuick = active && quick
         if !watchQuick || self.shortcut != shortcut { quickKeys = QuickHUDShortcut() }
@@ -121,7 +180,9 @@ final class TabWatcher {
         }
         watchBuffs = active && buffs
         watchLane = active && lane
-        monitorPointer(active && tab && pointer && !simulate)
+        watchPins = active && tab && pointer
+        watchShopClick = active && shopEnabled && shopClick
+        monitorPointer((watchPins || watchShopClick) && !simulate)
         let enabled = (watchBuffs ? HUDKeys.buffs : []) + (watchLane ? HUDKeys.lane : [])
         let keys = simulate ? [] : enabled.map {
             MarkRegistration.Chord(name:$0.name,code:bindings[$0.name] ?? $0.code,
@@ -140,8 +201,11 @@ final class TabWatcher {
             }
             onUnavailable?(failures)
         }
-        watchShop = active && shopEnabled
-        if !watchShop { shop = ShopShortcut() }
+        if watchShop != (active && shopEnabled) {
+            watchShop = active && shopEnabled
+            monitorShopKeys(watchShop)
+            if !watchShop { shop = ShopShortcut() }
+        }
         if active {
             guard timer == nil else { return }
             filter.reset()
@@ -206,7 +270,7 @@ final class TabWatcher {
             shop.sample(p: down(bindings["Shop"] ?? kVK_ANSI_P), escape: down(kVK_Escape),
                         enter: down(kVK_Return) || down(kVK_ANSI_KeypadEnter),
                         modified: modified, now: ProcessInfo.processInfo.systemUptime)
-            if wasOpen != shop.open { onShopChange?() }
+            if wasOpen != shop.open { onShopChange?(.key) }
         }
         guard watchTab else { return }
         let (tabDown, modifierDown) = simulate ? simulatedSample() : sample()

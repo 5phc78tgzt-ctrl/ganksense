@@ -32,6 +32,15 @@ package struct HUDPlacement: Equatable, Codable, Sendable {
         return CGPoint(x: point.x - window.minX, y: window.maxY - point.y)
     }
 
+    package static func quickPanel(in area: CGRect, railWidth: CGFloat) -> CGRect {
+        let width = min(342, area.width)
+        let height = min(426, max(1, area.height - 32))
+        // Reserve both edges at the largest HUD scale. Keep the menu still
+        // under the pointer when a checkbox adds or removes a stack.
+        let inset = min((area.width - width) / 2, railWidth * 1.6 + 18)
+        return CGRect(x: area.maxX - width - inset, y: area.midY - height / 2, width: width, height: height)
+    }
+
     package var factor: Double { min(1.6,max(0.92,scale)) }
 
     package func origin(in area:CGRect, size:CGSize) -> CGPoint {

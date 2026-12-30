@@ -35,9 +35,7 @@ final class QuickHUDPanel {
 
     func place(in area: CGRect) {
         guard let window else { return }
-        let width = min(342, area.width)
-        let height = min(426, max(1, area.height - 32))
-        let frame = CGRect(x: max(area.minX, area.maxX - width - 18), y: area.midY - height / 2, width: width, height: height)
+        let frame = HUDPlacement.quickPanel(in: area, railWidth: LeagueTheme.moduleWidth + 2 * OverlayLayout.shadowPadding)
         if window.frame != frame { window.setFrame(frame, display: true) }
         // A full-screen game can cover a panel while AppKit still reports it as visible.
         keepAboveCards()
@@ -63,8 +61,15 @@ struct InGameSettings: View {
     let model: AppModel
     let action: (QuickHUDShortcut.Command) -> Void
 
-    @State private var section = 0
+    @State private var section: Int
     @State private var confirm = false
+
+    init(model: AppModel, initialPage: Int = 0, action: @escaping (QuickHUDShortcut.Command) -> Void) {
+        self.model = model
+        self.action = action
+        _section = State(initialValue: initialPage)
+    }
+
     var body: some View {
         VStack(spacing: 8) {
             HStack {
@@ -92,14 +97,27 @@ struct InGameSettings: View {
                         var settings = model.coordinator.settings
                         settings.togglePin(card)
                         model.coordinator.updateSettings(settings)
+                        model.overlayChoicesChanged?(card)
                     } label: {
                         Label(LocalizedStringKey(card.title), systemImage: model.coordinator.settings.isPinned(card) ? "pin.fill" : "pin")
                     }.help(card.title)
                 }
             }
+            Toggle("Show shopping tips", isOn: model.setting(\.showShopOverlay))
+            let shopEnabled = model.coordinator.settings.overlayEnabled && model.coordinator.settings.showShopOverlay
             HStack {
                 Button("Restore HUD") { action(.restore) }
-                Button("Shop now") { action(.shop) }
+                Button("Shop now") { action(.shop) }.disabled(!shopEnabled)
+            }
+            if shopEnabled {
+                HStack {
+                    Button("Set gold button…") { model.learnShopButton?() }
+                    if model.coordinator.settings.shopButton != nil {
+                        Button("Forget position") { model.setting(\.shopButton).wrappedValue = nil }
+                    }
+                }
+                Text("Then click the gold counter at the bottom of League within 8 seconds.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Button("Edit layout") { model.editingHUD = true }
             Toggle("Icons",isOn:model.setting(\.artEnabled))
@@ -118,7 +136,7 @@ struct InGameSettings: View {
             } else if section == 1 {
                 MarkerPad(model:model)
             } else if section == 2 {
-                MomentGrid(model:model)
+                InGameCardChoices(model: model)
                 Button("Edit layout") { model.editingHUD = true }
             } else {
                 Toggle("Lane shortcuts",isOn:model.setting(\.laneShortcuts))
@@ -153,5 +171,65 @@ struct InGameSettings: View {
         .padding(12).frame(maxWidth:.infinity,maxHeight:.infinity)
         .environment(\.locale,model.uiLocale)
         .environment(\.colorScheme, .dark).tint(LeagueTheme.teal)
+    }
+}
+
+/// On a narrow nonactivating panel give each card a full-width click target.
+/// Read the same settings and live decisions as the desktop matrix.
+private struct InGameCardChoices: View {
+    let model: AppModel
+    @State private var view = OverlayMoment.alive
+
+    private var current: CardDiagnostics? {
+        guard let frame = model.overlayDiagnostics.cards.first?.snapshot, !frame.preview,
+              frame.moment == view || (view == .alive && frame.moment == .start) else { return nil }
+        return frame
+    }
+
+    var body: some View {
+        let settings = model.coordinator.settings
+        let live = current
+        Picker("View", selection: $view) {
+            Text("Lane").tag(OverlayMoment.alive)
+            Text("Shop").tag(OverlayMoment.shop)
+            Text("Death").tag(OverlayMoment.dead)
+            Text("Tab").tag(OverlayMoment.tab)
+        }.pickerStyle(.segmented).labelsHidden()
+        if !settings.overlayEnabled {
+            Toggle("Show overlay", isOn: model.setting(\.overlayEnabled))
+        } else if view == .shop && !settings.showShopOverlay {
+            Toggle("Show shopping tips", isOn: model.setting(\.showShopOverlay))
+        } else if view == .tab && !settings.showWhileHoldingTab {
+            Toggle("Show while holding Tab", isOn: model.setting(\.showWhileHoldingTab))
+        }
+        ForEach(OverlayModule.allCases, id: \.self) { card in
+            let enabled = settings.isSelected(card, for: view)
+            Button {
+                var update = model.coordinator.settings
+                update.select(card, for: view, enabled: !update.isSelected(card, for: view))
+                model.coordinator.updateSettings(update)
+                if view == .alive { model.overlayChoicesChanged?(card) }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: enabled ? "checkmark.square.fill" : "square")
+                        .foregroundStyle(enabled ? LeagueTheme.teal : LeagueTheme.muted)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(LocalizedStringKey(card.title))
+                        if enabled, settings.overlayEnabled, let reason = live?.reasons[card] {
+                            Text(verbatim: model.coordinator.uiLanguage == "de" ? reason.german : reason.rawValue)
+                                .font(.caption).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(enabled ? Text("On") : Text("Off"))
+        }
+        Text("Each view has its own cards. Lane shows all selected cards with data that fit at a readable size.")
+            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 }

@@ -40,6 +40,8 @@ final class OverlayController {
     }
     private var tabHeld = false
     private var previousShop = false
+    private var learnShopUntil: TimeInterval?
+    private var shopClickArea: CGRect?
     private var frozen = false
     private var lastGoalState: GoalState?
 
@@ -75,6 +77,13 @@ final class OverlayController {
         model.clearOverlayPin = { [weak self] in
             self?.state.temporaryPin = nil
         }
+        model.overlayChoicesChanged = { [weak self] card in
+            guard let self else { return }
+            if self.state.temporaryPin == card { self.state.temporaryPin = nil }
+            self.update()
+        }
+        model.learnShopButton = { [weak self] in self?.learnShopButton() }
+        tab.onShopClick = { [weak self] point in self?.shopClick(point) }
         tab.quickOpen = { [weak self] in self?.quickHUD.isOpen == true || self?.model.editingHUD == true }
         tab.onUnavailable = { [weak self] keys in
             if self?.model.unregisteredKeys != keys { self?.model.unregisteredKeys = keys }
@@ -85,9 +94,12 @@ final class OverlayController {
         }
         tab.onPointer = { [weak self] in self?.samplePointer() }
         tab.onMarkLane = { [weak self] mark in self?.coordinator.markLane(mark); self?.model.feedback(mark.rawValue) }
-        tab.onShopChange = { [weak self] in
+        tab.onShopChange = { [weak self] trigger in
             guard let self else { return }
-            if self.tab.shopOpen { self.coordinator.scout.dismissOpening() }
+            if self.tab.shopOpen {
+                self.model.lastShop = (.now, trigger)
+                self.coordinator.scout.dismissOpening()
+            }
             self.update()
         }
         tab.onFrontmostChange = { [weak self] in
@@ -173,6 +185,7 @@ final class OverlayController {
             tab.syncFrontmost()
             if tab.gameFrontmost {
                 controls.freeze()
+                learnShopUntil = nil
                 frozen = true
                 tab.paused = true
                 for window in [panel, otherPanel] where window.isVisible { window.alphaValue = 0.55 }
@@ -209,20 +222,31 @@ final class OverlayController {
         let lane = liveVisible && settings.laneShortcuts && c.snapshot?.isHowlingAbyss == false
         let quick = settings.quickHUD && !c.tft.active
         let gameActive = running && tab.gameFrontmost && preview == .off && !c.tft.active
+        if !gameActive || !quick || !shopEnabled || model.editingHUD {
+            learnShopUntil = nil
+        } else if let end = learnShopUntil, ProcessInfo.processInfo.systemUptime >= end {
+            learnShopUntil = nil
+            model.feedback("Position not saved")
+        }
+        let watchButton = gameActive && shopEnabled && (learnShopUntil != nil || settings.shopButton != nil)
+        let gameArea = gameActive && (quick || watchButton) ? targetArea() : nil
+        // Toggling the Dock can change visibleFrame without moving the game's gold counter.
+        shopClickArea = watchButton ? gameArea?.frame : nil
         if !gameActive || !quick {
             controls.close()
             if model.editingHUD { model.editingHUD = false }
-        } else if let area = targetArea() {
+        } else if let area = gameArea {
             controls.refresh(area)
             if model.editingHUD { quickHUD.close() }
         }
         if !quick || !running || !tab.gameFrontmost || preview != .off { quickHUD.close() }
-        tab.setActive(preview == .off && running && TabGate.isActive(
+        tab.setActive(gameActive && TabGate.isActive(
             phase: c.phase, hasActiveSnapshot: TabGate.isActiveSnapshot(c.snapshot),
             gameFrontmost: tab.gameFrontmost, enabled: tabEnabled || buffs || shopEnabled || lane || pointer || quick),
-            tab: tabEnabled, buffs: buffs, shopEnabled: shopEnabled, lane: lane, pointer: pointer, quick: quick, shortcut: settings.hudMenuShortcut)
+            tab: tabEnabled, buffs: buffs, shopEnabled: shopEnabled, shopClick: watchButton,
+            lane: lane, pointer: pointer, quick: quick, shortcut: settings.hudMenuShortcut)
 
-        if quickHUD.isOpen, let area = targetArea() { quickHUD.place(in: area.visible) }
+        if quickHUD.isOpen, let area = gameArea { quickHUD.place(in: area.visible) }
         if stalled || model.popoverOpen || feed == .frozen {
             // Let existing alert deadlines expire without replaying them on recovery.
             model.overlayDiagnostics.record(.game, c.waitingForPlayer ?
@@ -280,8 +304,13 @@ final class OverlayController {
                 }
             }
             if c.suggestion == nil {
-                if c.itemCatalog == nil { content.shopping = ["Loading the item catalog"] }
-                else { content.shopping = ["No further purchase in this build"] }
+                let status = ShoppingPlan.unavailableReason(snapshot: snapshot, catalogReady: c.itemCatalog != nil)
+                content.purchaseStatus = status
+                content.shopping = [status]
+            } else if content.shopping.isEmpty, let suggestion = c.suggestion {
+                // Starting items and a recipe with every part owned can still
+                // require gold. Keep the shopping row useful in either case.
+                content.shopping = [(content.nextLabel ?? suggestion.next.name) + " · \(suggestion.costRemaining)g left"]
             }
             content.insights = MatchInsights(snapshot)
             content.liveComparison = c.liveComparison
@@ -293,7 +322,7 @@ final class OverlayController {
                 content.tip = c.liveTip
                 content.spells = snapshot.enemies.prefix(5).map(MatchRow.init).filter { !$0.spells.isEmpty }
             }
-            content.comparison = c.personalComparison
+            if settings.showGoldLead { content.comparison = c.personalComparison }
             content.guide = c.laneGuide
             content.plan = c.teamPlan
             set(\.content, content)
@@ -331,6 +360,7 @@ final class OverlayController {
             return
         }
         if command == .menu {
+            learnShopUntil = nil
             coordinator.scout.dismissOpening()
             if model.editingHUD { model.editingHUD = false; return }
             if quickHUD.isOpen { quickHUD.close() }
@@ -347,7 +377,7 @@ final class OverlayController {
         case .shop:
             guard settings.overlayEnabled, settings.showShopOverlay else { return }
             quickHUD.close()
-            tab.showShop()
+            tab.showShop(from: .menu)
             return
         }
         coordinator.updateSettings(settings)
@@ -358,6 +388,41 @@ final class OverlayController {
             update()
             displayChanged()
         }
+    }
+
+    /// Opt in by clicking the fixed gold control once. A moving shopkeeper
+    /// has no stable position or public live event, so never guess its location.
+    private func learnShopButton() {
+        guard quickHUD.isOpen, tab.gameFrontmost, !frozen, !coordinator.tft.active,
+              preview == .off, coordinator.settings.overlayEnabled, coordinator.settings.showShopOverlay,
+              coordinator.liveStatus == .connected else { return }
+        quickHUD.close()
+        learnShopUntil = ProcessInfo.processInfo.systemUptime + 8
+        model.feedback("Click your gold")
+        update()
+    }
+
+    private func shopClick(_ point: CGPoint) {
+        guard tab.gameFrontmost, !quickHUD.isOpen, !model.editingHUD, !frozen, preview == .off,
+              !coordinator.tft.active, coordinator.phase == .inGame, coordinator.liveStatus == .connected,
+              coordinator.settings.overlayEnabled, coordinator.settings.showShopOverlay,
+              let area = shopClickArea, let snapshot = coordinator.snapshot else { return }
+        var settings = coordinator.settings
+        if let until = learnShopUntil {
+            learnShopUntil = nil
+            guard ProcessInfo.processInfo.systemUptime < until,
+                  let target = ShopButton(point: point, in: area, aram: snapshot.isHowlingAbyss) else {
+                model.feedback("Position not saved")
+                update()
+                return
+            }
+            settings.shopButton = target
+            coordinator.updateSettings(settings)
+            model.feedback("Gold button saved")
+        } else {
+            guard settings.shopButton?.matches(point, in: area, aram: snapshot.isHowlingAbyss) == true else { return }
+        }
+        tab.showShop(from: .button)
     }
 
     /// Only observe the button while the game is foreground and the HUD is visible.
@@ -583,7 +648,8 @@ final class OverlayController {
         let moment = preview != .off ? previewMoment : OverlayMoment.resolve(
             tab: tabHeld, dead: game?.localPlayerDead == true,
             time: game?.gameData?.gameTime ?? 0,
-            starting: coordinator.suggestion?.reasons.contains("starting item") == true, shop: tab.shopOpen)
+            starting: coordinator.settings.isPinned(.nextBuy) &&
+                coordinator.suggestion?.reasons.contains("starting item") == true, shop: tab.shopOpen)
         let shop = preview == .off && tab.shopOpen
         let raise = OverlayVisibility.raisePanels(active: state.active, from: state.moment, to: moment,
                                                   shopChanged: shop != previousShop)
@@ -597,16 +663,15 @@ final class OverlayController {
         let gold = (moment == .tab || moment == .dead) && full
         let pinned = settings.persistentCards
         if let card = state.temporaryPin, !settings.clickToPin || !state.available(card) { state.temporaryPin = nil }
-        let hasPin = state.temporaryPin != nil || pinned.contains { state.available($0) }
-        let marked = state.content.spike != nil
+        // Decide from the new choices, even when removing the final card.
+        set(\.pinned, pinned)
         set(\.choices, settings.cardMoments)
         set(\.opacity, settings.panelOpacity)
-        if full || hasPin || marked || !alertTimers.isEmpty || !state.visibleCards.isEmpty {
+        if full || !alertTimers.isEmpty || !state.visibleCards.isEmpty {
             collapseTask?.cancel(); collapseTask = nil
             var transaction = Transaction()
             transaction.disablesAnimations = raise
             withTransaction(transaction) {
-                set(\.pinned, pinned)
                 set(\.full, full)
                 set(\.showGold, gold)
                 set(\.alerts, alertTimers)
@@ -820,9 +885,42 @@ private final class OverlayPanel: GamePanel {
 
 #if DEBUG
 extension OverlayController {
+    /// Exercise consecutive edits on one live HUD state. Separate static
+    /// screenshots cannot catch stale lane pins after switching views.
+    private func checkCardChanges(_ sample: OverlayPreview) throws {
+        let hud = OverlayState()
+        hud.content = content(from: sample)
+        hud.content.spike = nil
+        hud.content.jungler = JunglerStatus(champion: "Vi", state: .noReport)
+        var settings = AppSettings()
+        func check(_ moment: OverlayMoment, _ expected: Set<OverlayModule>) throws {
+            hud.moment = moment
+            hud.pinned = settings.persistentCards
+            hud.choices = settings.cardMoments
+            guard Set(hud.visibleCards) == expected else {
+                print("Unexpected HUD selection", moment, hud.visibleCards)
+                throw CocoaError(.fileReadCorruptFile)
+            }
+        }
+        try check(.alive, [.nextBuy, .jungler])
+        settings.select(.vision, for: .alive, enabled: true)
+        try check(.alive, [.nextBuy, .jungler, .vision])
+        settings.select(.nextBuy, for: .alive, enabled: false)
+        try check(.alive, [.jungler, .vision])
+        try check(.shop, [.shopping, .nextBuy])
+        try check(.alive, [.jungler, .vision])
+        settings.select(.nextBuy, for: .alive, enabled: true)
+        try check(.alive, [.nextBuy, .jungler, .vision])
+        settings.select(.vision, for: .alive, enabled: false)
+        settings.select(.jungler, for: .alive, enabled: false)
+        settings.select(.nextBuy, for: .alive, enabled: false)
+        try check(.alive, [])
+    }
+
     /// Render production views using bundled fixtures only. No live client or screen capture.
     func renderChecks(at directory: URL) async throws {
         guard model.isDemo, let sample = await PreviewData.overlay() else { throw CocoaError(.fileReadCorruptFile) }
+        try checkCardChanges(sample)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         for size in [CGSize(width:1440,height:900), CGSize(width:1920,height:1080),
                      CGSize(width:1512,height:982), CGSize(width:2560,height:1440), CGSize(width:3440,height:1440)] {
@@ -838,7 +936,13 @@ extension OverlayController {
                     hud.full = moment != .alive
                     hud.active = true
                     hud.pinned = OverlayModule.recommended
-                    // Exercise both the neutral and reported states in the real HUD.
+                    // Compare the default HUD with an extra lane card across all views.
+                    if color == .light {
+                        var settings = AppSettings()
+                        settings.select(.vision, for: .alive, enabled: true)
+                        hud.pinned = settings.persistentCards
+                        hud.choices = settings.cardMoments
+                    }
                     if moment == .alive, color == .light {
                         hud.content.jungler = JunglerStatus(champion: sample.jungler?.champion ?? "Vi", state: .noReport)
                     }
@@ -848,8 +952,11 @@ extension OverlayController {
                         requestedScale: max(1,size.height/900), width: LeagueTheme.moduleWidth,
                         padding: OverlayLayout.shadowPadding, scoreboard: moment == .tab, timer: false,
                         heights: hud.cardHeights, reference: hud.layoutReference, readable: true)
-                    guard !(hud.rails.main.cards + hud.rails.opposite.cards).isEmpty,
-                          moment != .alive || hud.rails.main.cards.contains(.jungler) else {
+                    let placed = Set(hud.rails.main.cards + hud.rails.opposite.cards)
+                    guard !placed.isEmpty,
+                          moment != .alive || (placed.contains(.jungler) && placed.contains(.nextBuy)
+                                               && placed.contains(.vision) == (color == .light)),
+                          moment != .shop || placed == [.shopping, .nextBuy] else {
                         throw CocoaError(.fileReadCorruptFile)
                     }
                     try capture.write(moment == .alive ? "lane" : moment.rawValue) {
@@ -866,9 +973,12 @@ extension OverlayController {
                     }
                 }
                 try capture.write("quick") {
-                    InGameSettings(model:model,action:{ _ in }).frame(width:342,height:426)
-                        .background(LeagueTheme.navyDeep).padding(18)
-                        .frame(maxWidth:.infinity,alignment:.trailing)
+                    HStack(spacing: 18) {
+                        InGameSettings(model: model, initialPage: 2, action: { _ in })
+                            .frame(width: 342, height: 426).background(LeagueTheme.navyDeep)
+                        InGameSettings(model: model, action: { _ in })
+                            .frame(width: 342, height: 426).background(LeagueTheme.navyDeep)
+                    }.padding(18).frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 try renderTFTChecks(capture)
             }

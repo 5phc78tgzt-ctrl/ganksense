@@ -28,7 +28,7 @@ Drag the gear to move it. **Edit layout** temporarily captures clicks inside the
 
 **Cards by view** in Status retains the last foreground layout for each moment in this session. Expand Tab after releasing the key. A card may be switched off, waiting for data, unsupported, beyond the card limit, out of room at readable size, or on an unavailable or covered panel. Custom positions are identified separately. macOS window visibility is a signal, not proof the game displayed the pixels. Preview layouts are marked and kept separate. Copy diagnostics includes card decisions but no player names.
 
-**Shopping cards** toggle on the standard P key while League is in front. Escape dismisses them. They time out after 20 seconds, since mouse clicks and custom shop shortcuts are invisible to the live feed. The death view takes priority and keeps shopping advice available until respawn. Try the Death and Shop previews under Status outside a match.
+**Shopping cards** toggle on the configured shop key (default P) while League is in front. You can also [set up the fixed gold counter](role-overlays.md#shop-budget-and-build-choices) or choose **Shop now**. Escape dismisses the cards. The 20-second timeout covers missed closes because the live feed has no shop-window flag. The death view takes priority and keeps shopping advice available until respawn. Try the Death and Shop previews under Status outside a match.
 
 **The League shop** has its own Item Sets tab. Applying a set in draft updates the ganksense set for that map and champion. The local purchase queue never clicks, buys, changes the shop tab or edits the client's current shopping queue.
 

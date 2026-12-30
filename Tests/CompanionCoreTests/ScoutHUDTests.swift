@@ -8,7 +8,8 @@ import Testing
         let cards = moment.cards(preset: .standard, ordered: order, pins: [.vision, .nextBuy, .jungler],
                                  available: Set(order), custom: [:], alert: false)
         #expect(cards.contains(.jungler))
-        #expect(cards.count == 2)
+        // Explicit additional lane cards participate in per-edge fitting.
+        #expect(Set(cards) == [.vision, .nextBuy, .jungler])
     }
     let shop = OverlayMoment.shop.cards(preset: .standard, ordered: order, pins: [],
                                        available: Set(order), custom: ["shop.jungler": true], alert: false)

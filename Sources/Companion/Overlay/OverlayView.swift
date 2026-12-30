@@ -22,6 +22,7 @@ struct OverlayContent: Equatable {
     /// Item value comparison for Tab and death.
     var goldLead: GoldLead?
     var shopping: [String] = []
+    var purchaseStatus: String?
     var source: String?
     var comparison: String?
     var insights: MatchInsights?
@@ -92,7 +93,11 @@ final class OverlayState {
         case .vision: return c.guide != nil && moment != .dead
         case .defense: return c.plan?.equipment.isEmpty == false
         case .goal: return c.goal != nil
-        case .nextBuy: return c.suggestion != nil
+        case .nextBuy:
+            // Explain missing inventory in lane. Avoid duplicating the same
+            // message on the components card in the shop.
+            return c.suggestion != nil || (c.purchaseStatus != nil &&
+                (moment == .alive || !moment.includes(.shopping, preset: preset, pins: momentPins, custom: choices)))
         case .shopping: return !c.shopping.isEmpty
         case .augments: return !c.augments.isEmpty
         case .damage: return c.adShare != nil || c.plan != nil
@@ -138,9 +143,7 @@ final class OverlayState {
     }
 
     var momentPins: Set<OverlayModule> {
-        var pins = moment == .alive || moment == .start ? pinned : pinned.subtracting(OverlayModule.recommended)
-        if let temporaryPin { pins.insert(temporaryPin) }
-        return pins
+        moment.pins(lane: pinned, temporary: temporaryPin)
     }
 
     var visibleCards: [OverlayModule] {
@@ -272,7 +275,8 @@ struct OverlayView: View {
             if let s = c.suggestion {
                 VStack(alignment: .leading, spacing: 4 * stack.scale) {
                     HStack {
-                        Text("Next buy").leagueLabel(scale: stack.scale, color: LeagueTheme.gold, size: 11)
+                        Text(state.moment == .shop ? "Shop · Next buy" : "Next buy")
+                            .leagueLabel(scale: stack.scale, color: LeagueTheme.gold, size: 11)
                         Spacer()
                         GameLabel(s.costRemaining == 0 ? "✓ Ready" : "\(s.costRemaining)g left")
                             .foregroundStyle(s.costRemaining == 0 ? LeagueTheme.teal : LeagueTheme.gold)
@@ -291,6 +295,15 @@ struct OverlayView: View {
                     }
                 }
                 .foregroundStyle(LeagueTheme.text)
+                .padding(8 * stack.scale)
+                .leaguePanel(scale: stack.scale)
+            } else if let status = c.purchaseStatus {
+                VStack(alignment: .leading, spacing: 4 * stack.scale) {
+                    Text("Next buy").leagueLabel(scale: stack.scale, color: LeagueTheme.gold, size: 11)
+                    GameLabel(status).font(LeagueTheme.body(12 * stack.scale)).lineLimit(2)
+                }
+                .foregroundStyle(LeagueTheme.text)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(8 * stack.scale)
                 .leaguePanel(scale: stack.scale)
             }

@@ -548,9 +548,12 @@ private struct OverlaySettings: View {
                 SettingSwitch(isOn: model.setting(\.wardAllRoles))
             }
             RowDivider()
-            SettingRow(title: "Show shopping tips on P",
-                       hint: "In League, P toggles the shopping cards for up to 20 seconds. Escape hides them. Enter in shop search leaves the card open. Mouse-only openings cannot be detected. Match the shortcut to League above.") {
+            SettingRow(title: "Show shopping tips",
+                       hint: "Match the shop key to League. Press it to toggle the cards for up to 20 seconds. Escape hides them. For mouse clicks, set the gold button in the in-game HUD menu.") {
                 SettingSwitch(isOn: model.setting(\.showShopOverlay))
+            }
+            if model.coordinator.settings.shopButton != nil {
+                Button("Forget gold button position") { model.setting(\.shopButton).wrappedValue = nil }
             }
             RowDivider()
             SettingRow(title: "Show while holding Tab",
@@ -862,6 +865,7 @@ struct CardOrder: View {
                 var settings = model.coordinator.settings
                 settings.togglePin(card)
                 model.coordinator.updateSettings(settings)
+                model.overlayChoicesChanged?(card)
             } label: {
                 Image(systemName: model.coordinator.settings.isPinned(card) ? "pin.fill" : "pin")
             }
@@ -989,12 +993,13 @@ struct MomentGrid: View {
             var s = model.coordinator.settings
             s.select(card, for: moment, enabled: enabled)
             model.coordinator.updateSettings(s)
+            if moment == .alive { model.overlayChoicesChanged?(card) }
         })
     }
 
     var body: some View {
         DisclosureGroup("Cards by moment") {
-            Text("Lane pins come first. The overlay skips unavailable cards and lower rows when space is tight.")
+            Text("Each view has its own cards. Lane shows all selected cards with data that fit at a readable size.")
                 .font(.caption).fixedSize(horizontal: false, vertical: true)
             Grid(horizontalSpacing: 8, verticalSpacing: 6) {
                 GridRow {

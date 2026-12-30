@@ -1586,22 +1586,6 @@
         }
       }
     },
-    "Show shopping tips on P": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Show shopping tips on P"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Einkaufstipps per Tastendruck"
-          }
-        }
-      }
-    },
     "Show item value": {
       "localizations": {
         "en": {
@@ -2514,22 +2498,6 @@
         }
       }
     },
-    "Lane pins come first. The overlay skips unavailable cards and lower rows when space is tight.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lane pins come first. The overlay skips unavailable cards and lower rows when space is tight."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Angeheftete Karten haben Vorrang. Unverfügbare Karten und bei Platzmangel untere Zeilen entfallen."
-          }
-        }
-      }
-    },
     "When off, the second display can still switch views on Tab.": {
       "localizations": {
         "en": {
@@ -2686,22 +2654,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Als Support erhältst du automatisch Tipps zu Wards. Prüfe vor dem Loslaufen die Karte."
-          }
-        }
-      }
-    },
-    "In League, P toggles the shopping cards for up to 20 seconds. Escape hides them. Enter in shop search leaves the card open. Mouse-only openings cannot be detected. Match the shortcut to League above.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "In League, P toggles the shopping cards for up to 20 seconds. Escape hides them. Enter in shop search leaves the card open. Mouse-only openings cannot be detected. Match the shortcut to League above."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Die Shop-Taste zeigt Einkaufskarten für bis zu 20 Sekunden. Escape blendet sie aus. Enter in der Suche lässt sie offen. Reine Mausklicks im Shop sind nicht erkennbar. Gleiche die Taste mit League ab."
           }
         }
       }
@@ -8014,6 +7966,294 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dein Plan · %@"
+          }
+        }
+      }
+    },
+    "Show shopping tips": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show shopping tips"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einkaufstipps anzeigen"
+          }
+        }
+      }
+    },
+    "Match the shop key to League. Press it to toggle the cards for up to 20 seconds. Escape hides them. For mouse clicks, set the gold button in the in-game HUD menu.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Match the shop key to League. Press it to toggle the cards for up to 20 seconds. Escape hides them. For mouse clicks, set the gold button in the in-game HUD menu."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stimme die Shop-Taste mit League ab. Ein Druck zeigt die Karten für bis zu 20 Sekunden. Ein weiterer Druck oder Escape blendet sie aus. Für Mausklicks kannst du im HUD-Menü die Goldanzeige festlegen."
+          }
+        }
+      }
+    },
+    "Each view has its own cards. Lane shows all selected cards with data that fit at a readable size.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Each view has its own cards. Lane shows all selected cards with data that fit at a readable size."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jede Ansicht hat eigene Karten. In der Lane siehst du alle ausgewählten Karten, für die Daten und ausreichend Platz vorhanden sind."
+          }
+        }
+      }
+    },
+    "Set gold button…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set gold button…"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Goldanzeige festlegen …"
+          }
+        }
+      }
+    },
+    "Forget position": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Forget position"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Position löschen"
+          }
+        }
+      }
+    },
+    "Forget gold button position": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Forget gold button position"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Position der Goldanzeige löschen"
+          }
+        }
+      }
+    },
+    "Then click the gold counter at the bottom of League within 8 seconds.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Then click the gold counter at the bottom of League within 8 seconds."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Klicke danach innerhalb von 8 Sekunden unten in League auf deinen Goldbetrag."
+          }
+        }
+      }
+    },
+    "Click your gold": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click your gold"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Goldbetrag anklicken"
+          }
+        }
+      }
+    },
+    "Gold button saved": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gold button saved"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Goldposition gespeichert"
+          }
+        }
+      }
+    },
+    "Position not saved": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Position not saved"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Position nicht gespeichert"
+          }
+        }
+      }
+    },
+    "Last shopping view request": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last shopping view request"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einkauf zuletzt angefordert"
+          }
+        }
+      }
+    },
+    "None yet": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "None yet"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noch keine"
+          }
+        }
+      }
+    },
+    "Waiting for inventory": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for inventory"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Warte auf Inventar"
+          }
+        }
+      }
+    },
+    "Shop · Next buy": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shop · Next buy"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shop · Nächster Kauf"
+          }
+        }
+      }
+    },
+    "On": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An"
+          }
+        }
+      }
+    },
+    "Shop key": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shop key"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shop-Taste"
+          }
+        }
+      }
+    },
+    "Gold counter": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gold counter"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Goldanzeige"
+          }
+        }
+      }
+    },
+    "If the key is missed, try holding it briefly or check Input Monitoring in macOS Privacy & Security. You can also use Shop now in the HUD menu.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "If the key is missed, try holding it briefly or check Input Monitoring in macOS Privacy & Security. You can also use Shop now in the HUD menu."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Halte die Taste kurz gedrückt oder prüfe in macOS unter „Datenschutz & Sicherheit“ die Eingabeüberwachung. Im HUD-Menü kannst du auch „Einkauf zeigen“ wählen."
           }
         }
       }
