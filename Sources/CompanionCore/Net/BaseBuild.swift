@@ -25,6 +25,14 @@ public struct BaseBuild: Codable, Sendable, Equatable {
         self.source = source
         self.patch = patch
     }
+
+    /// The single ARAM cache entry may have been saved with a placeholder role during champ select.
+    func forLiveRole(_ role: Role, aram: Bool) -> BaseBuild? {
+        guard aram || self.role == role else { return nil }
+        var copy = self
+        copy.role = role
+        return copy
+    }
 }
 
 /// one augment from op.gg's aram data (`tier`: lower is better).

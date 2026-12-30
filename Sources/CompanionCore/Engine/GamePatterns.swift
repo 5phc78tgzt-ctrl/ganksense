@@ -62,7 +62,7 @@ public struct GamePatterns: Sendable, Equatable {
 
     /// nil below `minGames` games with a result.
     public static func compute(records: [GameRecord]) -> GamePatterns? {
-        let recent = records.filter { !$0.isVoid && $0.win != nil }.sorted { $0.date > $1.date }.prefix(window)
+        let recent = records.filter { !$0.isVoid && $0.win != nil && $0.imported != true }.sorted { $0.date > $1.date }.prefix(window)
         guard recent.count >= minGames else { return nil }
 
         var causes: [DeathCause: Int] = [:]
