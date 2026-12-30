@@ -3,24 +3,18 @@ import SwiftUI
 import Observation
 import CompanionCore
 
-/// shows the league-style hud in a click-through, non-activating panel while a summoner's rift or howling abyss game runs.
-///
-/// visible when `phase == .ingame && snapshot?.issummonersrift == true && settings.overlayenabled`, or while a
-/// preview runs. event-driven: it re-renders only when the coordinator's observed state changes (1 hz in game)
-/// and is ordered out (no drawing) otherwise.
-///
-/// smart fade (live game): hidden by default, the panel kept ordered in at alpha 0 so showing it costs nothing.
-/// the whole hud shows for 4 s when i die, for as long as i'm dead with enough gold for the next item, and for as
-/// long as tab is held (`tabwatcher`, gated by `tabgate`); that decision is `overlayvisibility.shouldshow`.
-/// alerts (a new next item, an enemy spike, a new jungler sighting or its death) show only their own row with a
-/// countdown line and stack below each other in arrival order. the panel fades out once nothing holds it. the opacity is the panel's alpha, animated by the compositor (0.15 s;
-/// instant with reduce motion). previews always show at full opacity.
+/// Nonactivating, click-through panels. Tab, the starting purchase and death show their own
+/// card sets. Otherwise only active alerts show, with independent expiry timers.
 @MainActor
 final class OverlayController {
     private let model: AppModel
     private var coordinator: Coordinator { model.coordinator }
     private let state = OverlayState()
-    private let panel: OverlayPanel
+    private lazy var panel = OverlayPanel(state: state, opposite: false)
+    private lazy var otherPanel = OverlayPanel(state: state, opposite: true)
+    private lazy var controls = HUDControls(model:model,state:state) { [weak self] in self?.quickCommand(.menu) }
+    private var previewARAM = false
+    private var previewMoment = OverlayMoment.tab
 
     private enum Preview { case off, timed, persistent }
     private var preview: Preview = .off
@@ -29,9 +23,8 @@ final class OverlayController {
 
     private var lastNextID: Int?
     private var lastSpikeID: String?
-    private var lastDeaths: Int?
-    private var lastDeadAffordable = false
     private var lastJunglerKey: String?
+    private var lastLaneEvent: Double?
     private var alertTimers: [OverlayAlert: AlertTimer] = [:]
     private var alertTasks: [OverlayAlert: Task<Void, Never>] = [:]
     private var alertToken = 0
@@ -41,83 +34,118 @@ final class OverlayController {
         let a = ProcessInfo.processInfo.arguments
         return a.firstIndex(of: "--overlay-preview").map { $0 + 1 < a.count && a[$0 + 1] == "alerts" } ?? false
     }()
-    private var boosted = false
-    private var holdTask: Task<Void, Never>?
     private let tab = TabWatcher()
+    private lazy var quickHUD = QuickHUDPanel(model: model) { [weak self] command in
+        self?.quickCommand(command)
+    }
     private var tabHeld = false
+    private var previousShop = false
+    private var frozen = false
+    private var lastGoalState: GoalState?
 
     private var shown = false
-    private var panelAlpha: CGFloat = -1
-    private var scale: CGFloat = 1
-    private var corner: OverlayAnchor = .rightUpper
-    private var placedKey: String?
+    private var targetDisplay: CGDirectDisplayID?
+    private var orderNote = ""
     private var screenObserver: NSObjectProtocol?
+    private var spaceObserver: NSObjectProtocol?
+    private var recheck: Task<Void, Never>?
 
-    static let boostDuration: Duration = .seconds(4)
     static let previewDuration: Duration = .seconds(5)
 
     init(model: AppModel) {
         self.model = model
-        panel = OverlayPanel()
-        let host = NSHostingView(rootView: OverlayView(state: state))
-        host.sizingOptions = []
-        host.safeAreaRegions = []
-        // a plain container as the content view, the hosting view resized by autoresizing: as the content view
-        // itself, nshostingview feeds its size back into the window's content-size limits during the constraint
-        // pass, which can loop until appkit throws (seen in release builds when the overlay first appears).
-        let container = NSView(frame: panel.contentRect(forFrameRect: panel.frame))
-        host.frame = container.bounds
-        host.autoresizingMask = [.width, .height]
-        container.addSubview(host)
-        panel.contentView = container
     }
 
     func start() {
         tab.onChange = { [weak self] held in
             guard let self else { return }
             self.tabHeld = held
+            if held { self.model.lastTab = .now; self.model.feedback("Tab") }
+            self.model.companionTabHeld = held
             AppLog.app.notice("Tab \(held ? "held" : "released", privacy: .public)")
             self.refreshActive()
         }
-        tab.onFrontmostChange = { [weak self] in self?.update() }
+        tab.onQuickCommand = { [weak self] in self?.quickCommand($0) }
+        tab.onShortcutRegistration = { [weak self] key, success in
+            self?.model.unavailableHUDShortcut = success ? nil : key
+        }
+        model.clearOverlayPin = { [weak self] in
+            self?.state.temporaryPin = nil
+        }
+        tab.quickOpen = { [weak self] in self?.quickHUD.isOpen == true || self?.model.editingHUD == true }
+        tab.onUnavailable = { [weak self] keys in
+            if self?.model.unregisteredKeys != keys { self?.model.unregisteredKeys = keys }
+        }
+        tab.onMark = { [weak self] crest, action in
+            self?.coordinator.markBuff(crest,action)
+            self?.model.feedback(crest.rawValue)
+        }
+        tab.onPointer = { [weak self] in self?.samplePointer() }
+        tab.onMarkLane = { [weak self] mark in self?.coordinator.markLane(mark); self?.model.feedback(mark.rawValue) }
+        tab.onShopChange = { [weak self] in self?.update() }
+        tab.onFrontmostChange = { [weak self] in
+            guard let self else { return }
+            self.update()
+            if self.tab.gameFrontmost { self.displayChanged() }
+        }
         observe()
         screenObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.applyLayout()
-                self?.placePanel(force: true)
+                self?.displayChanged()
             }
         }
+        spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.displayChanged() }
+        }
         model.showOverlayPreview = { [weak self] in self?.showPreview(persistent: false) }
+        model.previewLayout = { [weak self] aram, moment in
+            self?.showPreview(persistent: false, aram: aram, moment: moment)
+        }
     }
 
     /// shows the overlay with static demo data at full opacity: 5 s, with a countdown (settings button) or until quit
     /// (`--overlay-preview`, always full opacity).
-    func showPreview(persistent: Bool) {
+    func showPreview(persistent: Bool, aram: Bool = false, moment: OverlayMoment = .tab) {
+        guard persistent || model.canPreviewOverlays else { return }
         previewTask?.cancel()
         previewTask = Task { [weak self] in
-            guard let data = await PreviewData.overlay(), let self, !Task.isCancelled else { return }
+            let sample = await PreviewData.overlay()
+            guard let self, !Task.isCancelled else { return }
+            guard let data = sample else {
+                self.model.overlayDiagnostics.record(.game, "Preview unavailable · Missing sample data")
+                return
+            }
+            guard persistent || self.model.canPreviewOverlays else { return }
+            self.previewARAM = aram || Self.aramDemo
+            self.previewMoment = moment
             self.previewContent = self.content(from: data)
             self.preview = persistent ? .persistent : .timed
-            self.update()
-            if self.alertsDemo { self.runAlertsDemo(); return }
-            guard !persistent else { return }
-            let end = Date().addingTimeInterval(Double(Self.previewDuration.components.seconds))
+            let end = persistent ? nil : Date().addingTimeInterval(Double(Self.previewDuration.components.seconds))
             self.state.previewEndsAt = end
             self.model.overlayPreviewEndsAt = end
             self.update()
+            if self.alertsDemo { self.runAlertsDemo(); return }
+            guard !persistent else { return }
             try? await Task.sleep(for: Self.previewDuration)
             guard !Task.isCancelled else { return }
-            self.state.previewEndsAt = nil
-            self.model.overlayPreviewEndsAt = nil
-            self.preview = .off
-            self.previewContent = nil
-            self.resetEdges()
+            self.endTimedPreview()
             self.update()
         }
     }
 
+    private func endTimedPreview() {
+        previewTask?.cancel()
+        previewTask = nil
+        state.previewEndsAt = nil
+        model.overlayPreviewEndsAt = nil
+        preview = .off
+        previewContent = nil
+        resetEdges()
+    }
 
     private func observe() {
         withObservationTracking { update() } onChange: { [weak self] in
@@ -129,85 +157,335 @@ final class OverlayController {
     private func update() {
         let c = coordinator
         let settings = c.settings
-        // `state` is written, never read, here: only coordinator properties are tracked.
-        let layoutChanged = applyLayout()
 
-        let liveVisible = c.phase == .inGame && c.snapshot?.hasLiveFeatures == true
-            && (c.snapshot?.gameData?.gameTime ?? 0) > 0 && settings.overlayEnabled
-        // hold-tab only during a running game with league in front; otherwise the timer is stopped and tab ignored.
-        tab.setActive(preview == .off && liveVisible && TabGate.isActive(
+        // Read this even while idle so a new session also cancels a preview started between polls.
+        let canPreview = model.canPreviewOverlays
+        if preview == .timed, !canPreview { endTimedPreview() }
+        let feed = OverlayVisibility.feed(phase: c.phase, status: c.liveStatus, snapshot: c.snapshot, gap: c.pollGap)
+        if feed == .frozen, shown, settings.overlayEnabled, !model.popoverOpen, preview == .off {
+            tab.syncFrontmost()
+            if tab.gameFrontmost {
+                controls.freeze()
+                frozen = true
+                tab.paused = true
+                for window in [panel, otherPanel] where window.isVisible { window.alphaValue = 0.55 }
+                model.overlayDiagnostics.record(.game, "Live data delayed · Timers paused")
+                return
+            }
+        }
+        if frozen {
+            tab.paused = false
+            frozen = false
+            for window in [panel, otherPanel] where window.isVisible { window.alphaValue = 1 }
+        }
+        tab.bindings = settings.shortcutKeys
+        tab.modifiers = settings.markModifiers
+        if let snapshot = c.snapshot { tab.updateDeath(snapshot.localPlayerDead) }
+        let running = feed == .live && !model.popoverOpen
+        let liveVisible = running && settings.overlayEnabled
+        let stalled = preview == .off && settings.overlayEnabled && feed == .stalled
+        // A game can switch to fullscreen without a fresh workspace activation notification.
+        if running { tab.syncFrontmost() }
+        let background = liveVisible && OverlayVisibility.isBackgroundGame(
+            gameFrontmost: tab.gameFrontmost, preview: preview != .off, demo: model.isDemo)
+        if background || stalled || model.popoverOpen || feed == .frozen, shown {
+            // Order out before stopping Tab. Releasing it can synchronously refresh the remaining alert rows.
+            hide()
+            set(\.active, false)
+            collapse()
+        }
+        // Sample enabled shortcuts only during a foreground game.
+        let buffs = settings.buffShortcuts && c.snapshot?.isHowlingAbyss == false && c.liveStatus == .connected
+        let shopEnabled = settings.overlayEnabled && settings.showShopOverlay
+        let tabEnabled = settings.showWhileHoldingTab && (settings.overlayEnabled || !settings.companionDisplay.isEmpty || model.manualCompanionOpen)
+        let pointer = liveVisible && settings.clickToPin
+        let lane = liveVisible && settings.laneShortcuts && c.snapshot?.isHowlingAbyss == false
+        let quick = settings.quickHUD && !c.tft.active
+        let gameActive = running && tab.gameFrontmost && preview == .off && !c.tft.active
+        if !gameActive || !quick {
+            controls.close()
+            if model.editingHUD { model.editingHUD = false }
+        } else if let area = targetArea() {
+            controls.refresh(area)
+            if model.editingHUD { quickHUD.close() }
+        }
+        if !quick || !running || !tab.gameFrontmost || preview != .off { quickHUD.close() }
+        tab.setActive(preview == .off && running && TabGate.isActive(
             phase: c.phase, hasActiveSnapshot: TabGate.isActiveSnapshot(c.snapshot),
-            gameFrontmost: tab.gameFrontmost, enabled: settings.showWhileHoldingTab))
+            gameFrontmost: tab.gameFrontmost, enabled: tabEnabled || buffs || shopEnabled || lane || pointer || quick),
+            tab: tabEnabled, buffs: buffs, shopEnabled: shopEnabled, lane: lane, pointer: pointer, quick: quick, shortcut: settings.hudMenuShortcut)
 
-        if preview != .off, let previewContent {
+        if quickHUD.isOpen, let area = targetArea() { quickHUD.place(in: area.visible) }
+        if stalled || model.popoverOpen || feed == .frozen {
+            // Let existing alert deadlines expire without replaying them on recovery.
+            model.overlayDiagnostics.record(.game, c.waitingForPlayer ?
+                "Waiting for a unique player identity" : "Waiting for live game data")
+            return
+        }
+        if preview != .off, var previewContent {
+            if !settings.showJunglerLine { previewContent.jungler = nil }
+            if !settings.showGoldLead { previewContent.goldLead = nil }
             set(\.content, previewContent)
             show(reason: "preview")
             refreshActive()
         } else if liveVisible, let snapshot = c.snapshot {
-            let content = OverlayContent(
+            var content = OverlayContent(
                 goal: c.goalProgress,
-                suggestion: c.suggestion?.quantizedForDisplay(),
+                suggestion: snapshot.localPlayerDead || tab.shopOpen ? c.suggestion : c.suggestion?.quantizedForDisplay(),
                 nextIconURL: c.suggestion.flatMap { model.itemIconURL($0.next.id) },
                 thenIconURL: c.suggestion?.then.flatMap { model.itemIconURL($0.id) },
-                adShare: c.threat.map { ($0.adShare * 100).rounded() / 100 },
-                spike: c.spikeAlerts.first,
-                jungler: c.jungler,
+                adShare: snapshot.enemies.isEmpty ? nil : c.threat.map { ($0.adShare * 100).rounded() / 100 },
+                spike: c.liveAlert,
+                jungler: c.jungleIndicator,
                 augments: snapshot.isHowlingAbyss ? c.augments : [],
                 goldLead: c.goldLead)
-            detectTriggers(snapshot: snapshot, content: content, rawSuggestion: c.suggestion)
+            content.language = c.uiLanguage
+            if !settings.artEnabled { content.nextIconURL = nil; content.thenIconURL = nil }
+            else if let j = JunglerTracker.enemyJungler(in:snapshot) {
+                content.jungleIcon = model.championIconURL(id:j.championID)
+            }
+            if let suggestion = c.suggestion, let catalog = c.itemCatalog, let me = snapshot.me {
+                content.nextLabel = c.displayItem(suggestion.next)
+                let gold = snapshot.activePlayer?.currentGold ?? 0
+                let parts = ShoppingPlan.components(target: suggestion.next.id, catalog: catalog,
+                                                    inventory: me.items.map(\.itemID))
+                if settings.artEnabled {
+                    let budget = Int(exactly:gold.rounded(.down)) ?? 0
+                    let selected = ShoppingPlan.affordable(parts,gold:budget)
+                    let purchase = suggestion.costRemaining == 0 ? [suggestion.next] : (selected.isEmpty ? parts : selected)
+                    content.partIcons = purchase.prefix(4).compactMap { model.itemIconURL($0.id) }
+                }
+                if suggestion.costRemaining == 0 { content.shopping = ["Can buy now · " + c.displayItem(suggestion.next)] }
+                else {
+                    let budget = Int(exactly: gold.rounded(.down)) ?? 0
+                    let now = ShoppingPlan.affordable(parts, gold: budget)
+                    if now.isEmpty {
+                        content.shopping = parts.prefix(3).map { c.displayItem($0) + " · " + String($0.cost) }
+                    } else {
+                        let amount = now.reduce(0) { $0 + $1.cost }
+                        content.shopping = ["Buy now: " + now.map { c.displayItem($0) }.joined(separator: " + ") + " = \(amount)g"]
+                    }
+                }
+                if let extra = suggestion.optionalComponent { content.shopping.append("Optional · " + c.displayItem(extra)) }
+                if let build = c.baseBuild {
+                    content.source = (build.source == .opgg ? "OP.GG" : "Built-in") + " · " + build.patch
+                }
+            }
+            if c.suggestion == nil {
+                if c.itemCatalog == nil { content.shopping = ["Loading the item catalog"] }
+                else { content.shopping = ["No further purchase in this build"] }
+            }
+            content.insights = MatchInsights(snapshot)
+            content.liveComparison = c.liveComparison
+            if c.liveStatus == .connected {
+                content.timers = c.buffReadings
+                content.soul = c.dragonSummary
+                if !snapshot.isHowlingAbyss, settings.clickToPin { content.pickupDuration = settings.pickupSeconds }
+                content.pace = c.livePace
+                content.tip = c.liveTip
+                content.spells = snapshot.enemies.prefix(5).map(MatchRow.init).filter { !$0.spells.isEmpty }
+            }
+            content.comparison = c.personalComparison
+            content.guide = c.laneGuide
+            content.plan = c.teamPlan
             set(\.content, content)
+            // Keep the original alert deadlines and trigger history. Returning to League must not replay old alerts.
+            guard !background else {
+                model.overlayDiagnostics.record(.game, "Hidden · League is in the background")
+                return
+            }
             show(reason: "live")
             refreshActive()
+            if !state.active && tab.gameFrontmost {
+                // A quiet period can be the only time macOS supplies usable full-screen bounds.
+                _ = targetArea()
+            }
         } else {
             hide()
             resetEdges()
+            let reason: String
+            if !settings.overlayEnabled { reason = "Disabled in Overlay settings" }
+            else if c.tft.active { reason = "TFT session · League cards are off" }
+            else if c.waitingForPlayer { reason = "Waiting for a unique player identity" }
+            else if c.phase != .inGame { reason = "Waiting for a League game" }
+            else if c.snapshot != nil { reason = "Waiting for the game clock" }
+            else if c.liveStatus == .connected { reason = "Unsupported game mode" }
+            else { reason = "Waiting for live game data" }
+            model.overlayDiagnostics.record(.game, reason)
         }
-        if shown, layoutChanged { placePanel(force: true) }
     }
 
-    /// scale and corner for the current settings and game screen. league's fullscreen switches the display mode,
-    /// so this runs again whenever the panel appears and when the screen changes. true when the layout changed.
-    @discardableResult
-    private func applyLayout() -> Bool {
-        let settings = coordinator.settings
-        let requested = settings.overlayScale
-        let area = targetArea()
-        var scale = Self.fittedScale(corner: settings.overlayCorner,
-                                     scale: CGFloat(min(max(requested, 0.6), 1.6)) * Self.screenFactor(area), area: area)
-        // hidden screenshot flag `--overlay-scale <value>`: that exact size, without touching settings or fitting
-        // it to this screen.
-        let args = CommandLine.arguments
-        if let i = args.firstIndex(of: "--overlay-scale"), i + 1 < args.count, let v = Double(args[i + 1]) {
-            scale = CGFloat(min(max(v, 0.6), 1.6))
+    private func quickCommand(_ command: QuickHUDShortcut.Command) {
+        guard tab.gameFrontmost, coordinator.settings.quickHUD, !coordinator.tft.active, preview == .off,
+              OverlayVisibility.feed(phase: coordinator.phase, status: coordinator.liveStatus,
+                                     snapshot: coordinator.snapshot) == .live else {
+            quickHUD.close()
+            return
         }
-        let changed = scale != self.scale || settings.overlayCorner != corner
-        self.scale = scale
-        corner = settings.overlayCorner
-        set(\.scale, scale)
-        set(\.alignment, Self.alignment(settings.overlayCorner))
-        return changed
+        if command == .menu {
+            if model.editingHUD { model.editingHUD = false; return }
+            if quickHUD.isOpen { quickHUD.close() }
+            else if let area = targetArea() { quickHUD.open(in: area.visible) }
+            return
+        }
+        guard quickHUD.isOpen else { return }
+        var settings = coordinator.settings
+        switch command {
+        case .menu: return
+        case .restore: settings.restoreGameHUD()
+        case .overlay: settings.overlayEnabled.toggle()
+        case .tab: settings.showWhileHoldingTab.toggle()
+        case .shop:
+            guard settings.overlayEnabled, settings.showShopOverlay else { return }
+            quickHUD.close()
+            tab.showShop()
+            return
+        }
+        coordinator.updateSettings(settings)
+        if command == .restore {
+            quickHUD.close()
+            // Match the focus change that recovers a lost full-screen surface.
+            for window in [panel, otherPanel] where window.isVisible { window.orderOut(nil) }
+            update()
+            displayChanged()
+        }
     }
 
-    /// smart fade on the window itself: the compositor animates the panel's alpha, so a fade costs no swiftui
-    /// re-rendering (a swiftui opacity spring re-rasterized every text run and gradient on every frame).
-    private func applyAlpha() {
-        let target: CGFloat = state.active ? 1 : 0
-        guard target != panelAlpha else { return }
-        panelAlpha = target
-        // league's fullscreen is its own space; re-ordering pulls the panel into whichever space is active.
-        if shown, target == 1 {
-            if applyLayout() { placePanel(force: true) }
-            panel.orderFrontRegardless()
-        }
-        if shown, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.15
-                ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                panel.animator().alphaValue = target
+    /// Only observe the button while the game is foreground and the HUD is visible.
+    /// The nonactivating panels continue to pass all clicks through to League.
+    private func samplePointer() {
+        guard shown, state.active, preview == .off, !frozen, tabHeld, state.moment == .tab,
+              coordinator.settings.clickToPin, tab.gameFrontmost else { return }
+        let mouse = NSEvent.mouseLocation
+        var surfaces: [(NSWindow,[OverlayModule])] = [(panel,state.rails.main.cards),(otherPanel,state.rails.opposite.cards)]
+        if let custom = controls.hitSurface { surfaces.append(custom) }
+        for (window, cards) in surfaces where window.isVisible && window.isOnActiveSpace {
+            guard let point = HUDPlacement.localMouse(mouse,in:window.frame) else { continue }
+            let bounds = window === panel || window === otherPanel ? state.bounds : state.freeBounds
+            guard let card = cards.first(where: { bounds[$0]?.contains(point) == true }) else { continue }
+            if card == .timers, state.moment == .tab, state.content.pickupDuration != nil,
+               let crest = Crest.allCases.first(where: { state.buffBounds[$0]?.contains(point) == true }) {
+                let dropped = state.content.timers.contains { $0.pickup && $0.label.hasPrefix(crest.rawValue) }
+                coordinator.markBuff(crest, dropped ? .collected : .dropped)
+                return
             }
-        } else {
-            panel.alphaValue = target
+            state.temporaryPin = state.temporaryPin == card ? nil : card
+            refreshActive()
+            return
         }
+    }
+
+    /// The new Space can become active before the window server reports the final game bounds.
+    private func displayChanged() {
+        recheck?.cancel()
+        guard shown else { return }
+        recheck = Task { [weak self] in
+            for delay in [0, 250, 750] {
+                if delay > 0 { try? await Task.sleep(for: .milliseconds(delay)) }
+                guard let self, !Task.isCancelled, self.shown else { return }
+                self.update()
+                self.keepHUDInFront()
+            }
+            // Fullscreen may reclaim the front surface well after a Space change.
+            // Keep checking even when there are no new game events or key presses.
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled, let self, self.shown, self.preview == .off,
+                      self.tab.gameFrontmost else { return }
+                self.tab.syncFrontmost()
+                guard self.tab.gameFrontmost else { self.update(); return }
+                self.keepHUDInFront()
+            }
+        }
+    }
+
+    private func keepHUDInFront() {
+        guard shown, state.active, !frozen, preview == .off, tab.gameFrontmost else { return }
+        let stacks = [(panel, state.rails.main), (otherPanel, state.rails.opposite)]
+        for (window, stack) in stacks where !stack.cards.isEmpty {
+            if !window.isVisible || !window.isOnActiveSpace || window.alphaValue < 0.99 {
+                refreshActive()
+                break
+            }
+            window.orderFrontRegardless()
+        }
+        quickHUD.keepAboveCards()
+    }
+
+    /// Recalculate when controls, the game display, a visibility trigger or the card set changes.
+    private func applyLayout(raise: Bool) {
+        guard shown, let area = targetArea() else { return }
+        let settings = coordinator.settings
+        let aram = preview != .off ? previewARAM : coordinator.snapshot?.isHowlingAbyss == true
+        let args = CommandLine.arguments
+        var exactScale: CGFloat?
+        if let i = args.firstIndex(of: "--overlay-scale"), i + 1 < args.count, let v = Double(args[i + 1]), v.isFinite {
+            exactScale = CGFloat(min(max(v, 0.6), 1.6))
+        }
+        var placements = aram ? settings.aramRails : settings.riftRails
+        if state.moment == .dead {
+            for card in [OverlayModule.shopping,.timers] where !state.pinned.contains(card) && state.temporaryPin != card {
+                if (placements[card.rawValue] ?? .automatic) == .automatic {
+                    placements[card.rawValue] = (settings.overlayCorner == .leftUpper) == (card == .timers) ? .main : .opposite
+                }
+            }
+        }
+        let screen = NSScreen.screens.first { GameScreen.displayID($0) == area.display }
+        let detached = preview == .off && model.coordinator.settings.quickHUD ? controls.detached(in:area) : []
+        let rails = OverlayRails(cards: state.visibleCards.filter { !detached.contains($0) },
+                                placements: placements,
+                                anchor: settings.overlayCorner, visible: area.visible,
+                                requestedScale: CGFloat(settings.overlayScale) * Self.screenFactor(area),
+                                width: LeagueTheme.moduleWidth, padding: OverlayLayout.shadowPadding,
+                                scoreboard: state.moment == .tab || state.moment == .shop || tab.shopOpen,
+                                timer: state.previewEndsAt != nil,
+                                exactScale: exactScale, heights: state.cardHeights, reference: state.layoutReference,
+                                readable: true, minimapLeft: settings.minimapLeft, hudSize: CGFloat(settings.leagueHUDSize),
+                                safeTop: screen?.safeAreaInsets.top ?? 0)
+        set(\.rails, rails)
+        let changedDisplay = targetDisplay != area.display
+        targetDisplay = area.display
+        orderNote = ""
+        place(panel, stack: rails.main, raise: raise || changedDisplay, order: area.order)
+        place(otherPanel, stack: rails.opposite, raise: raise || changedDisplay, order: area.order)
+    }
+
+    private func place(_ window: OverlayPanel, stack: OverlayRails.Stack, raise: Bool, order: GameDisplay.Order) {
+        guard !stack.frame.isEmpty else {
+            if window.isVisible { window.orderOut(nil) }
+            return
+        }
+        let moved = !window.frame.intersects(stack.frame)
+        let wrongDisplay = targetDisplay != nil && window.screen.flatMap(GameScreen.displayID) != targetDisplay
+        let position = window.isVisible ? order.position(of: window.windowNumber) : .unknown
+        let lost = position == .behind || position == .missing
+        if lost && state.active {
+            orderNote = position == .behind ? " · Retried panel behind League" : " · Retried missing panel"
+        }
+        // Rejoin the Space on both sides of a transition, including closing
+        // shop, releasing Tab and returning to lane after respawn.
+        let attach = raise && preview == .off
+        if window.isVisible && (attach || wrongDisplay || !window.isOnActiveSpace || position == .behind) {
+            window.orderOut(nil)
+        }
+        if window.frame != stack.frame { window.setFrame(stack.frame, display: false) }
+        // Keep previews at the usual level. Only raise over the full-screen shield
+        // during a foreground game. The panels never take focus or mouse events.
+        let shield = Int(CGShieldingWindowLevel())
+        let overGame = preview == .off && tab.gameFrontmost
+        let level = overGame ? GamePanel.foregroundLevel.rawValue : shield
+        let levelChanged = window.level.rawValue != level
+        if levelChanged { window.level = NSWindow.Level(rawValue: level) }
+        guard OverlayVisibility.needsFront(transition: raise || levelChanged || lost, moved: moved,
+                                            ordered: window.isVisible, activeSpace: window.isOnActiveSpace,
+                                            opaque: window.alphaValue >= 0.99,
+                                            exposed: window.occlusionState.contains(.visible)) else { return }
+        // Do not share an alpha transition between the two independent panels.
+        // A delayed fade must not turn a visible, already-pinned HUD transparent.
+        window.alphaValue = 1
+        window.orderFrontRegardless()
+        quickHUD.keepAboveCards()
+        if attach || lost { window.contentView?.needsDisplay = true }
     }
 
     /// assigns only on change, so a 1 hz tick with identical data does not re-render the hud.
@@ -215,44 +493,18 @@ final class OverlayController {
         guard state[keyPath: key] != value else { return }
         state[keyPath: key] = value
         if key == \OverlayState.active {
-            applyAlpha()
+            if !state.active {
+                for window in [panel, otherPanel] where window.isVisible { window.alphaValue = 0 }
+            }
             AppLog.app.notice("Overlay \(self.state.active ? "visible" : "hidden (alpha 0)", privacy: .public)")
         }
     }
 
-    private func detectTriggers(snapshot: LiveGameSnapshot, content: OverlayContent, rawSuggestion: BuildSuggestion?) {
-        var fire = false
-        let nextID = content.suggestion?.next.id
-        if let nextID, nextID != lastNextID { alert(.nextBuy, seconds: 4) }
-        lastNextID = nextID
-
-        let spikeID = content.spike?.id
-        if let spikeID, spikeID != lastSpikeID {
-            alert(.spike, seconds: Double(Coordinator.spikeAlertDuration.components.seconds))
-        }
-        lastSpikeID = spikeID
-
-        let me = snapshot.me
-        let deaths = me?.scores.deaths ?? 0
-        if let lastDeaths, deaths > lastDeaths { fire = true }
-        lastDeaths = deaths
-
-        let deadAffordable = (me?.isDead ?? false) && (rawSuggestion.map { $0.costRemaining <= 0 } ?? false)
-        if deadAffordable, !lastDeadAffordable { fire = true }
-        lastDeadAffordable = deadAffordable
-
-        // a fresh sighting (new place, seen just now) or the jungler's death pops the line; age ticks don't.
-        let junglerKey = content.jungler.flatMap(Self.alertKey)
-        if let junglerKey, junglerKey != lastJunglerKey { alert(.jungler, seconds: 4) }
-        if content.jungler == nil || junglerKey != nil { lastJunglerKey = junglerKey }
-
-        if fire { boost() }
-    }
-
     private func resetEdges() {
-        lastNextID = nil; lastSpikeID = nil; lastDeaths = nil; lastDeadAffordable = false; lastJunglerKey = nil
-        holdTask?.cancel(); holdTask = nil
-        boosted = false
+        lastGoalState = nil
+        state.temporaryPin = nil
+        lastLaneEvent = nil
+        lastNextID = nil; lastSpikeID = nil; lastJunglerKey = nil
         alertTasks.values.forEach { $0.cancel() }
         alertTasks = [:]; alertTimers = [:]
         collapseTask?.cancel(); collapseTask = nil
@@ -264,26 +516,76 @@ final class OverlayController {
         switch j.state {
         case .dead: "\(j.champion) dead"
         case .seen(let place, .justNow): "\(j.champion) \(place)"
-        case .seen: nil
+        case .seen, .marked, .noReport: nil
         }
     }
 
-    /// decides what is drawn and whether the panel shows. rows change with the hud's own spring while the panel
-    /// is up; when it fades out the rows stay until the fade is over, and when it fades in they are already there.
+    /// Update the layout, window order and content together, including while cards stay pinned.
     private func refreshActive() {
-        guard shown else { return }
-        let full = preview != .off ? !alertsDemo
-            : OverlayVisibility.shouldShow(tabHeld: tabHeld, boostActive: boosted, deadWithGold: lastDeadAffordable)
-        let gold = preview != .off ? !alertsDemo : tabHeld
-        if full || !alertTimers.isEmpty {
-            collapseTask?.cancel(); collapseTask = nil
-            if state.active {
-                set(\.full, full); set(\.showGold, gold); set(\.alerts, alertTimers)
-            } else {
-                var t = Transaction(); t.disablesAnimations = true
-                withTransaction(t) { set(\.full, full); set(\.showGold, gold); set(\.alerts, alertTimers) }
-                set(\.active, true)
+        guard shown, !frozen else { return }
+        defer {
+            let cards = state.visibleCards
+            let populated = [(panel, state.rails.main), (otherPanel, state.rails.opposite)].filter { !$0.1.cards.isEmpty }
+            let visible = populated.filter { window, _ in
+                window.isVisible && window.isOnActiveSpace && !window.frame.isEmpty && window.alphaValue > 0 &&
+                    (targetDisplay == nil || window.screen.flatMap(GameScreen.displayID) == targetDisplay)
             }
+            let display = visible.first?.0.screen.flatMap { NSScreen.screens.firstIndex(of: $0) }
+            let edges = visible.map { pair in
+                switch pair.1.anchor {
+                case .leftUpper: "Left"
+                case .topCenter: "Center"
+                case .rightUpper, .rightMiddle: "Right"
+                }
+            }
+            var suffix = state.active ? display.map { " · Display " + String($0 + 1) } ?? "" : ""
+            if state.active && !edges.isEmpty { suffix += " · " + edges.joined(separator: " + ") }
+            if state.active && visible.count < populated.count { suffix += " · Panel unavailable" }
+            if state.active {
+                if let stack = populated.first?.1 { suffix += String(format: " · %.2f×", Double(stack.scale)) }
+                suffix += orderNote
+            }
+            if state.active && visible.contains(where: { !$0.0.occlusionState.contains(.visible) }) {
+                suffix += " · macOS reports a covered panel"
+            }
+            model.overlayDiagnostics.record(.game, OverlayDiagnostics.game(
+                moment: state.moment, preset: state.preset, cards: cards, active: state.active,
+                onScreen: !visible.isEmpty || controls.hasVisibleCards, preview: preview != .off, tabEnabled: coordinator.settings.showWhileHoldingTab) + suffix)
+        }
+        let game = coordinator.snapshot
+        let moment = preview != .off ? previewMoment : OverlayMoment.resolve(
+            tab: tabHeld, dead: game?.localPlayerDead == true,
+            time: game?.gameData?.gameTime ?? 0,
+            starting: coordinator.suggestion?.reasons.contains("starting item") == true, shop: tab.shopOpen)
+        let shop = preview == .off && tab.shopOpen
+        let raise = OverlayVisibility.raisePanels(active: state.active, from: state.moment, to: moment,
+                                                  shopChanged: shop != previousShop)
+        previousShop = shop
+        let settings = coordinator.settings
+        set(\.moment, moment)
+        set(\.preset, settings.overlayPreset)
+        let aram = preview != .off ? previewARAM : game?.isHowlingAbyss == true
+        set(\.order, aram ? settings.aramOrder : settings.riftOrder)
+        let full = preview != .off ? !alertsDemo : moment != .alive
+        let gold = (moment == .tab || moment == .dead) && full
+        let pinned = settings.persistentCards
+        if let card = state.temporaryPin, !settings.clickToPin || !state.available(card) { state.temporaryPin = nil }
+        let hasPin = state.temporaryPin != nil || pinned.contains { state.available($0) }
+        let marked = state.content.spike != nil
+        set(\.choices, settings.cardMoments)
+        set(\.opacity, settings.panelOpacity)
+        if full || hasPin || marked || !alertTimers.isEmpty || !state.visibleCards.isEmpty {
+            collapseTask?.cancel(); collapseTask = nil
+            var transaction = Transaction()
+            transaction.disablesAnimations = raise
+            withTransaction(transaction) {
+                set(\.pinned, pinned)
+                set(\.full, full)
+                set(\.showGold, gold)
+                set(\.alerts, alertTimers)
+                applyLayout(raise: raise)
+            }
+            set(\.active, true)
         } else if state.active {
             set(\.active, false)
             collapseTask?.cancel()
@@ -298,7 +600,11 @@ final class OverlayController {
     /// empties the stack without animation (the panel is already invisible).
     private func collapse() {
         var t = Transaction(); t.disablesAnimations = true
-        withTransaction(t) { set(\.full, false); set(\.showGold, false); set(\.alerts, [:]) }
+        withTransaction(t) {
+            set(\.full, false); set(\.showGold, false); set(\.alerts, [:])
+            set(\.pinned, [])
+            set(\.rails, OverlayRails())
+        }
     }
 
     /// shows one alert row for `seconds` (restarting its countdown if it is already up).
@@ -332,55 +638,34 @@ final class OverlayController {
         }
     }
 
-    /// whole hud now, back to alerts or hidden `boostduration` after the latest trigger (unless another reason holds).
-    private func boost() {
-        boosted = true
-        refreshActive()
-        holdTask?.cancel()
-        holdTask = Task { [weak self] in
-            try? await Task.sleep(for: Self.boostDuration)
-            guard !Task.isCancelled, let self else { return }
-            self.boosted = false
-            self.refreshActive()
-        }
-    }
-
-
     private func show(reason: String) {
         guard !shown else { return }
         shown = true
-        placePanel(force: true)
-        panelAlpha = state.active ? 1 : 0
-        panel.alphaValue = panelAlpha
-        panel.orderFrontRegardless()
+        if preview == .off && tab.gameFrontmost { displayChanged() }
         AppLog.app.notice("Overlay shown (\(reason, privacy: .public))")
     }
 
     private func hide() {
         guard shown else { return }
         shown = false
+        recheck?.cancel()
+        targetDisplay = nil
         panel.orderOut(nil)
+        otherPanel.orderOut(nil)
         AppLog.app.notice("Overlay hidden")
-    }
-
-    /// sizes the panel for the tallest stack at the current scale and pins the modules to the anchor, on the
-    /// screen hosting the league game window (else the main screen).
-    private func placePanel(force: Bool) {
-        guard shown || force else { return }
-        guard let area = targetArea() else { return }
-        let frame = Self.panelFrame(corner: corner, scale: scale, area: area)
-        let key = "\(frame)"
-        guard key != placedKey || force else { return }
-        placedKey = key
-        panel.setFrame(frame, display: false)
     }
 
     /// sized for a 900 pt tall screen; taller "more space" modes and big displays scale up, so the hud keeps the
     /// same share of the screen as league's own.
-    /// previews use the primary screen so screenshots are predictable; the live overlay follows the game.
+    /// Command-line screenshots use the primary screen. Settings previews respect the selected display.
     private func targetArea() -> GameScreen.Area? {
-        if preview != .off { return NSScreen.screens.first.map(GameScreen.area(of:)) }
-        return GameScreen.current()
+        let settings = coordinator.settings
+        if preview == .persistent { return NSScreen.screens.first.map { GameScreen.area(of: $0) } }
+        if preview == .timed, let id = UInt32(settings.gameDisplay),
+           NSScreen.screens.contains(where: { GameScreen.displayID($0) == id }) {
+            return GameScreen.area(of: id)
+        }
+        return GameScreen.current(preferred: settings.gameDisplay, companion: settings.companionDisplay)
     }
 
     static func screenFactor(_ area: GameScreen.Area?) -> CGFloat {
@@ -388,47 +673,14 @@ final class OverlayController {
         return min(max(height / 900, 1), 3)
     }
 
-    /// shrinks the hud so the right-hand stack stays clear of league's tab scoreboard (its right edge sits about
-    /// 0.52 x height right of the screen centre) and ends above the
-    /// respawn portraits over the minimap (0.58 x height from the top); constants in `OverlayLayout`. other corners keep the requested scale.
-    static func fittedScale(corner: OverlayAnchor, scale k: CGFloat, area: GameScreen.Area?) -> CGFloat {
-        guard let area, corner == .rightUpper else { return k }
-        let vf = area.visible
-        let gap = vf.width / 2 - OverlayLayout.scoreboardHalfSpan * vf.height
-        let fitW = (gap - OverlayLayout.margin) / LeagueTheme.moduleWidth
-        let fitH = vf.height * (OverlayLayout.stackBottomFraction - OverlayLayout.upperTopFraction)
-            / OverlayLayout.typicalStackHeight
-        return max(min(k, fitW, fitH), 0.5)
-    }
-
-    static func panelFrame(corner: OverlayAnchor, scale k: CGFloat, area: GameScreen.Area) -> NSRect {
-        let vf = area.visible
-        let pad = OverlayLayout.shadowPadding * k
-        let width = LeagueTheme.moduleWidth * k + pad * 2
-        let height = OverlayLayout.maxContentHeight * k + pad * 2
-        let margin = OverlayLayout.margin
-        let upperTop = vf.maxY - (vf.height * OverlayLayout.upperTopFraction).rounded()
-        switch corner {
-        case .rightUpper:
-            return NSRect(x: vf.maxX - margin - width + pad, y: upperTop - height + pad, width: width, height: height)
-        case .rightMiddle:
-            return NSRect(x: vf.maxX - margin - width + pad, y: (vf.midY - height / 2).rounded(), width: width, height: height)
-        case .leftUpper:
-            return NSRect(x: vf.minX + margin - pad, y: upperTop - height + pad, width: width, height: height)
-        case .topCenter:
-            return NSRect(x: (vf.midX - width / 2).rounded(), y: vf.maxY - margin - height + pad, width: width, height: height)
-        }
-    }
-
     static func alignment(_ corner: OverlayAnchor) -> Alignment {
         switch corner {
         case .rightUpper: .topTrailing
-        case .rightMiddle: .trailing
+        case .rightMiddle: .topTrailing
         case .leftUpper: .topLeading
         case .topCenter: .top
         }
     }
-
 
     private func content(from p: OverlayPreview) -> OverlayContent {
         let dd = model.dataDragon
@@ -445,15 +697,41 @@ final class OverlayController {
                 .init(role: .top, diff: -420, isMe: false), .init(role: .jungle, diff: 610, isMe: false),
                 .init(role: .mid, diff: 350, isMe: true), .init(role: .adc, diff: 80, isMe: false),
                 .init(role: .support, diff: 620, isMe: false)]))
+        content.language = coordinator.uiLanguage
+        content.insights = MatchInsights(p.snapshot, previewDeath: previewMoment == .dead)
+        content.spells = p.spells
+        if !previewARAM {
+            content.pace = p.pace
+            content.tip = p.tip
+        }
+        if !previewARAM {
+            content.guide = LaneGuide(stance: "Play balanced", reason: "Check the wave before trading",
+                                      wards: ["Bot river brush after a safe push", "Next · bot tri-brush"],
+                                      notes: [], caution: false)
+        }
         Self.applyDebugVariant(to: &content)
-        Self.applyAramPreview(to: &content)
+        if previewARAM { Self.applyAramPreview(to: &content) }
+        else { content.timers = [.init(label: "Blue pickup", seconds: 32, pickup: true),
+                                 .init(label: "Dragon", seconds: 148, pickup: false)] }
+        if let suggestion = p.suggestion {
+            let parts = ShoppingPlan.components(target: suggestion.next.id, catalog: p.itemCatalog,
+                                                       inventory: p.snapshot.me?.items.map(\.itemID) ?? [])
+            let now = ShoppingPlan.affordable(parts, gold: content.insights?.gold ?? 0)
+            content.shopping = now.isEmpty ? parts.prefix(3).map { $0.name + " · " + String($0.cost) }
+                : ["Buy now: " + now.map(\.name).joined(separator: " + ") + " = " + String(now.reduce(0) { $0 + $1.cost }) + "g"]
+            content.source = "Sample · " + v
+        }
         return content
     }
 
     /// hidden screenshot flag `--overlay-preview aram`: the howling abyss look (no goal or jungler line, sample augments).
-    private static func applyAramPreview(to content: inout OverlayContent) {
+    private static var aramDemo: Bool {
         let args = ProcessInfo.processInfo.arguments
-        guard let i = args.firstIndex(of: "--overlay-preview"), i + 1 < args.count, args[i + 1] == "aram" else { return }
+        guard let i = args.firstIndex(of: "--overlay-preview"), i + 1 < args.count else { return false }
+        return args[i + 1] == "aram"
+    }
+
+    private static func applyAramPreview(to content: inout OverlayContent) {
         content.goal = nil
         content.jungler = nil
         content.goldLead = GoldLead(team: -860, lane: nil, roles: [])
@@ -488,24 +766,121 @@ final class OverlayController {
 }
 
 /// borderless, non-activating, click-through hud panel above the game.
-private final class OverlayPanel: NSPanel {
-    init() {
+private final class OverlayPanel: GamePanel {
+    init(state: OverlayState, opposite: Bool) {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 300, height: 400),
                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
-        // borderless and full-screen games sit above the status bar level; click-through and mostly hidden, so the top is safe.
-        level = NSWindow.Level(rawValue: Int(CGShieldingWindowLevel()))
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-        ignoresMouseEvents = true
-        hasShadow = false
-        isOpaque = false
-        backgroundColor = .clear
-        hidesOnDeactivate = false
-        isReleasedWhenClosed = false
-        isMovable = false
-        animationBehavior = .none
-        becomesKeyOnlyIfNeeded = true
+        configureGamePanel()
+        let host = NSHostingView(rootView: OverlayView(state: state, opposite: opposite))
+        host.sizingOptions = []
+        host.safeAreaRegions = []
+        // a plain container as the content view, the hosting view resized by autoresizing: as the content view
+        // itself, nshostingview feeds its size back into the window's content-size limits during the constraint
+        // pass, which can loop until appkit throws (seen in release builds when the overlay first appears).
+        let container = NSView(frame: contentRect(forFrameRect: frame))
+        host.frame = container.bounds
+        host.autoresizingMask = [.width, .height]
+        container.addSubview(host)
+        contentView = container
     }
 
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 }
+
+#if DEBUG
+extension OverlayController {
+    /// Render production views using bundled fixtures only. No live client or screen capture.
+    func renderChecks(at directory: URL) async throws {
+        guard model.isDemo, let sample = await PreviewData.overlay() else { throw CocoaError(.fileReadCorruptFile) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        for size in [CGSize(width:1440,height:900), CGSize(width:1920,height:1080),
+                     CGSize(width:1512,height:982), CGSize(width:2560,height:1440), CGSize(width:3440,height:1440)] {
+            for color in [ColorScheme.light,.dark] {
+                let capture = HUDCapture(directory: directory, size: size, color: color)
+                for moment in [OverlayMoment.alive,.shop,.dead,.tab] {
+                    previewMoment = moment
+                    let hud = OverlayState()
+                    hud.content = content(from: sample)
+                    hud.content.spike = nil
+                    hud.content.pickupDuration = 240
+                    hud.moment = moment
+                    hud.full = moment != .alive
+                    hud.active = true
+                    hud.pinned = OverlayModule.recommended
+                    hud.rails = OverlayRails(cards: hud.visibleCards,
+                        placements: moment == .dead ? ["shopping": .main, "timers": .opposite] : [:],
+                        anchor: .rightUpper, visible: CGRect(origin:.zero,size:size),
+                        requestedScale: max(1,size.height/900), width: LeagueTheme.moduleWidth,
+                        padding: OverlayLayout.shadowPadding, scoreboard: moment == .tab, timer: false,
+                        heights: hud.cardHeights, reference: hud.layoutReference, readable: true)
+                    guard !(hud.rails.main.cards + hud.rails.opposite.cards).isEmpty else {
+                        throw CocoaError(.fileReadCorruptFile)
+                    }
+                    try capture.write(moment == .alive ? "lane" : moment.rawValue) {
+                        ZStack {
+                            ForEach([false,true], id:\.self) { opposite in
+                                let frame = (opposite ? hud.rails.opposite : hud.rails.main).frame
+                                if !frame.isEmpty {
+                                    OverlayView(state: hud, opposite: opposite)
+                                        .frame(width:frame.width,height:frame.height)
+                                        .position(x:frame.midX,y:size.height-frame.midY)
+                                }
+                            }
+                        }.frame(width:size.width,height:size.height)
+                    }
+                }
+                try capture.write("quick") {
+                    InGameSettings(model:model,action:{ _ in }).frame(width:342,height:426)
+                        .background(LeagueTheme.navyDeep).padding(18)
+                        .frame(maxWidth:.infinity,alignment:.trailing)
+                }
+                try renderTFTChecks(capture)
+            }
+        }
+    }
+}
+
+@MainActor
+struct HUDCapture {
+    let directory: URL
+    let size: CGSize
+    let color: ColorScheme
+
+    func write<Content: View>(_ name: String, @ViewBuilder _ content: () -> Content) throws {
+        let view = content().frame(width:size.width,height:size.height)
+            .background(color == .dark ? Color(white:0.14) : Color(white:0.87))
+            .environment(\.colorScheme,color)
+        let image: CGImage?
+        if name == "quick" {
+            // AppKit controls need a real hosting view. Draw only our own offscreen view.
+            let host = NSHostingView(rootView:view)
+            let bounds = CGRect(origin:.zero,size:size)
+            let window = NSWindow(contentRect:bounds,styleMask:.borderless,backing:.buffered,defer:false)
+            window.isReleasedWhenClosed = false
+            window.appearance = NSAppearance(named:color == .dark ? .darkAqua : .aqua)
+            window.contentView = host
+            host.frame = bounds
+            host.layoutSubtreeIfNeeded()
+            guard let bitmap = NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:Int(size.width),
+                    pixelsHigh:Int(size.height),bitsPerSample:8,samplesPerPixel:4,hasAlpha:true,
+                    isPlanar:false,colorSpaceName:.deviceRGB,bytesPerRow:0,bitsPerPixel:0) else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            bitmap.size = size
+            host.cacheDisplay(in:bounds,to:bitmap)
+            image = bitmap.cgImage
+        } else {
+            let renderer = ImageRenderer(content:view)
+            renderer.scale = 1
+            image = renderer.cgImage
+        }
+        guard let image, image.width == Int(size.width), image.height == Int(size.height),
+              let data = NSBitmapImageRep(cgImage:image).representation(using:.png,properties:[:]) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        let suffix = "\(Int(size.width))x\(Int(size.height))-" + (color == .dark ? "dark" : "light")
+        try data.write(to: directory.appendingPathComponent(name + "-" + suffix + ".png"))
+    }
+}
+#endif

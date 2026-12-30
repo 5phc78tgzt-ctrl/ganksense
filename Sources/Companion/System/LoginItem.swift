@@ -4,6 +4,14 @@ import ServiceManagement
 enum LoginItem {
     static var isEnabled: Bool { SMAppService.mainApp.status == .enabled }
 
+    /// Called by the uninstaller while the signed bundle still exists.
+    static func unregisterForRemoval() throws {
+        let service = SMAppService.mainApp
+        if service.status == .enabled || service.status == .requiresApproval {
+            try service.unregister()
+        }
+    }
+
     /// returns the resulting state (unchanged when registration fails, e.g. outside an app bundle).
     @discardableResult
     static func set(_ on: Bool) -> Bool {
