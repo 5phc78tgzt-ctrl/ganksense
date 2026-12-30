@@ -59,6 +59,11 @@ public enum OverlayMoment: String, Sendable, Equatable {
         }
     }
 
+    package func includes(_ module: OverlayModule, preset: OverlayPreset, pins: Set<OverlayModule>,
+                          custom: [String: Bool]) -> Bool {
+        pins.contains(module) || (custom[rawValue + "." + module.rawValue] ?? modules(preset).contains(module))
+    }
+
     package func cards(preset: OverlayPreset, ordered: [OverlayModule], pins: Set<OverlayModule>,
                        available: Set<OverlayModule>, custom: [String: Bool], alert: Bool) -> [OverlayModule] {
         let cap = switch self {
@@ -66,10 +71,9 @@ public enum OverlayMoment: String, Sendable, Equatable {
         case .dead: 4
         case .tab: preset == .everything ? Int.max : 6
         }
-        let base = modules(preset)
         let order = OverlayModule.ordered(ordered).filter { available.contains($0) }
         let pinned = order.filter { pins.contains($0) }
-        let rest = order.filter { !pins.contains($0) && (custom[rawValue + "." + $0.rawValue] ?? base.contains($0)) }
+        let rest = order.filter { !pins.contains($0) && includes($0, preset: preset, pins: pins, custom: custom) }
         // A selected jungle card must survive an older saved order with more pins
         // than slots. Keep the order of the surviving cards and the moment's cap.
         let candidates = pinned + rest

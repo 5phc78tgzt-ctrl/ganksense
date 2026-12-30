@@ -28,6 +28,23 @@ public final class OverlayDiagnostics {
     public private(set) var changes = [Change]()
     public private(set) var current: [Surface: String] = [:]
 
+    package struct CardEntry {
+        package let snapshot: CardDiagnostics
+        package let date: Date
+    }
+
+    @ObservationIgnored private var recent = [CardEntry]()
+    package private(set) var cards = [CardEntry]()
+
+    /// Keep one decision per moment, separately for previews and games. Releasing Tab
+    /// or switching to Settings must not erase the last scoreboard layout.
+    package func recordCards(_ frame: CardDiagnostics) {
+        guard recent.first?.snapshot != frame else { return }
+        recent.removeAll { $0.snapshot.moment == frame.moment && $0.snapshot.preview == frame.preview }
+        recent.insert(CardEntry(snapshot: frame, date: Date()), at: 0)
+        cards = recent
+    }
+
     public init() {}
 
     public func record(_ surface: Surface, _ reason: String) {
@@ -44,7 +61,13 @@ public final class OverlayDiagnostics {
         let summary = Surface.allCases.compactMap { surface in
             current[surface].map { surface.rawValue + " · " + $0 }
         }
-        return (summary + changes.map(\.line)).joined(separator: "\n")
+        let details = cards.map { entry in
+            let rows = OverlayModule.allCases.compactMap { module in
+                entry.snapshot.reasons[module].map { module.title + " · " + $0.rawValue }
+            }
+            return entry.snapshot.title(german: false) + " · " + rows.joined(separator: ", ")
+        }
+        return (summary + details + changes.map(\.line)).joined(separator: "\n")
     }
 
     public static func game(moment: OverlayMoment, preset: OverlayPreset, cards: [OverlayModule],

@@ -25,6 +25,14 @@ struct OverlayDiagnosticsView: View {
                 else { Text("No press detected") }
             }.padding(.vertical, 8)
             RowDivider()
+            if !diagnostics.cards.isEmpty {
+                DisclosureGroup(model.coordinator.uiLanguage == "de" ? "Karten nach Ansicht" : "Cards by view") {
+                    ForEach(diagnostics.cards, id: \.date) { entry in
+                        CardDecisionList(entry: entry, german: model.coordinator.uiLanguage == "de")
+                    }
+                }.padding(.vertical, 9)
+                RowDivider()
+            }
             DisclosureGroup("Recent changes") {
                 ForEach(diagnostics.changes) { change in
                     Text(change.line)
@@ -54,5 +62,30 @@ struct OverlayDiagnosticsView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, 9)
         }
+    }
+}
+
+private struct CardDecisionList: View {
+    let entry: OverlayDiagnostics.CardEntry
+    let german: Bool
+
+    var body: some View {
+        DisclosureGroup {
+            ForEach(OverlayModule.allCases, id: \.self) { card in
+                if let reason = entry.snapshot.reasons[card] {
+                    LabeledContent {
+                        Text(verbatim: german ? reason.german : reason.rawValue)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } label: {
+                        Text(LocalizedStringKey(card.title))
+                    }.font(.caption).padding(.vertical, 2)
+                }
+            }
+        } label: {
+            HStack {
+                Text(entry.snapshot.title(german: german))
+                Text(entry.date, style: .time).foregroundStyle(.secondary)
+            }
+        }.padding(.vertical, 4)
     }
 }

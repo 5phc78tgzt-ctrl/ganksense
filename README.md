@@ -17,6 +17,8 @@ Works in Summoner's Rift games (draft, ranked, blind, quickplay, Clash), the Pra
 
 **Language** follows the League client, even when macOS uses another language. Choose Game client, Deutsch or English in Settings → General. GankSense remembers the last confirmed locale and uses English when it has no supported language. Item names can follow the client independently. Some generated lines and public catalog entries are in English.
 
+**Missing a card?** Expand **Settings → Status → Overlay activity → Cards by view** for the last decision per card in Lane, Tab, Shop and Death.
+
 Open the **display icon** in the menu bar popover for a resizable companion window. See [draft, shopping and overlay controls](docs/companion-comparison.md) and [OP.GG troubleshooting](docs/companion-comparison.md#if-opgg-appears-inactive).
 
 ## What it does

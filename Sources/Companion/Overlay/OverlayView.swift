@@ -131,12 +131,20 @@ final class OverlayState {
         return OverlayModule.layoutReference(preset: preset, pinned: pins, available: availableCards)
     }
 
-    var visibleCards: [OverlayModule] {
+    var availableCards: Set<OverlayModule> {
         var allowed = Set(OverlayModule.allCases.filter { available($0) })
         if moment == .dead && content.timers.isEmpty { allowed.remove(.timers) }
+        return allowed
+    }
+
+    var momentPins: Set<OverlayModule> {
         var pins = moment == .alive || moment == .start ? pinned : pinned.subtracting(OverlayModule.recommended)
         if let temporaryPin { pins.insert(temporaryPin) }
-        return moment.cards(preset: preset, ordered: order, pins: pins, available: allowed,
+        return pins
+    }
+
+    var visibleCards: [OverlayModule] {
+        return moment.cards(preset: preset, ordered: order, pins: momentPins, available: availableCards,
                             custom: choices, alert: content.spike != nil && moment == .alive)
     }
 

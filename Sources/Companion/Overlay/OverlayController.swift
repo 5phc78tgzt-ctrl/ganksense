@@ -44,6 +44,8 @@ final class OverlayController {
     private var lastGoalState: GoalState?
 
     private var shown = false
+    private var layoutDetached = Set<OverlayModule>()
+    private var layoutReady = false
     private var targetDisplay: CGDirectDisplayID?
     private var orderNote = ""
     private var screenObserver: NSObjectProtocol?
@@ -421,6 +423,7 @@ final class OverlayController {
 
     /// Recalculate when controls, the game display, a visibility trigger or the card set changes.
     private func applyLayout(raise: Bool) {
+        layoutReady = false
         guard shown, let area = targetArea() else { return }
         let settings = coordinator.settings
         let aram = preview != .off ? previewARAM : coordinator.snapshot?.isHowlingAbyss == true
@@ -439,6 +442,8 @@ final class OverlayController {
         }
         let screen = NSScreen.screens.first { GameScreen.displayID($0) == area.display }
         let detached = preview == .off && model.coordinator.settings.quickHUD ? controls.detached(in:area) : []
+        layoutReady = true
+        layoutDetached = detached
         let rails = OverlayRails(cards: state.visibleCards.filter { !detached.contains($0) },
                                 placements: placements,
                                 anchor: settings.overlayCorner, visible: area.visible,
@@ -555,9 +560,24 @@ final class OverlayController {
             if state.active && visible.contains(where: { !$0.0.occlusionState.contains(.visible) }) {
                 suffix += " · macOS reports a covered panel"
             }
+            let custom = preview == .off ? controls.hitSurface : nil
+            let placed = Set(visible.flatMap { $0.1.cards }).union(custom?.1 ?? [])
+            var covered = Set(visible.filter { !$0.0.occlusionState.contains(.visible) }.flatMap { $0.1.cards })
+            if let custom, !custom.0.occlusionState.contains(.visible) { covered.formUnion(custom.1) }
+            let requested = Set(OverlayModule.allCases.filter {
+                state.moment.includes($0, preset: state.preset, pins: state.momentPins, custom: state.choices)
+            })
+            let mounted = Set(populated.flatMap { $0.1.cards }).union(layoutDetached)
+            let aram = preview != .off ? previewARAM : coordinator.snapshot?.isHowlingAbyss == true
+            model.overlayDiagnostics.recordCards(CardDiagnostics(
+                moment: state.moment, preview: preview != .off, aram: aram,
+                jungleEnabled: coordinator.settings.showJunglerLine, requested: requested,
+                available: state.availableCards, selected: Set(cards),
+                mounted: layoutReady ? mounted : Set(cards), shown: layoutReady ? placed : [],
+                covered: covered, detached: layoutDetached))
             model.overlayDiagnostics.record(.game, OverlayDiagnostics.game(
-                moment: state.moment, preset: state.preset, cards: cards, active: state.active,
-                onScreen: !visible.isEmpty || controls.hasVisibleCards, preview: preview != .off, tabEnabled: coordinator.settings.showWhileHoldingTab) + suffix)
+                moment: state.moment, preset: state.preset, cards: placed.isEmpty ? cards : cards.filter { placed.contains($0) }, active: state.active,
+                onScreen: layoutReady && !placed.isEmpty, preview: preview != .off, tabEnabled: coordinator.settings.showWhileHoldingTab) + suffix)
         }
         let game = coordinator.snapshot
         let moment = preview != .off ? previewMoment : OverlayMoment.resolve(
