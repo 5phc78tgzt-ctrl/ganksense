@@ -1,4 +1,5 @@
 import AppKit
+import CompanionCore
 
 @MainActor
 protocol LeagueProcessWatching: AnyObject {
@@ -11,8 +12,6 @@ protocol LeagueProcessWatching: AnyObject {
 /// non-sendable payloads across actors); the callback fires only when the (client, game) pair changes.
 @MainActor
 final class LeagueProcessWatcher: LeagueProcessWatching {
-    nonisolated static let clientBundleID = "com.riotgames.LeagueofLegends.LeagueClient"
-    nonisolated static let gameBundleID = "com.riotgames.LeagueofLegends.GameClient"
 
     private var observers: [NSObjectProtocol] = []
     private var onChange: (@MainActor (Bool, Bool) -> Void)?
@@ -43,7 +42,7 @@ final class LeagueProcessWatcher: LeagueProcessWatching {
             switch Self.kind(bundleID: app.bundleIdentifier, executable: app.executableURL?.lastPathComponent) {
             case .client?: client = true
             case .game?: game = true
-            case nil: break
+            case .tft?, nil: break
             }
         }
         if let last, last.client == client, last.game == game { return }
@@ -51,19 +50,8 @@ final class LeagueProcessWatcher: LeagueProcessWatching {
         onChange?(client, game)
     }
 
-    enum Kind { case client, game }
-
-    /// bundle id first (league client, also matches leagueclientux helpers), executable name as a fallback.
-    nonisolated static func kind(bundleID: String?, executable: String?) -> Kind? {
-        if let id = bundleID {
-            if id == gameBundleID { return .game }
-            if id.hasPrefix(clientBundleID) { return .client }
-        }
-        switch executable {
-        case "LeagueofLegends"?: return .game
-        case "LeagueClient"?: return .client
-        default: return nil
-        }
+    nonisolated static func kind(bundleID: String?, executable: String?) -> LeagueProcess? {
+        LeagueProcess.identify(bundleID: bundleID, executable: executable)
     }
 }
 

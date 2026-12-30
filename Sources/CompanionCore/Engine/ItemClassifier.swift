@@ -7,20 +7,21 @@ public enum CounterCategory: String, CaseIterable, Sendable {
 /// classifies items by data dragon data (stats keys, tags, description keywords), with a small curated
 /// override table for anything text detection misses. unknown ids classify as empty / no damage.
 public struct ItemClassifier: Sendable {
-    public static let overrides: [String: Set<CounterCategory>] = [
-        "Black Cleaver": [.armorPen],
-        "Serpent's Fang": [.antiShield],
-        "Randuin's Omen": [.antiCrit],
-        "Mercurial Scimitar": [.tenacity],
-        "Quicksilver Sash": [.tenacity],
-        "Edge of Night": [.spellShield],
-        "Banshee's Veil": [.spellShield],
-        "Zhonya's Hourglass": [.stasis],
-        "Guardian Angel": [.stasis],
-        "Chempunk Chainsword": [.antiHeal],
-        "Thornmail": [.antiHeal],
-        "Morellonomicon": [.antiHeal],
-        "Mortal Reminder": [.antiHeal, .armorPen],
+    // SR / ARAM, Data Dragon 16.23.1. IDs also work with localized names.
+    public static let overrides: [Int: Set<CounterCategory>] = [
+        3071: [.armorPen], // Black Cleaver
+        6695: [.antiShield], // Serpent's Fang
+        3143: [.antiCrit], // Randuin's Omen
+        3139: [.tenacity], // Mercurial Scimitar
+        3140: [.tenacity], // Quicksilver Sash
+        3814: [.spellShield], // Edge of Night
+        3102: [.spellShield], // Banshee's Veil
+        3157: [.stasis], // Zhonya's Hourglass
+        3026: [.stasis], // Guardian Angel
+        6609: [.antiHeal], // Chempunk Chainsword
+        3075: [.antiHeal], // Thornmail
+        3165: [.antiHeal], // Morellonomicon
+        3033: [.antiHeal, .armorPen], // Mortal Reminder
     ]
 
     private let byID: [Int: Set<CounterCategory>]
@@ -51,10 +52,12 @@ public struct ItemClassifier: Sendable {
         let tags = Set(item.tags)
         var c: Set<CounterCategory> = []
         if text.contains("Wounds") { c.insert(.antiHeal) }
-        if tags.contains("ArmorPenetration") || text.contains("Armor Penetration") || text.contains("Lethality") {
+        // Data Dragon 16.24, SR / ARAM. Flat penetration and lethality do
+        // not counter stacking. Cleaver, Terminus and Bloodletter apply passives.
+        if [3071,3302].contains(item.id) || lower.range(of: #"%\s+armor penetration"#, options: .regularExpression) != nil {
             c.insert(.armorPen)
         }
-        if (tags.contains("MagicPenetration") || text.contains("Magic Penetration")) && !tags.contains("Boots") {
+        if [3302,8010].contains(item.id) || lower.range(of: #"%\s+magic penetration"#, options: .regularExpression) != nil {
             c.insert(.magicPen)
         }
         if (item.stats["FlatArmorMod"] ?? 0) >= 30 { c.insert(.armor) }
@@ -69,7 +72,7 @@ public struct ItemClassifier: Sendable {
         if lower.contains("damage from critical strike") { c.insert(.antiCrit) }
         if lower.contains("reduces shields") || lower.contains("shield reaver") { c.insert(.antiShield) }
         if text.contains("Lifeline") { c.insert(.lifeline) }
-        if let extra = overrides[item.name] { c.formUnion(extra) }
+        if let extra = overrides[item.id] { c.formUnion(extra) }
         return c
     }
 
@@ -83,7 +86,7 @@ public struct ItemClassifier: Sendable {
         // items whose damage stat is only in the text (e.g. sterak's bonus ad) still lean on their tags.
         if ad == 0, tags.contains("Damage") { ad = 20 }
         if ap == 0, tags.contains("SpellDamage") { ap = 20 }
-        if tags.contains("Boots") {
+        if item.isBoots {
             // boots: orientation only from their offensive tags, never from move speed.
             ad = tags.contains("AttackSpeed") ? 1 : 0
             ap = tags.contains("MagicPenetration") ? 1 : 0

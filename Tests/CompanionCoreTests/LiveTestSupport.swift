@@ -1,5 +1,8 @@
 // foundation only, never testing: see coordinatortestsupport.swift.
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 @testable import CompanionCore
 
 func loadFixtureData(_ name: String) throws -> Data {

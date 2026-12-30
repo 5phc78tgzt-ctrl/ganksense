@@ -1,4 +1,5 @@
 import AppKit
+import CompanionCore
 
 /// --render-menu-icons <dir>: writes every menu bar icon state to png contact sheets (light and dark menu bar,
 /// at 1x, 2x and 8x) for checking alignment, then quits.
@@ -20,7 +21,7 @@ enum MenuBarIconSheet {
     }
 
     private static func sheet(appearance: NSAppearance, background: NSColor, scale: CGFloat) -> NSBitmapImageRep {
-        let states: [MenuBarIcon.State] = [.asleep, .client, .inGame]
+        let states = MenuBarIcon.State.allCases
         let pad: CGFloat = 6
         let statesWidth = states.reduce(pad) { $0 + MenuBarIcon.size(for: $1).width + pad }
         let frames = MenuBarIcon.transitionFrames()
