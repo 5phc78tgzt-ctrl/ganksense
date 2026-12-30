@@ -39,6 +39,19 @@ import Testing
 }
 
 @Suite struct OverlayVisibilityTests {
+    @Test func switchingAppsHidesLiveCardsWithoutRequiringTabTracking() {
+        let focus = [true, false, false, true]
+        let hidden = focus.map { OverlayVisibility.isBackgroundGame(gameFrontmost: $0, preview: false, demo: false) }
+        #expect(hidden == [false, true, true, false])
+        #expect(!TabGate.isActive(phase: .inGame, hasActiveSnapshot: true, gameFrontmost: true, enabled: false))
+    }
+
+    @Test func explicitPreviewsAndDemoCanDrawWithoutLeagueButCannotReadTab() {
+        #expect(!OverlayVisibility.isBackgroundGame(gameFrontmost: false, preview: true, demo: false))
+        #expect(!OverlayVisibility.isBackgroundGame(gameFrontmost: false, preview: false, demo: true))
+        #expect(!TabGate.isActive(phase: .inGame, hasActiveSnapshot: true, gameFrontmost: false, enabled: true))
+    }
+
     @Test func tabGateOnlyInRunningGameWithLeagueInFront() {
         func gate(_ phase: AppPhase, snap: Bool = true, front: Bool = true, on: Bool = true) -> Bool {
             TabGate.isActive(phase: phase, hasActiveSnapshot: snap, gameFrontmost: front, enabled: on)

@@ -6,7 +6,7 @@ import CompanionCore
 /// borderless, always-dark league-style window for the post-game death review.
 ///
 /// three ways in:
-/// - live: `coordinator.pendingreview` appears (end-of-game flow, game process gone, at least one death) and the
+/// - live: `coordinator.pendingreview` appears (end-of-game flow, game process gone, score or death log) and the
 ///   window closes when it clears (lobby, champ select, queue, league exits);
 /// - manual: `reopenlatest()` from the popover's "review last game" row, which stays until closed or the next
 ///   game starts;
@@ -40,10 +40,18 @@ final class DeathReviewWindow: NSObject, NSWindowDelegate {
         present(record, animated: false)
     }
 
-    /// popover row: the most recent game with deaths, whatever the phase (except in a game).
+    /// popover row: the most recent reviewable game, whatever the phase (except in a game).
     func reopenLatest() {
         guard coordinator.phase != .inGame, let record = coordinator.latestReviewableRecord else { return }
-        if mode == .live, panel != nil, shownID == record.id { return }
+        show(record)
+    }
+
+    func show(_ record: GameRecord) {
+        guard coordinator.phase != .inGame else { return }
+        if mode == .live, let panel, shownID == record.id {
+            panel.orderFrontRegardless()
+            return
+        }
         mode = .manual
         present(record, animated: true)
     }
@@ -76,8 +84,12 @@ final class DeathReviewWindow: NSObject, NSWindowDelegate {
 
     private func present(_ record: GameRecord, animated: Bool) {
         shownID = record.id
-        let rows = DeathReviewView.rows(fitting: (targetScreen?.visibleFrame.height ?? 900) * 0.88)
-        let host = NSHostingController(rootView: DeathReviewView(record: record, patternLine: mode == .preview ? previewPatternLine : coordinator.patterns?.reviewLine, maxRows: rows) { [weak self] in self?.userClosed() })
+        let available = (targetScreen?.visibleFrame.height ?? 900) * 0.85
+        let host = NSHostingController(rootView: DeathReviewView(
+            initial: record, coordinator: mode == .preview ? nil : coordinator,
+            patternLine: mode == .preview ? previewPatternLine : coordinator.patterns?.reviewLine,
+            detailHeight: min(530, max(180, available - 265))
+        ) { [weak self] in self?.userClosed() })
         // sized once from the content; letting the hosting view drive the size can loop layout.
         host.sizingOptions = []
         let fit = host.sizeThatFits(in: NSSize(width: DeathReviewView.width, height: 4000))

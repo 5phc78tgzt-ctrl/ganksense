@@ -1,5 +1,7 @@
 # ganksense
 
+[Install or update](#install) · [Privacy](#privacy)
+
 A small macOS menu bar app for League of Legends. It helps from queue to post-game: it scouts the lobby, suggests runes and builds in champ select, shows a quiet overlay during the game and explains your deaths afterwards.
 
 Works in Summoner's Rift games (draft, ranked, blind, quickplay, Clash), the Practice Tool and ARAM. Other modes, such as Arena, are ignored.
@@ -11,6 +13,10 @@ Works in Summoner's Rift games (draft, ranked, blind, quickplay, Clash), the Pra
 </tr>
 </table>
 
+**Teamfight Tactics** is available in the same menu bar app. Open the [TFT planner](docs/teamfight-tactics.md) to compare a manually entered team, shop, economy, formation, items and augments. Pin a reference on the game screen, use a second monitor or check the last confirmed finish. Optional set data refresh and the overlay are experimental.
+
+Open the **display icon** in the menu bar popover for a resizable companion window. See [draft, shopping and overlay controls](docs/companion-comparison.md) and [OP.GG troubleshooting](docs/companion-comparison.md#if-opgg-appears-inactive).
+
 ## What it does
 
 **In the queue**
@@ -20,27 +26,47 @@ Works in Summoner's Rift games (draft, ranked, blind, quickplay, Clash), the Pra
 
 **In champ select**
 
-- **Banner above the client** with the rune page (one click applies it), the core build and summoner spells for your pick.
-- **Lane matchup** against your likely opponent, ban ideas, your own record on the champion and into that opponent, and team composition warnings.
+- **Banner above the client** with runes, items and spells. Click Apply to select the ganksense rune page, set spells and replace the ganksense item set for your champion and map. The app checks your locked pick before each write. An available matchup page can be applied even when the standard page is missing. Item-only saves have their own confirmation. Changes you make to spells during select take priority. Set your Flash key under Settings > General.
+- **Apply items** appears when a rune recommendation is unavailable, including with built-in builds. It saves only the ganksense set. In League’s shop, open **Item Sets** and select **ganksense**. The app cannot change which shop tab League opens or buy items for you.
+- **Draft steps** show up to three filtered ban ideas, up to five familiar picks with your local matchup record and likely team damage mix, then the final build and a warning if the active rune page differs. OP.GG rates show the sample size and the patch used for the build cache. Under 150 games, or five for personal records, the banner marks the sample as small. Without a sample you may see role examples. Select a revealed opponent in the companion window to compare matchup runes when available.
+- **ARAM** uses Howling Abyss builds and spells, with your bench champions’ records in the last 20 client matches. It never swaps champions.
+- **Blind pick** estimates the champion’s most played lane from OP.GG role samples, falling back to champion class. Choose another role in the full banner.
+- **Swiftplay** offers Prepare runes for each lobby pick in the menu bar. This saves two separate pages as needed. Choose each saved page in its lobby slot yourself.
 
 **On the loading screen**
 
+- **Your plan** shows the goal, starting item and matchup tip when available.
 - **Scout card** for both teams: rank and season win rate, plus flags such as likely smurf, one-trick, win or loss streak, new on the champion and duo. Ranks come from your local client. A player's champion pool loads from OP.GG only when you open their row.
 
 **During the game**
 
-The overlay is hidden by default. It appears when something important happens, while you are dead, or while you hold **Tab**. It can show:
+Pinned cards stay visible while League has focus. Both sides use one size. Death, **P** and **Tab** bring up additional cards. Automatic layout keeps the jungler on the right.
 
+- **In-game settings** open and close with **Option + Command + comma**. Use **Restore HUD** to bring back the pinned cards without leaving the match. The [shortcut guide](docs/companion-comparison.md) covers keyboard controls and the manual shopping view.
+
+- **Always visible** under **Settings → Overlay → Arrange overlay** lets you pin cards independently of Tab. The suggested pins are play style and vision, the next item and the enemy jungle line. The line stays visible even when the location is unknown. Click one visible card to keep it until you click again or its data disappears. Clicks pass through to League. Disable **Click cards to pin** to stop checking the left mouse button.
+- **[Play style and vision](docs/role-overlays.md)** considers your role, health, levels, item lead and respawns. Support gets ward timing, Control Ward buying and placement tips, and an ally to protect or a possible trade target. Check the actual map and cooldowns. Low health with Zhonya’s Hourglass in inventory can show its slot. Only you can activate it.
+- **Lane shortcuts** are optional. While playing, hold Option and press 5, 6 or 7 to mark a jungler sighting top, mid or bot. Option + S marks a missing opponent and reminds you after five seconds. Press it again on return. Option + H marks an enemy ward for a short reminder. Option + 0 clears your marks. Send any pings yourself. League can still act on these shortcuts. No player coordinates, ward visibility or lane departures are available in the live feed. Objective and takedown timestamps describe participation, never proximity.
+- **Game display** under **Settings → Overlay** follows League automatically. Choose your game monitor there if full-screen mode hides its window. Use **Settings → Status → Death** or **Shop** outside a game to check placement.
+- **Shop** shows available gold and a [budgeted shopping list](docs/role-overlays.md#shop-budget-and-build-choices). Unavailable queued items stay in your plan. Press **P** again or **Escape** to dismiss the shopping view. It times out after 20 seconds. League does not report shop visibility, so opening it with a mouse or a remapped key can be missed. While dead, the respawn view stays up independently. Disable **Show shopping tips on P** in Overlay settings to opt out.
+- **While dead**, see respawn seconds, spendable gold, CS/min, kill participation, players alive and the last confirmed killer when available. Hold **Tab** to see more. Check **Settings → Status** if nothing appears. Under **Overlay activity**, check what was visible before switching away from League or preview the death panel, Tab, ARAM, champion select or TFT pin outside a match. Try Borderless mode if fullscreen hides overlays.
+- **Live pace** on Tab compares CS, estimated gold and vision independently. Open the companion window for a minute chart with earlier games in the same role and queue. A dashed next-tier line is a projection from full-game rates when available. **Settings → Overlay → Keep pace visible in lane** keeps it on screen. Enable **Keep coaching tips visible** for a contextual reminder during play.
+- **Purchase queue** in the companion window lets you put a suggested item first and track purchases. A temporary gap in player or inventory data hides the list until the same player and match return. This is separate from applying shop sets in draft.
+- **Enemy spells** on Tab and in the companion window show equipped spells only. The client does not supply reliable enemy cast times.
+- **Second screen** is optional under **Settings → Overlay → Second display**. Select **Automatic** or a specific display. The automatic League window fits the draft and live overview without scrolling. With **Show while holding Tab** enabled, hold **Tab** in League to see both teams, spell and item loadouts, defensive tools and item value. Release Tab for the overview. This works with the game HUD turned off. The manually opened window keeps **Details** for charts and the queue. It shows champ select, live stats or a TFT plan independently of the in-game overlay, and hides if it cannot identify a separate display.
+- **Buff timers** use the game clock. Hold **Tab** and click **Red** or **Blue** when a shared buff drops. The default 4:00 window is a manual estimate. Click **Taken** after pickup. You can also use the menu bar or enable **Buff shortcuts**. [Controls and timing assumptions](docs/game-progress.md#buffs-and-objectives)
 - **Next item to buy.** The advice changes when the enemy team builds new items.
 - **Enemy damage mix** (AD or AP) and **item gold lead** by lane.
 - **Spike alerts** when an enemy completes a major item or reaches level 6, 11 or 16.
-- **Enemy jungler line**: where the jungler last showed up, from the kill feed and objectives only (never positions).
+- **Enemy jungler line** uses takedowns and objectives. Before 14 minutes, a brief gold edge highlights fresh events involving your lane partner or a nearby river objective. You can turn off **Highlight lane events**. The feed cannot show movement or predict a gank.
 - **Your goal** with live progress.
 - **ARAM augments** in ARAM games.
 
 **After the game**
 
 - **Death review.** Each death gets a likely cause, for example a jungler gank or a teamfight. Treat it as a hint, not as a fact.
+- **Review by minute** in the recap. Select a metric and a minute to inspect its measured value and available comparisons. Up to three timestamped practice suggestions focus on the largest gaps or recorded deaths. Gaps in sampling remain blank.
+- **Pace per minute** compares CS, gold earned, time crowd-controlling other champions and vision score when available. [How ranked comparisons work](docs/game-progress.md#ranked-comparisons)
 - **Your last 10 games.** Patterns across recent games, in the menu bar window.
 
 **Always**
@@ -77,13 +103,13 @@ The app is not notarized by Apple yet, so a browser download would be blocked. A
 
 To update, run the same install command again. Your settings and history are kept.
 
-To remove the app:
+To remove the app and keep your data, run this before moving the app to Trash. Supported versions unregister the login item and clear the app’s notifications. If you have an older version, check Login Items and Notifications in System Settings.
 
 ```bash
 curl -fsSL https://ganksense.app/uninstall.sh | bash
 ```
 
-To also delete your settings and game history:
+For a clean uninstall, this command also permanently deletes the current user’s settings, game history, app-created backups, saved state and caches. This data is shared across installations. It leaves downloaded installers, macOS-managed logs and permission records, and changes you applied in the League client in place.
 
 ```bash
 curl -fsSL https://ganksense.app/uninstall.sh | bash -s -- --purge
@@ -93,20 +119,38 @@ curl -fsSL https://ganksense.app/uninstall.sh | bash -s -- --purge
 
 ganksense only uses Riot's official local APIs and public static data. It does not read game memory, does not press keys or move the mouse, and has no accounts and no telemetry.
 
-- **Stored on your Mac only:** your settings and your game history (date, champion, role, result, goal result, and each death with its time and killer champion). Other players' names are never stored. Folder: `~/Library/Application Support/ganksense`
+- **Local data** in `~/Library/Application Support/ganksense` includes your settings, date, champion, role, queue, result, goals, KDA, CS, gold estimates, gold earned, crowd control, vision score, aggregate pace comparisons and rank changes. Game records can include minute samples of CS, estimated gold and vision, team champions, spells and positions, event times, deaths, killer champions, death locations and lane gold and XP differences. The app does not extract player names for storage. Your private matchup notes are saved as typed. Avoid personal details on shared Macs.
 - **Riot:** public item and champion data from `ddragon.leagueoflegends.com`.
-- **ganksense.app:** once a day the app downloads `version.json` to see if a newer version is out. The request contains no data about you or your games, though like any web request it shows your IP address. You can turn it off with "Check for updates" in Settings > General.
+- **TFT** plans stay in memory until you quit. Optional **Set data → Refresh** and **Daily until quit** download public data from CommunityDragon without sending your plan. Only the validated public set tables and download date are cached for offline use.
+- **ganksense.app** provides the latest public release information once a day. The request contains no data about you or your games, though like any web request it shows your IP address. You can turn it off with "Check for updates" in Settings > General.
 - **OP.GG** (only with "Use OP.GG builds" on): your champion, role and game mode for builds; the lane opponent for matchup tips; the ARAM augment list. When you open a player's row on the scout card, that player's Riot ID and region are sent once to load their champion pool. Nothing from OP.GG is cached under a player's name.
-- **League client:** the app reads your lobby, champ select and match history from the local client. It writes to the client only to accept a match (if auto-accept is on) and to save a rune page when you click apply.
-- **Your control:** Settings > General > Privacy has "Show in Finder" and "Delete all data".
+- **League client:** the app reads your lobby, champ select and match history from the local client. It writes to the client only to accept a match (if auto-accept is on) and to apply a rune page, spells and an item set on click. Item sets are saved as a collection. The app preserves other sets, checks for concurrent edits and verifies the result. A custom set named ganksense blocks import.
+- **Diagnostics** show recent overlay changes and provider activity in memory. Copy diagnostics includes timings, display decisions, roles, request counts and response status without player names, credentials or response bodies.
+- **Your control** in Settings → General → Privacy lets you open the data folder or delete game history, notes and caches. Deleting history keeps settings.
 
 ## Permissions
 
 ganksense needs no macOS permissions. It does not ask for Input Monitoring, Screen Recording or Accessibility. It may ask to send notifications, which is optional.
 
-- To show the overlay while you hold **Tab**, it reads only whether the Tab key is down. Nothing is recorded.
-- To place the overlay and the champ select banner, it reads only the position of the League windows, never their contents or titles.
+- During a supported game with League in front, the HUD and companion share a Tab and modifier check when enabled. When enabled, card pinning checks the pointer and left button over the HUD, and lane shortcuts check Option plus 5–7, S, H or 0. The shop shortcut checks P, Escape and Enter to handle toggling, dismissal and chat. Optional buff shortcuts also check the number keys 1–4 while Option is held. In-game settings check Option + Command + comma and, while open, the same modifiers plus 1–4. No keystrokes are stored or sent to the game.
+- To place the overlay and the champ select banner, it checks window bounds and stacking order for League and GankSense. It uses no screen images or window titles.
 
 ## Legal
 
 ganksense isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. League of Legends and Riot Games are trademarks or registered trademarks of Riot Games, Inc.
+
+## Building and downloading macOS packages
+
+Run `./scripts/package.sh` followed by `./scripts/dmg.sh` on an Apple Silicon Mac with Xcode 26.
+The disk image and the existing installer ZIP contain the same ad hoc signed app.
+They are not notarized. Gatekeeper may block opening a browser download.
+
+In GitHub Actions, open a successful **macOS packages** run and download
+**ganksense-macos-arm64** under Artifacts. Extract it and run
+`shasum -a 256 -c ganksense.dmg.sha256 ganksense.zip.sha256` in the extracted directory.
+Only tagged builds pin an exact release URL in the installer. Use the website installer for updates.
+
+Push a tag matching the version in `Resources/Info.plist` (for example `v0.2.1` or
+`v0.2.1-preview.2`) to stage a draft GitHub release after the macOS tests and packaging
+succeed. Check the files before publishing. Branch, manual and pull request builds only
+upload artifacts. This workflow does not update the website or its version feed.

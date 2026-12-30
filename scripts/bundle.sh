@@ -9,8 +9,10 @@ CFG="${1:-debug}"
 APP=dist/ganksense.app
 [ -n "${GANKSENSE_NESTED:-}" ] || header "bundle" "$CFG"
 
-run "Compiling ($CFG)" swift build -c "$CFG"
-BIN_DIR="$(swift build -c "$CFG" --show-bin-path)"
+build=(swift build -c "$CFG")
+if [ -n "${GANKSENSE_ARCH:-}" ]; then build+=(--arch "$GANKSENSE_ARCH"); fi
+run "Compiling ($CFG)" "${build[@]}"
+BIN_DIR="$("${build[@]}" --show-bin-path)"
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"

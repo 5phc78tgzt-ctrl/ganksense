@@ -93,7 +93,7 @@ private struct ScoutRow: View {
                                 .foregroundStyle(Palette.accent)
                         }
                         Spacer(minLength: 6)
-                        Text(player.rank?.label ?? "Rank unknown")
+                        Text(player.rank?.label ?? (coordinator.scout.loadingRanks ? "Looking up rank…" : "Rank unknown"))
                             .font(.caption.weight(.medium))
                             .monospacedDigit()
                             .foregroundStyle(player.rank?.isRanked == true ? Color.primary : Palette.secondaryText)

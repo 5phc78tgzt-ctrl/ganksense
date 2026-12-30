@@ -27,7 +27,27 @@ extension LCUClient {
         guard !safe.isEmpty,
               let (data, status) = try? await get("/lol-match-history/v1/products/lol/\(safe)/matches?begIndex=0&endIndex=19"),
               (200..<300).contains(status) else { return nil }
-        return Self.decodeMatches(data, puuid: safe)
+        return Self.scoutSamples(data, puuid: safe)
+    }
+
+    static func scoutSamples(_ data: Data, puuid: String) -> [MatchSummary] {
+        let summaries = decodeMatches(data, puuid: puuid)
+        guard !puuid.isEmpty, let list = object(data)?["games"] as? Object,
+              let matches = list["games"] as? [Object] else { return summaries }
+        var samples = [Int: (Role, Scoreline)]()
+        for match in matches {
+            guard let id = match["gameId"] as? Int, match["queueId"] as? Int == 420,
+                  let player = currentPlayer(match, puuid: puuid, summonerID: nil),
+                  let role = role(of: player), let stats = player["stats"] as? Object,
+                  let score = scoreline(stats) else { continue }
+            samples[id] = (role, score)
+        }
+        return summaries.map { summary in
+            var value = summary
+            value.sampleRole = samples[summary.gameId]?.0
+            value.sampleScore = samples[summary.gameId]?.1
+            return value
+        }
     }
 
     private func myPuuid() async -> String? {
