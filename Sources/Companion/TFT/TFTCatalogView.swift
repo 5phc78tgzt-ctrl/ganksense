@@ -50,18 +50,16 @@ struct TFTCatalogView: View {
                 if reference.refreshing { ProgressView().controlSize(.small) }
                 Button("Refresh") { reference.refresh() }
                     .disabled(reference.refreshing)
-                Toggle("Daily until quit", isOn: Binding(get: { reference.daily }, set: { reference.setDaily($0) }))
-                    .toggleStyle(.switch).controlSize(.small)
             }
             if let catalog = reference.catalog, !catalog.itemArtwork.isEmpty || catalog.units.contains(where: { $0.portrait != nil }) {
                 HStack {
-                    Button("Load item art and portraits") { reference.artwork.load(catalog) }
+                    Button("Retry images") { reference.artwork.load(catalog) }
                         .disabled(reference.refreshing || reference.artwork.loading)
                     if reference.artwork.loading { ProgressView().controlSize(.small) }
                     if reference.artwork.attempted || reference.artwork.loading {
-                        Text("\(reference.artwork.images.count) of \(catalog.itemArtwork.count + catalog.units.filter { $0.portrait != nil }.count) images · Offline symbols fill gaps")
+                        Text("\(reference.artwork.images.count) of \(catalog.itemArtwork.count + catalog.otherArtwork.count + catalog.units.filter { $0.portrait != nil }.count) images · Offline symbols fill gaps")
                     } else {
-                        Text("Fetch the full set of item images from CommunityDragon until quit.")
+                        Text("Images are cached by set and catalog revision.")
                     }
                 }.font(.caption)
             }
@@ -129,6 +127,7 @@ struct TFTCatalogView: View {
                     let recipe = item.ingredients.joined(separator: " + ")
                     HStack(spacing: 12) {
                         TFTItemIcon(name: item.name, size: 32)
+                        TFTStrip(names:item.ingredients)
                         entry(item.name, recipe)
                         if !recipe.isEmpty, let pin = TFTReferenceNote.pinText("\(item.name) = \(recipe)") {
                             Button { reference.setPin(pin, source: .catalog) } label: { Image(systemName: "pin") }
@@ -146,6 +145,7 @@ struct TFTCatalogView: View {
             else {
                 List(augments) { augment in
                     HStack(spacing: 12) {
+                        TFTBadgeImage(key:"augment:" + augment.id)
                         if let tier = augment.tier { Text("Tier " + String(tier)) }
                         entry(augment.name, augment.detail ?? "")
                         addButton(augment.name, to: .augments)

@@ -59,6 +59,14 @@ public struct TFTCatalog: Equatable, Codable, Sendable {
     }
     var sourceModified: Date?
     var iconPaths: [String: String]?
+    var extraIcons: [String:String]?
+    package var otherArtwork: [String:URL] {
+        guard let extraIcons, extraIcons.count <= 2500 else { return [:] }
+        return extraIcons.compactMapValues { TFTItemArt.url(for:$0) }
+    }
+    package var imageRevision:String {
+        "\(sourceSet ?? 0)-\(Int(sourceModified?.timeIntervalSince1970 ?? 0))"
+    }
 
     /// Revalidate the cached public paths and bound the batch independently of the feed.
     package var itemArtwork: [String: URL] {
@@ -190,13 +198,23 @@ public struct TFTCatalog: Equatable, Codable, Sendable {
             sourceModified = formatter.date(from: modified)
             if let date = sourceModified { version += " · " + date.ISO8601Format().prefix(10) }
         }
-        let relevantNames = Set(items.map { TFTItemArt.key($0.name) } + TFTComponent.allCases.map { TFTItemArt.key($0.name) })
+        var extras = [String:String]()
+        for row in traits {
+            if let name = label(row["name"]), let path = row["icon"] as? String, TFTItemArt.url(for:path) != nil {
+                extras["trait:" + name] = path
+            }
+        }
+        for augment in augments {
+            if let path = index[augment.id]?["icon"] as? String, TFTItemArt.url(for:path) != nil {
+                extras["augment:" + augment.id] = path
+            }
+        }
         var icons = [String: String]()
         for id in Set(itemIDs).sorted() {
             guard let row = index[id], let name = label(row["name"]), let path = row["icon"] as? String,
                   TFTItemArt.url(for: path) != nil else { continue }
             let key = TFTItemArt.key(name)
-            if relevantNames.contains(key), icons[key] == nil { icons[key] = path }
+            if icons[key] == nil, icons.count < 210 { icons[key] = path }
         }
         let allowed = Set(itemIDs)
         return TFTCatalog(version: version, units: units.sorted { $0.name < $1.name },
@@ -204,7 +222,7 @@ public struct TFTCatalog: Equatable, Codable, Sendable {
                           augments: augments.sorted { $0.name < $1.name },
                           sourceSet: latest, traitNames: traitNames, thresholds: levels,
                           itemNames: index.filter { allowed.contains($0.key) }.compactMapValues { label($0["name"]) },
-                          sourceModified: sourceModified, iconPaths: icons.isEmpty ? nil : icons)
+                          sourceModified: sourceModified, iconPaths: icons.isEmpty ? nil : icons, extraIcons:extras.isEmpty ? nil : extras)
     }
 
     private static func number(_ raw: Any?) -> Int? {

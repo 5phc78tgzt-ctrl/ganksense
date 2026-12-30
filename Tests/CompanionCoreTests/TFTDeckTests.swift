@@ -105,3 +105,41 @@ private let fixture = """
     #expect(deck.units.count == 3 && Set(deck.units.map(\.id)).count == 3)
     #expect(deck.traits.contains("K/DA 1/3"))
 }
+
+@Test func filterTFTByMultipleUnitsAndActiveTraits() throws {
+    let c = try #require(TFTCatalog.bundled)
+    let decks = try TFTDeck.decode(fixture,catalog:c)
+    var query = TFTPreferences()
+    query.required = ["DA_19_Ahri","DA_AkaliKDA19"]
+    #expect(query.matches(decks,catalog:c).count == 1)
+    query.excluded = ["DA_Jax19"]
+    #expect(query.matches(decks,catalog:c).isEmpty)
+    query.excluded = []
+    query.traits = ["Bodyguard","K/DA"]
+    let custom = try #require(query.example(catalog:c))
+    #expect(custom.isExample)
+    #expect(Set(custom.units.map(\.unit.id)).isSuperset(of:query.required))
+    #expect(custom.core.first { $0.unit.id == "DA_19_Ahri" }?.items.contains("Infinity Edge") == false)
+    #expect(custom.units.contains { $0.unit.traits.contains("Bodyguard") })
+    #expect(custom.units.count <= query.slots)
+    #expect(custom.units.count == Set(custom.units.map(\.unit.id)).count)
+    query.required.insert("not-in-catalog")
+    #expect(query.example(catalog:c) == nil)
+}
+
+@Test func validCatalogArtIncludesNonRecipeItems() throws {
+    var c = try #require(TFTCatalog.bundled)
+    c.iconPaths = ["test":"TFT/Plugins/some/items/test.tex"]
+    c.extraIcons = ["trait:abc":"TFT/Plugins/some/traits/a.tex","invalid":"../test.png"]
+    #expect(c.otherArtwork["trait:abc"] != nil)
+    #expect(c.otherArtwork["invalid"] == nil)
+}
+
+@Test func supportItemsPrioritizeTeamUtility() throws {
+    let c = try #require(TFTCatalog.bundled)
+    let unit = try #require(c.units.first)
+    let support = TFTPreferences.items(unit,catalog:c,role:"Support")
+    let tank = TFTPreferences.items(unit,catalog:c,role:"Tank")
+    #expect(!support.isEmpty && support.first?.name != tank.first?.name)
+    #expect(support.allSatisfy { c.items.contains($0) })
+}

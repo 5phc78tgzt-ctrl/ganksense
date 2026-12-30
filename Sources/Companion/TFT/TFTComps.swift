@@ -9,7 +9,7 @@ final class TFTBook {
     var alternatives = [String:[String]]()
     var carriers = [String]()
     var cells = [String]()
-    var favorites = Set<String>()
+    var filters = TFTPreferences()
     var page = 0
     var loading = false
     var message = ""
@@ -38,7 +38,7 @@ final class TFTBook {
     func reset() {
         stop()
         decks = []
-        favorites = []
+        filters = TFTPreferences()
         select(nil)
         message = ""
     }
@@ -110,7 +110,7 @@ final class TFTBook {
                 guard valid() else { return }
                 guard let response else { message = "No matching decks returned. Check Set data and retry."; return }
                 decks = response
-                if let selected, !decks.contains(selected) { select(nil) }
+                if let selected, !selected.isExample, !decks.contains(selected) { select(nil) }
             }
         }
     }
@@ -143,11 +143,21 @@ struct TFTDeckRow: View {
             Text(deck.tier).font(.title2.bold()).frame(minWidth:32).foregroundStyle(.teal)
             VStack(alignment:.leading,spacing:4) {
                 Text(deck.name).font(.headline)
-                Text("Avg. \(deck.average, specifier:"%.2f")  ·  \(deck.sample) games  ·  \(deck.patch)").font(.callout)
-                if deck.small { Label("Small sample",systemImage:"exclamationmark.triangle").font(.caption).foregroundStyle(.orange) }
+                if deck.isExample {
+                    Text("Local example · no placement data").font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Text("Avg. \(deck.average, specifier:"%.2f")  ·  \(deck.sample) games  ·  \(deck.patch)").font(.callout)
+                    if deck.small { Label("Small sample",systemImage:"exclamationmark.triangle").font(.caption).foregroundStyle(.orange) }
+                }
             }
             Spacer()
-            ForEach(deck.core.prefix(5)) { member in TFTPortrait(unit:member.unit) }
+            ForEach(deck.core.prefix(4)) { member in
+                VStack(spacing:2) {
+                    TFTPortrait(unit:member.unit)
+                    Text(String(repeating:"★",count:member.stars)).font(.caption2).foregroundStyle(.orange)
+                    TFTStrip(names:member.items,size:15)
+                }
+            }
         }.padding(12).background(.quaternary.opacity(0.5),in:RoundedRectangle(cornerRadius:12))
     }
 }
@@ -157,10 +167,30 @@ struct TFTCompsView: View {
     @State private var tier = ""
     @State private var search = ""
     @State private var favorites = false
+    @State private var expanded = false
+    private func favoriteKey(_ deck:TFTDeck) -> String {
+        String(model.tftReference.catalog?.sourceSet ?? 0) + "/" + deck.id
+    }
+    private func choose(_ deck:TFTDeck) {
+        let ref = model.tftReference
+        guard !ref.locked else { return }
+        book.select(deck)
+        ref.enabled = true
+        if !deck.isExample, model.coordinator.settings.useOPGG { book.fetch(model,details:deck) }
+    }
+    private var exact:[TFTDeck] {
+        guard let c = model.tftReference.catalog else { return [] }
+        return book.filters.matches(book.decks,catalog:c)
+    }
+    private var choices:[TFTDeck] {
+        if !exact.isEmpty { return exact }
+        guard let c = model.tftReference.catalog else { return [] }
+        return book.filters.matches(book.decks,catalog:c,alternatives:true)
+    }
     private var book: TFTBook { model.tftReference.book }
     private var filtered: [TFTDeck] {
-        book.decks.filter { deck in
-            (tier.isEmpty || deck.tier == tier) && (!favorites || book.favorites.contains(deck.id)) &&
+        choices.filter { deck in
+            (tier.isEmpty || deck.tier == tier) && (!favorites || model.coordinator.settings.tftFavorites.contains(favoriteKey(deck))) &&
             (search.isEmpty || ([deck.name] + deck.traits + deck.units.map(\.name)).joined(separator:" ").localizedCaseInsensitiveContains(search))
         }
     }
@@ -170,18 +200,22 @@ struct TFTCompsView: View {
             if let deck = book.selected {
                 if !model.tftReference.locked {
                     HStack {
-                        Button("All comps") { book.select(nil) }
+                        Button("All comps") { book.select(nil); model.tftReference.enabled = false }
                         Button("Item alternatives") { book.fetch(model,details:deck) }
                             .disabled(!model.coordinator.settings.useOPGG || book.loading)
                         Spacer()
-                        Button("Use this comp") { model.tftReference.enabled = true }
-                            .disabled(model.tftReference.enabled)
                     }
                 }
                 ScrollView { TFTDetail(book:book,deck:deck,editable:!model.tftReference.locked) }
             } else if model.tftReference.locked {
                 ContentUnavailableView("No saved comp",systemImage:"square.grid.3x3",description:Text("Select a comp before the match."))
             } else {
+                if let catalog = model.tftReference.catalog {
+                    @Bindable var planner = book
+                    DisclosureGroup("Build by champions and traits",isExpanded:$expanded) {
+                        TFTBuilderView(model:model,catalog:catalog,query:$planner.filters,choose:choose)
+                    }
+                }
                 HStack {
                     TextField("Comp, trait or unit",text:$search).textFieldStyle(.roundedBorder)
                     Picker("Tier",selection:$tier) {
@@ -192,31 +226,38 @@ struct TFTCompsView: View {
                 }
                 if model.coordinator.settings.useOPGG {
                     HStack {
-                        Button("Load comps") { book.fetch(model) }
+                        if let first = book.decks.first { Text(first.patch + " · " + first.date).font(.caption) }
+                        if model.tftReference.refreshing { ProgressView().controlSize(.small) }
                         Button("Refresh") { book.fetch(model,refresh:true) }
                         Text("OP.GG · public decks · cached for 24 hours").font(.caption)
                     }.disabled(book.loading)
                 } else { Text("Enable Use OP.GG builds in Settings to fetch public comps.") }
-                if book.decks.isEmpty {
+                if exact.isEmpty && !book.decks.isEmpty {
+                    GameLabel(choices.isEmpty ? "No matches" : "Partial matches · some selections are missing").foregroundStyle(.orange)
+                }
+                if book.decks.isEmpty && !book.loading {
                     ContentUnavailableView("Choose a pre-game plan",systemImage:"square.grid.3x3",
-                        description:Text("Refresh Set data, then load comps. A selected plan stays fixed through the match."))
+                        description:Text("The catalog and comps load automatically when enabled. You can also build a local example."))
                 }
                 ScrollView {
                     LazyVStack {
                         ForEach(filtered) { deck in
                             HStack {
                                 Button {
-                                    if !book.favorites.insert(deck.id).inserted { book.favorites.remove(deck.id) }
-                                } label: { Image(systemName:book.favorites.contains(deck.id) ? "star.fill":"star") }
+                                    var s = model.coordinator.settings
+                                    let key = favoriteKey(deck)
+                                    if !s.tftFavorites.insert(key).inserted { s.tftFavorites.remove(key) }
+                                    model.coordinator.updateSettings(s)
+                                } label: { Image(systemName:model.coordinator.settings.tftFavorites.contains(favoriteKey(deck)) ? "star.fill":"star") }
                                 .accessibilityLabel("Favorite " + deck.name)
-                                Button { book.select(deck) } label: { TFTDeckRow(deck:deck) }.buttonStyle(.plain)
+                                Button { choose(deck) } label: { TFTDeckRow(deck:deck) }.buttonStyle(.plain)
                             }
                         }
                     }
-                }
+                }.frame(minHeight:220)
             }
             if book.loading { ProgressView().controlSize(.small) }
-            if !book.message.isEmpty { Text(book.message).font(.callout).foregroundStyle(.secondary) }
+            if !book.message.isEmpty { GameLabel(book.message).font(.callout).foregroundStyle(.secondary) }
         }.padding(14).frame(minHeight:480)
     }
 }
@@ -229,10 +270,17 @@ struct TFTDetail: View {
     var body: some View {
         VStack(alignment:.leading,spacing:10) {
             TFTDeckRow(deck:deck)
-            Text(["OP.GG",deck.patch,deck.rank,deck.date].filter { !$0.isEmpty }.joined(separator:" · ")).font(.caption)
-            Text(deck.traits.joined(separator:"  ·  ")).foregroundStyle(.secondary)
-            Text(deck.plan).font(.headline)
-            Text("Carousel · " + deck.carousel.joined(separator:"  ·  "))
+            Text([deck.isExample ? "Local" : "OP.GG",deck.patch,deck.rank,deck.date].filter { !$0.isEmpty }.joined(separator:" · ")).font(.caption)
+            LazyVGrid(columns:[GridItem(.adaptive(minimum:148),alignment:.leading)],alignment:.leading) {
+                ForEach(deck.traits,id:\.self) { trait in
+                    HStack(spacing:4) {
+                        TFTBadgeImage(key:"trait:" + trait.split(separator:" ").dropLast().joined(separator:" "))
+                        Text(trait).font(.callout)
+                    }
+                }
+            }
+            GameLabel(deck.plan).font(.headline)
+            GameLabel("Carousel · " + deck.carousel.joined(separator:"  ·  "))
             Divider()
             HStack(alignment:.top,spacing:20) {
                 VStack(alignment:.leading,spacing:6) {
@@ -249,17 +297,28 @@ struct TFTDetail: View {
                     Text("Core items").font(.headline)
                     ForEach(deck.core) { member in
                         Text(member.name).bold()
-                        ForEach(Array(member.recipes.enumerated()),id:\.offset) { _, line in Text(line).font(.callout) }
+                        ForEach(Array(member.recipes.enumerated()),id:\.offset) { i, line in
+                            HStack {
+                                TFTItemIcon(name:member.items[i],size:23)
+                                Text(line).font(.callout)
+                                if line.contains(" · ") {
+                                    TFTStrip(names:(line.components(separatedBy:" · ").last ?? "").components(separatedBy:" + "),size:16)
+                                }
+                            }
+                        }
                         ForEach(Array((book.alternatives[member.unit.id] ?? []).enumerated()),id:\.offset) { _, line in
-                            Text("Or · " + line).font(.callout).foregroundStyle(.secondary)
+                            HStack {
+                                TFTStrip(names:line.components(separatedBy:" + "))
+                                GameLabel("Or · " + line).font(.callout).foregroundStyle(.secondary)
+                            }
                         }
                     }
                 }
             }
             let backup = deck.alternatives(in:book.decks)
             if !backup.isEmpty { Text("Plan B · " + backup.joined(separator:" / ")).font(.headline) }
-            Text(editable ? "Example formation · select two cells to swap" : "Formation · front to back").font(.headline)
-            TFTCompGrid(cells:book.cells,source:source,compact:false) { index in
+            GameLabel(editable ? "Example formation · select two cells to swap" : "Formation · front to back").font(.headline)
+            TFTCompGrid(deck:deck,cells:book.cells,source:source,compact:false) { index in
                 guard editable else { return }
                 if let source { book.cells.swapAt(source,index); self.source = nil }
                 else { source = index }
@@ -269,6 +328,7 @@ struct TFTDetail: View {
 }
 
 struct TFTCompGrid: View {
+    let deck:TFTDeck
     let cells: [String]
     let source: Int?
     let compact: Bool
@@ -277,9 +337,16 @@ struct TFTCompGrid: View {
         LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:3),count:7),spacing:3) {
             ForEach(cells.indices,id:\.self) { i in
                 let label = cells[i]
-                Text(label.isEmpty ? "·" : String(label.prefix(compact ? 3 : 16)))
-                    .font(.system(size:compact ? 11:12,weight:.medium))
-                    .lineLimit(1).frame(maxWidth:.infinity,minHeight:compact ? 22:30)
+                let matches = deck.units.filter { $0.name == label }
+                let index = cells.prefix(i).filter { $0 == label }.count
+                VStack(spacing:1) {
+                    if matches.indices.contains(index) {
+                        let member = matches[index]
+                        TFTPortrait(unit:member.unit,size:compact ? 20:29)
+                        if !compact { Text(member.name).font(.caption).lineLimit(1) }
+                        TFTStrip(names:member.items,size:compact ? 8:14)
+                    } else { Text("·") }
+                }.frame(maxWidth:.infinity,minHeight:compact ? 35:65)
                     .background(Color.teal.opacity(source == i ? 0.6 : label.isEmpty ? 0.06 : 0.22),in:RoundedRectangle(cornerRadius:5))
                     .contentShape(Rectangle()).onTapGesture { move(i) }.help(label)
             }
@@ -299,23 +366,34 @@ struct TFTCompactDeck: View {
             }
             if book.page > 0 {
                 Divider()
-                Text(["","Board","Items","Plan","Formation"][book.page]).font(.caption.bold()).foregroundStyle(.mint)
+                GameLabel(["","Board","Items","Plan","Formation"][book.page]).font(.caption.bold()).foregroundStyle(.mint)
                 switch book.page {
                 case 1:
                     ForEach(deck.shopping) { member in
-                        Text("\(member.unit.cost)g · " + member.title).fontWeight(member.core ? .bold:.regular)
+                        HStack(spacing:4) {
+                            TFTPortrait(unit:member.unit,size:18)
+                            Text("\(member.unit.cost)g · " + member.title).fontWeight(member.core ? .bold:.regular)
+                            Spacer()
+                            TFTStrip(names:member.items,size:14)
+                        }
                     }
                 case 2:
                     ForEach(deck.core) { member in
-                        Text(member.name).bold()
+                        HStack {
+                            TFTPortrait(unit:member.unit,size:21)
+                            Text(member.name).bold()
+                            Spacer()
+                            TFTStrip(names:member.items,size:20)
+                        }
                         Text(member.items.joined(separator:" · ")).fixedSize(horizontal:false,vertical:true)
                     }
                 case 3:
-                    Text(deck.plan)
+                    GameLabel(deck.plan)
+                    TFTStrip(names:deck.carousel.prefix(9).map { $0.components(separatedBy:" ×").first ?? "" })
                     Text(deck.carousel.joined(separator:" · ")).fixedSize(horizontal:false,vertical:true)
                     Text(deck.traits.joined(separator:" · ")).foregroundStyle(.mint)
                 default:
-                    TFTCompGrid(cells:book.cells,source:nil,compact:true) { _ in }
+                    TFTCompGrid(deck:deck,cells:book.cells,source:nil,compact:true) { _ in }
                 }
             }
         }
@@ -329,6 +407,7 @@ struct TFTCompactDeck: View {
 
 struct TFTResultsView: View {
     let book: TFTBook
+    var catalog:TFTCatalog?
     @State private var confirm = false
     var body: some View {
         VStack(alignment:.leading,spacing:10) {
@@ -353,7 +432,16 @@ struct TFTResultsView: View {
                 ForEach(book.history.matches) { row in
                     DisclosureGroup {
                         if row.board.isEmpty { Text("Final board unavailable") }
-                        ForEach(Array(row.board.enumerated()),id:\.offset) { _, piece in Text(piece) }
+                        ForEach(Array(row.board.enumerated()),id:\.offset) { _, piece in
+                            let parts = piece.components(separatedBy:" · ")
+                            HStack {
+                                if catalog?.sourceSet == row.set, let unit = catalog?.units.first(where: { $0.name == parts.first }) {
+                                    TFTPortrait(unit:unit,size:21)
+                                    TFTStrip(names:parts.dropFirst().filter { !$0.hasPrefix("★") })
+                                }
+                                Text(piece)
+                            }
+                        }
                         if !row.missing.isEmpty { Text("Missing from plan · " + row.missing.joined(separator:", ")).bold() }
                     } label: {
                         Text("#\(row.place) · \(row.name ?? "No comp") · \(row.patch ?? "Patch unknown") · \(row.date.formatted())")

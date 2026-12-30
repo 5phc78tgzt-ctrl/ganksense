@@ -22,6 +22,9 @@ final class AppModel {
     var overlayPreviewEndsAt: Date?
 
     let tftReference: TFTReference
+    var tftSession:TFTState {
+        coordinator.tft.active ? coordinator.tft : tftReference.standalone
+    }
     @ObservationIgnored var openTFT: (() -> Void)?
 
     /// opens the settings window (set by app delegate). the popover is hosted by appkit, outside any swiftui

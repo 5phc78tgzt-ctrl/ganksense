@@ -277,6 +277,7 @@ private struct GeneralSettings: View {
             } else { Text("Waiting for game language · English fallback").font(.caption) }
             Toggle("Use client language for items",isOn:model.setting(\.clientItems))
             Toggle("Load icons automatically",isOn:model.setting(\.artEnabled))
+            Toggle("Update TFT catalog and comps automatically",isOn:model.setting(\.autoTFT))
         }
         SettingsSection(header: "Builds",
                         footer: "OP.GG receives champion, role, mode and matchup queries. See Privacy for details. Built-in builds work offline.") {

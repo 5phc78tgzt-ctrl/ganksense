@@ -47,6 +47,21 @@ public struct LCUCredentials: Sendable, Equatable {
         return parse(String(decoding: data, as: UTF8.self), executable: pid == nil ? "LeagueClient" : "TFTClient-Mac-Shipping")
     }
 
+    /// Reuse the diagnostic's loopback-only process discovery. An unconfirmed
+    /// process never becomes a source of phase, economy or opponent state.
+    package static func standaloneState(pid:Int32,previous:TFTState) async -> TFTState? {
+        guard pid > 0, let credentials = discoverTFT(pid:pid),
+              (1...65535).contains(credentials.port), credentials.port != 2999 else { return nil }
+        let source = LCUClient(credentials:credentials)
+        defer { source.invalidate() }
+        guard let session = await source.gameSession(), session.mode == "TFT",
+              let phase = session.phase, phase != .unknown, phase != .none else { return nil }
+        var state = previous
+        state.update(session:session,phase:phase)
+        if state.wantsResult, let result = await source.tftResult() { state.accept(result) }
+        return state
+    }
+
     /// Only probe the process selected by the user. Do not retain response bodies or credentials.
     package static func tftDiagnostic(pid: Int32) async -> String {
         guard pid > 0, let credentials = discoverTFT(pid: pid), (1...65535).contains(credentials.port),

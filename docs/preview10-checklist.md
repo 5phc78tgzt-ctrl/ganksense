@@ -20,3 +20,4 @@ Record the build, macOS version, League or TFT patch, resolution, monitor arrang
 - [ ] Drag the gear, mark all lanes, clear them and verify the companion updates. Test Control + Option mark keys, registration failures and the clickable fallback. Check the League key bindings before playing.
 - [ ] Move and resize a card in each profile. Switch Tab, shop and death views, restart, then reset one and all cards. Confirm ordinary cards still pass clicks through. Hold Tab over moved timers and check pickup marks.
 - [ ] Confirm champion, rune, spell and item images on the second screen. Disable automatic images, reset the overlay and check the download preference is unchanged.
+- [ ] In TFT choose two traits and several units, exclude a champion, inspect a recipe and save a plan. Check the lobby, a confirmed match and a missing API. Verify the pinned team stays static, both surfaces show art and the next set discards old decks.

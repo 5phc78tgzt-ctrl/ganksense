@@ -16,6 +16,8 @@ public struct Settings: Codable, Sendable, Equatable {
     package var languageMode: UILanguage = .game
     package var clientItems: Bool = true
     package var artEnabled: Bool = true
+    package var tftFavorites = Set<String>()
+    package var tftSaved = [String:TFTPreferences]()
     package var autoTFT: Bool = true
     package var showGear: Bool = true
     package var layoutProfile: String = "1"
@@ -221,7 +223,7 @@ public struct Settings: Codable, Sendable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case lastGameLocale, languageMode, clientItems, artEnabled, autoTFT, showGear, layoutProfile, splitMoments, hudLayouts, gearPositions, markModifiers, coachEnabled
+        case tftFavorites, tftSaved, lastGameLocale, languageMode, clientItems, artEnabled, autoTFT, showGear, layoutProfile, splitMoments, hudLayouts, gearPositions, markModifiers, coachEnabled
         case schemaVersion, shortcutKeys, minimapLeft, leagueHUDSize, panelOpacity, cardMoments, skillReminder
         case pinnedCards, laneShortcuts, clickToPin, wardAllRoles
         case gameDisplay, quickHUD, hudMenuShortcut, showShopOverlay, overlayPreset, riftOrder, aramOrder, companionDisplay
@@ -254,6 +256,8 @@ public struct Settings: Codable, Sendable, Equatable {
         leagueHUDSize = min(1.3, max(0.7, (try? c.decode(Double.self, forKey: .leagueHUDSize)) ?? 1))
         panelOpacity = min(1, max(0.6, (try? c.decode(Double.self, forKey: .panelOpacity)) ?? 0.86))
         shortcutKeys = ((try? c.decode([String: Int].self, forKey: .shortcutKeys)) ?? [:]).filter { (0...127).contains($0.value) }
+        tftFavorites = (try? c.decode(Set<String>.self,forKey:.tftFavorites)) ?? []
+        tftSaved = (try? c.decode([String:TFTPreferences].self,forKey:.tftSaved)) ?? [:]
         lastGameLocale = try? c.decode(String.self, forKey:.lastGameLocale)
         languageMode = (try? c.decode(UILanguage.self, forKey: .languageMode)) ?? d.languageMode
         clientItems = (try? c.decode(Bool.self, forKey: .clientItems)) ?? d.clientItems

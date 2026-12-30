@@ -44,7 +44,7 @@ purge_data() {
     remove_owned "$temp/$BUNDLE_ID"
     # The cache uses this fallback when the standard Caches location is unavailable.
     if [ -d "$temp/ganksense" ] && [ ! -L "$temp/ganksense" ]; then
-      for path in ddragon opgg icons tft-catalog-v1.json; do remove_owned "$temp/ganksense/$path"; done
+      for path in ddragon opgg icons tft-catalog-v1.json tft-catalog-v2.json tft-meta-v1.json tft-art; do remove_owned "$temp/ganksense/$path"; done
       rmdir "$temp/ganksense" 2>/dev/null || true
     fi
     local demo_pattern='^ganksense-(demo|popover-preview)-[0-9A-Fa-f]{8}-([0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}$'

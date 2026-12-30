@@ -4,7 +4,7 @@ See [Teamfight Tactics](teamfight-tactics.md) for the controls, the separate win
 
 ## What changes with a refresh
 
-**Set data → Refresh** reads one public [CommunityDragon English TFT feed](https://raw.communitydragon.org/latest/cdragon/tft/en_us.json). **Daily until quit** repeats that request every 24 hours while enabled. The request sends no board, player, lobby or account details. Like other web requests, it exposes network information such as the IP address to the provider. Only the latest validated public tables and fetch date are cached in the app’s Caches folder. Plans, notes and pins stay in memory. Deleting game history and caches also clears this download and stops daily refreshes.
+Automatic updates read the [CommunityDragon English TFT feed](https://raw.communitydragon.org/latest/cdragon/tft/en_us.json) at startup, on a new detected game data version and about every six hours outside an active match. Set data → Refresh requests a manual check. Public OP.GG comps require Use OP.GG builds. GankSense keeps a validated fallback for up to 24 hours and retries failed requests. A changed set invalidates the displayed decks. The requests send no boards, player names, lobbies or account details. Providers receive ordinary network information such as the IP address. Images are cached by catalog revision. To keep caches empty, turn off downloads before clearing them. Favorites and named filters remain in settings.
 
 | Data | After a successful refresh | Limits |
 | --- | --- | --- |

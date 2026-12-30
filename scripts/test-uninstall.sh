@@ -12,7 +12,9 @@ mkdir -p "$root/bin" "$support" "$HOME/Library/Preferences/ByHost" "$HOME/Librar
   "$HOME/Library/Caches/ganksense" "$HOME/Library/Saved Application State/$id.savedState" \
   "$root/temp/ganksense-demo-00000000-0000-0000-0000-000000000001" "$root/cache/$id" "$app/Contents/MacOS"
 mkdir -p "$root/temp/ganksense"
-touch "$root/temp/ganksense/tft-catalog-v1.json"
+touch "$root/temp/ganksense/tft-catalog-v1.json" "$root/temp/ganksense/tft-meta-v1.json" "$root/temp/ganksense/tft-catalog-v2.json"
+mkdir -p "$root/temp/ganksense/tft-art"
+touch "$root/temp/ganksense/tft-art/test.png"
 touch "$support/records.json" "$HOME/Library/Preferences/ByHost/$id.test.plist" "$HOME/Library/Caches/untouched"
 printf '#!/bin/sh\necho Darwin\n' > "$root/bin/uname"
 printf '#!/bin/sh\nexit 1\n' > "$root/bin/pgrep"

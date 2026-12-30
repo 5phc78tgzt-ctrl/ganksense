@@ -45,7 +45,7 @@ final class CompanionDisplayController {
 
     private func eligible(_ c: Coordinator) -> Bool {
         guard !c.settings.companionDisplay.isEmpty else { return false }
-        if c.tft.active { return c.tft.phase == .inProgress || c.tft.phase == .lobby }
+        if model.tftSession.active { return model.tftSession.phase == .inProgress || model.tftSession.phase == .lobby }
         return c.phase == .client(.champSelect) || c.phase == .inGame
     }
     private var observer: NSObjectProtocol?
@@ -120,8 +120,8 @@ final class CompanionDisplayController {
             model.overlayDiagnostics.record(.second, dismissed ? "Dismissed" : "No second display connected")
             return
         }
-        let inGame = c.tft.active ? c.tft.phase == .inProgress : c.phase == .inGame
-        let tftPID = c.tft.active ? NSRunningApplication.runningApplications(
+        let inGame = model.tftSession.active ? model.tftSession.phase == .inProgress : c.phase == .inGame
+        let tftPID = model.tftSession.active ? NSRunningApplication.runningApplications(
             withBundleIdentifier: "com.riotgames.league.teamfighttactics").first?.processIdentifier : nil
         let league: String?
         if inGame {
@@ -145,8 +145,8 @@ final class CompanionDisplayController {
         let panel = window ?? makePanel()
 
         let area = target.visibleFrame.insetBy(dx: 12, dy: 12)
-        let width = min(area.width, c.tft.active ? 860 : 980)
-        let height = min(area.height, c.tft.active ? 720 : 490)
+        let width = min(area.width, model.tftSession.active ? 860 : 980)
+        let height = min(area.height, model.tftSession.active ? 720 : 490)
         if panel.isVisible, panel.screen?.companionID == id,
            panel.frame.width == width && panel.frame.height == height { return }
         guard width >= 600, height >= 360 else {
@@ -195,7 +195,7 @@ private struct CompanionBoard: View {
     }
 
     private var caption: String {
-        if c.tft.active { return "Teamfight Tactics" }
+        if model.tftSession.active { return "Teamfight Tactics" }
         switch c.phase {
         case .client(.champSelect): return "Champion select"
         case .inGame: return "Live game"
@@ -211,16 +211,16 @@ private struct CompanionBoard: View {
             HStack(spacing: 12) {
                 Text("GANKSENSE").leagueLabel(color: LeagueTheme.gold, size: 15)
                 Text(LocalizedStringKey(caption)).font(.headline)
-                if !c.tft.active && page == .scoreboard {
+                if !model.tftSession.active && page == .scoreboard {
                     Text("Teams · Release Tab to return").foregroundStyle(LeagueTheme.gold)
-                } else if close == nil && !c.tft.active && isLive {
+                } else if close == nil && !model.tftSession.active && isLive {
                     Picker("View", selection: $details) {
                         Text("Overview").tag(false)
                         Text("Details").tag(true)
                     }
                     .labelsHidden().pickerStyle(.segmented).frame(width: 176)
                 }
-                if !c.tft.active, c.phase == .inGame, !c.settings.overlayEnabled {
+                if !model.tftSession.active, c.phase == .inGame, !c.settings.overlayEnabled {
                     Button("Game HUD off · Enable") {
                         var settings = c.settings
                         settings.overlayEnabled = true
@@ -228,7 +228,7 @@ private struct CompanionBoard: View {
                     }
                     .controlSize(.small)
                     .help("Enable the in-game overlay with your saved cards")
-                } else if !c.tft.active, c.phase == .inGame, page != .scoreboard, c.settings.showWhileHoldingTab {
+                } else if !model.tftSession.active, c.phase == .inGame, page != .scoreboard, c.settings.showWhileHoldingTab {
                     Text("Hold Tab in League for teams").font(.caption).foregroundStyle(LeagueTheme.muted)
                 }
                 Spacer()
@@ -243,7 +243,7 @@ private struct CompanionBoard: View {
             }
             .padding(.horizontal, 16).padding(.vertical, 10)
             Divider()
-            if c.tft.active {
+            if model.tftSession.active {
                 TFTWorkspace(model: model)
             } else if page != .details {
                 overview

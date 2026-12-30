@@ -26,6 +26,7 @@ package struct TFTDeck: Identifiable, Equatable, Sendable {
 
     /// User-specified practice heuristic for standard TFT (Set 19). Not OP.GG data or shop odds.
     package var plan: String {
+        if isExample { return "Example plan · " + String(units.count) + " board slots" }
         if let focus = shopping.first(where: { $0.core && $0.stars == 3 && $0.unit.cost <= 3 }) {
             return "Example plan · Reroll for \(focus.name) at level \(focus.unit.cost + 4)"
         }
@@ -183,17 +184,22 @@ extension OPGGClient {
     /// Cache raw, bounded public deck responses only after validation. Revalidate on every read.
     package func tftDecks(_ catalog: TFTCatalog, file: URL?, refresh: Bool) async -> [TFTDeck]? {
         let generation = DownloadCache.shared.generation
-        if !refresh, let file, let attrs = try? file.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]),
+        var cached: [TFTDeck]?
+        if let file, let attrs = try? file.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]),
            let size = attrs.fileSize, size <= 1_000_000, let date = attrs.contentModificationDate,
            (0...Self.cacheMaxAge).contains(-date.timeIntervalSinceNow),
            let text = try? String(contentsOf: file, encoding: .utf8),
-           let decks = try? TFTDeck.decode(text, catalog: catalog), !decks.isEmpty { return decks }
-        return await request(.tft, tool: "tft_list_meta_decks", arguments: ["lang":"en_US"]) { text in
+           let decks = try? TFTDeck.decode(text, catalog: catalog), !decks.isEmpty {
+            if !refresh { return decks }
+            cached = decks
+        }
+        let response:[TFTDeck]? = await request(.tft, tool: "tft_list_meta_decks", arguments: ["lang":"en_US"]) { text in
             let result = try TFTDeck.decode(text, catalog: catalog)
             guard !result.isEmpty else { return nil }
             if let file { DownloadCache.shared.write(Data(text.utf8), to:file, generation:generation) }
             return result
         }
+        return response ?? cached
     }
 
     package func tftAlternatives(_ id: String, catalog: TFTCatalog) async -> [String]? {
