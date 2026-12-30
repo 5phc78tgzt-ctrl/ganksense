@@ -5,9 +5,9 @@ public enum Role: String, Codable, Sendable, CaseIterable {
         switch lcuPosition.lowercased() {
         case "top": self = .top
         case "jungle": self = .jungle
-        case "middle": self = .mid
-        case "bottom": self = .adc
-        case "utility": self = .support
+        case "middle", "mid": self = .mid
+        case "bottom", "bot", "adc": self = .adc
+        case "utility", "support": self = .support
         default: return nil
         }
     }

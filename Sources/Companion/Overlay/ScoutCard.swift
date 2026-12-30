@@ -4,8 +4,7 @@ import Observation
 import CompanionCore
 
 /// the loading screen scout on the game's screen: both teams, rank and season win rate per player. it shows from the
-/// moment the client reports the game in progress until the game clock starts, so nobody has to open the menu bar
-/// while the loading screen runs. click-through, never takes focus.
+/// first roster through the opening seconds. Click-through, never takes focus.
 @MainActor
 final class ScoutCardController {
     private let model: AppModel
@@ -22,7 +21,7 @@ final class ScoutCardController {
 
     init(model: AppModel) {
         self.model = model
-        host = NSHostingView(rootView: ScoutCard(board: nil, iconURL: { _ in nil }, championName: { _ in nil }, scale: 1))
+        host = NSHostingView(rootView: ScoutCard(board: nil, loadingRanks: false, iconURL: { _ in nil }, championName: { _ in nil }, scale: 1))
         host.safeAreaRegions = []
         let container = NSView(frame: panel.contentRect(forFrameRect: panel.frame))
         host.frame = container.bounds
@@ -43,14 +42,23 @@ final class ScoutCardController {
     }
 
     /// re-places the card on the game's current screen and re-orders it front, which pulls it into the active space.
+    private var allowed: Bool {
+        guard !preview else { return true }
+        let app = NSWorkspace.shared.frontmostApplication
+        let kind = LeagueProcess.identify(bundleID: app?.bundleIdentifier, executable: app?.executableURL?.lastPathComponent)
+        return !model.popoverOpen && (kind == .client || kind == .game)
+    }
+
     private func refront() {
         guard shown else { return }
+        guard allowed else { panel.orderOut(nil); return }
         place()
         panel.orderFrontRegardless()
     }
 
     private func place() {
-        let area = GameScreen.current().visible
+        let settings = model.coordinator.settings
+        let area = GameScreen.current(preferred: settings.gameDisplay, companion: settings.companionDisplay).visible
         let k = cardScale
         // top centre, clear of the loading screen's champion cards, which sit in the middle band.
         let frame = NSRect(x: (area.midX - cardSize.width / 2).rounded(), y: (area.maxY - cardSize.height - 24 * k).rounded(),
@@ -65,18 +73,22 @@ final class ScoutCardController {
 
     private func observe() {
         let c = model.coordinator
-        let (board, visible, scale) = withObservationTracking {
-            let loading = !c.gameClockRunning && (c.snapshot?.gameData?.gameTime ?? 0) <= 0
-            let inGame = c.phase == .inGame || c.phase == .client(.inProgress)
-            return (c.scout.board, inGame && loading && c.settings.overlayEnabled, c.settings.overlayScale)
+        let (board, loadingRanks, visible, scale) = withObservationTracking {
+            _ = c.loadingPlan
+            let visible = c.settings.overlayEnabled && !c.tft.active &&
+                (!c.gameClockRunning || c.liveStatus == .connected) &&
+                c.scout.opening.visible(phase: c.phase, running: c.gameClockRunning,
+                                        time: c.snapshot?.gameData?.gameTime)
+            return (c.scout.board, c.scout.loadingRanks, visible, c.settings.overlayScale)
         } onChange: { [weak self] in
             Task { @MainActor in self?.observe() }
         }
         guard let board, visible || preview else { hide(); return }
         let k = CGFloat(min(max(scale, 0.6), 1.6))
-        let card = ScoutCard(board: board, iconURL: { [model] in model.championIconURL(key: $0) },
+        let card = ScoutCard(board: board, loadingRanks: loadingRanks,
+                             iconURL: { [model] in model.coordinator.settings.artEnabled ? model.championIconURL(key: $0) : nil },
                              championName: { [model] in model.coordinator.championCatalog?.champion(key: $0)?.name },
-                             scale: k)
+                             scale: k, plan: c.loadingPlan, locale: model.uiLocale)
         host.rootView = card
         cardSize = NSHostingView(rootView: card).fittingSize
         cardScale = k
@@ -90,7 +102,7 @@ final class ScoutCardController {
         guard !shown else { return }
         shown = true
         panel.alphaValue = 0
-        panel.orderFrontRegardless()
+        if allowed { panel.orderFrontRegardless() }
         // the game window and its fullscreen space only appear a few seconds in: keep re-fronting until the card hides.
         refrontTask?.cancel()
         refrontTask = Task { [weak self] in
@@ -107,7 +119,7 @@ final class ScoutCardController {
         }
     }
 
-    /// fades out when the game clock starts (or the game ends) rather than vanishing mid-glance.
+    /// Fade out once the reading window ends or the player opens another HUD view.
     private func hide() {
         guard shown else { return }
         shown = false
@@ -129,18 +141,22 @@ final class ScoutCardController {
 
 struct ScoutCard: View {
     let board: ScoutBoard?
+    let loadingRanks: Bool
     let iconURL: (Int) -> URL?
     let championName: (Int) -> String?
     let scale: CGFloat
+    var plan: String? = nil
+    var locale: Locale? = nil
+    @Environment(\.locale) private var inheritedLocale
 
     var body: some View {
         let k = scale
-        HStack(alignment: .top, spacing: 18 * k) {
-            ForEach(Array((board?.teams ?? []).enumerated()), id: \.element.id) { index, team in
-                if index > 0 {
-                    Rectangle().fill(LeagueTheme.bronze.opacity(0.5)).frame(width: 1)
-                }
-                TeamColumn(team: team, enemy: index > 0, iconURL: iconURL, championName: championName, k: k)
+        VStack(alignment: .leading, spacing: 8 * k) {
+            teams
+            if let plan {
+                Text("Your plan · \(plan)")
+                    .font(LeagueTheme.body(11 * k, .medium)).foregroundStyle(LeagueTheme.text)
+                    .lineLimit(1).frame(maxWidth: 610 * k, alignment: .leading)
             }
         }
         .fixedSize()
@@ -148,23 +164,37 @@ struct ScoutCard: View {
         .padding(.vertical, 12 * k)
         .leaguePanel(scale: k)
         .padding(8 * k)
+        .environment(\.locale, locale ?? inheritedLocale)
+    }
+
+    private var teams: some View {
+        let k = scale
+        return HStack(alignment: .top, spacing: 18 * k) {
+            ForEach(Array((board?.teams ?? []).enumerated()), id: \.element.id) { index, team in
+                if index > 0 {
+                    Rectangle().fill(LeagueTheme.bronze.opacity(0.5)).frame(width: 1)
+                }
+                TeamColumn(team: team, enemy: index > 0, loadingRanks: loadingRanks, iconURL: iconURL, championName: championName, k: k)
+            }
+        }
     }
 }
 
 private struct TeamColumn: View {
     let team: ScoutTeam
     let enemy: Bool
+    let loadingRanks: Bool
     let iconURL: (Int) -> URL?
     let championName: (Int) -> String?
     let k: CGFloat
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6 * k) {
-            Text(team.title)
+            Text(LocalizedStringKey(team.title))
                 .leagueLabel(scale: k, color: enemy ? LeagueTheme.red.opacity(0.9) : LeagueTheme.teal)
                 .padding(.bottom, 2 * k)
             ForEach(team.players) { player in
-                PlayerRow(player: player, iconURL: iconURL(player.championKey), championName: championName, k: k)
+                PlayerRow(player: player, loadingRanks: loadingRanks, iconURL: iconURL(player.championKey), championName: championName, k: k)
             }
         }
         .frame(width: 300 * k, alignment: .leading)
@@ -173,6 +203,7 @@ private struct TeamColumn: View {
 
 private struct PlayerRow: View {
     let player: ScoutPlayer
+    let loadingRanks: Bool
     let iconURL: URL?
     let championName: (Int) -> String?
     let k: CGFloat
@@ -181,7 +212,7 @@ private struct PlayerRow: View {
         HStack(spacing: 9 * k) {
             ItemIcon(url: iconURL, size: 30 * k, frameColor: player.isMe ? LeagueTheme.gold : LeagueTheme.bronze)
             VStack(alignment: .leading, spacing: 1 * k) {
-                Text(rankText)
+                Text([championName(player.championKey), rankText].compactMap { $0 }.joined(separator: " · "))
                     .font(LeagueTheme.body(12.5 * k, .semibold))
                     .foregroundStyle(player.rank?.isRanked == true ? LeagueTheme.text : LeagueTheme.muted)
                 HStack(spacing: 4 * k) {
@@ -189,7 +220,7 @@ private struct PlayerRow: View {
                     ForEach(Array(player.flags.prefix(2).enumerated()), id: \.offset) { _, flag in
                         FlagChip(flag: flag, partner: partner(flag), k: k)
                     }
-                    Text(player.gameName.isEmpty ? "Hidden name" : player.gameName)
+                    Text(player.gameName.isEmpty ? locale.gameLabel("Hidden name") : player.gameName)
                         .font(LeagueTheme.body(10.5 * k))
                         .foregroundStyle(LeagueTheme.muted)
                         .layoutPriority(-1)
@@ -225,9 +256,11 @@ private struct PlayerRow: View {
         return championName(key)
     }
 
+    @Environment(\.locale) private var locale
+
     private var rankText: String {
-        guard let rank = player.rank else { return "Looking up rank…" }
-        return rank.label
+        guard let rank = player.rank else { return locale.gameLabel(loadingRanks ? "Looking up rank…" : "Rank unknown") }
+        return locale.gameLabel(rank.label)
     }
 
     /// teal or red only when the sample is big enough to mean something.
@@ -246,7 +279,7 @@ private struct FlagChip: View {
     let k: CGFloat
 
     var body: some View {
-        Text(flag.label(partner: partner))
+        label
             .font(LeagueTheme.body(9.5 * k, .bold))
             .foregroundStyle(color)
             .padding(.horizontal, 4 * k)
@@ -254,6 +287,13 @@ private struct FlagChip: View {
             .background(color.opacity(0.14), in: RoundedRectangle(cornerRadius: 2 * k))
             .fixedSize()
             .accessibilityLabel(flag.detail(partner: partner))
+    }
+
+    private var label: Text {
+        if case .streak(let won, let count) = flag {
+            return won ? Text("\(count) wins in a row") : Text("\(count) losses in a row")
+        }
+        return Text(LocalizedStringKey(flag.label(partner: partner)))
     }
 
     private var color: Color {
@@ -266,21 +306,11 @@ private struct FlagChip: View {
     }
 }
 
-private final class ScoutPanel: NSPanel {
+private final class ScoutPanel: GamePanel {
     init() {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 600, height: 260),
                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
-        level = NSWindow.Level(rawValue: Int(CGShieldingWindowLevel()))
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-        ignoresMouseEvents = true
-        hasShadow = false
-        isOpaque = false
-        backgroundColor = .clear
-        hidesOnDeactivate = false
-        isReleasedWhenClosed = false
-        isMovable = false
-        animationBehavior = .none
-        becomesKeyOnlyIfNeeded = true
+        configureGamePanel()
     }
 
     override var canBecomeKey: Bool { false }

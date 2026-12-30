@@ -1,0 +1,95 @@
+{
+  "data": [
+    {
+      "id": "4852cfb894cbd33aa7a0de965c9e15fd",
+      "name": {
+        "en_US": "Renegade Qiyana"
+      },
+      "integratedTier": {
+        "tier": "S",
+        "rank": 3
+      },
+      "stat": {
+        "opTier": "S",
+        "opScore": 3.86,
+        "label": {
+          "avgPlacement": 4.14,
+          "top4Rate": 0.5731,
+          "winRate": 0.1394,
+          "pickRate": 0.0651,
+          "compsCount": 344691
+        }
+      },
+      "units": [
+        {
+          "key": "DA_Qiyana19",
+          "tier": 3,
+          "items": [
+            "DA_HandOfJustice",
+            "DA_EdgeOfNight",
+            "DA_Deathblade"
+          ],
+          "isCore": true
+        },
+        {
+          "key": "DA_Gragas19",
+          "tier": 3,
+          "items": [
+            "DA_GargoyleStoneplate",
+            "DA_Evenshroud",
+            "DA_SpiritVisage"
+          ],
+          "isCore": true
+        },
+        {
+          "key": "DA_Evelynn19",
+          "tier": 3,
+          "items": [
+            "DA_NashorsTooth",
+            "DA_RabadonsDeathcap",
+            "DA_JeweledGauntlet"
+          ],
+          "isCore": true
+        },
+        {
+          "key": "DA_Ekko19",
+          "tier": 2,
+          "items": [
+            "DA_Evenshroud",
+            "DA_SunfireCape",
+            "DA_GargoyleStoneplate"
+          ]
+        },
+        {
+          "key": "DA_Graves19",
+          "tier": 2
+        },
+        {
+          "key": "DA_KSante19",
+          "tier": 2
+        },
+        {
+          "key": "DA_Kennen19",
+          "tier": 2
+        }
+      ],
+      "traits": {
+        "DA_Bodyguard19": 2,
+        "DA_Heartsteel19": 1,
+        "DA_Juggernaut19": 2,
+        "DA_KDA19": 5,
+        "DA_Renegade19": 3,
+        "DA_TrueDamage19": 3
+      }
+    }
+  ],
+  "metadata": {
+    "gameStatDateTime": "2026-12-29T21:03:12.056Z",
+    "patch": "19.2b",
+    "region": "global",
+    "lobbyRank": "PLATINUM+",
+    "windowHours": 72,
+    "tierView": "average_placement",
+    "totalDecks": 50
+  }
+}

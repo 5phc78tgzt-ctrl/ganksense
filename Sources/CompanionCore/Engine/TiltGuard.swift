@@ -37,7 +37,6 @@ public enum TiltGuard {
     /// `matches` newest-first. "today" begins at the most recent 05:00 in `calendar`.
     public static func evaluate(
         matches: [MatchSummary],
-        sessionStart: Date?,
         now: Date,
         settings: TiltSettings,
         calendar: Calendar = .current
@@ -50,8 +49,17 @@ public enum TiltGuard {
         let wins = today.filter(\.win).count
         let losses = today.count - wins
 
-        var streak = 0
-        for g in games { if g.win { break } else { streak += 1 } }
+        // session: consecutive games with < 45 min gaps, newest ended <= 45 min ago. the time the client was open
+        // does not count, and losses from an earlier session are no reason for a break now.
+        var session: [MatchSummary] = []
+        if let newest = games.first, now.timeIntervalSince(newest.end) <= sessionGap {
+            session = [newest]
+            for (newer, older) in zip(games, games.dropFirst()) {
+                guard newer.start.timeIntervalSince(older.end) < sessionGap else { break }
+                session.append(older)
+            }
+        }
+        let streak = session.prefix { !$0.win }.count
 
         var status = TiltStatus(reason: nil, todayWins: wins, todayLosses: losses, currentLossStreak: streak, message: nil)
         guard settings.enabled else { return status }
@@ -62,18 +70,7 @@ public enum TiltGuard {
             return status
         }
 
-        // session: consecutive games with < 45 min gaps, newest ended <= 45 min ago.
-        var chainStart: Date?
-        if let newest = games.first,
-           now.timeIntervalSince(newest.start.addingTimeInterval(TimeInterval(newest.durationSec))) <= sessionGap {
-            chainStart = newest.start
-            for (newer, older) in zip(games, games.dropFirst()) {
-                let olderEnd = older.start.addingTimeInterval(TimeInterval(older.durationSec))
-                guard newer.start.timeIntervalSince(olderEnd) < sessionGap else { break }
-                chainStart = older.start
-            }
-        }
-        if let start = [chainStart, sessionStart].compactMap({ $0 }).min() {
+        if let start = session.last?.start {
             let hours = now.timeIntervalSince(start) / 3600
             if hours >= settings.sessionHours {
                 status.reason = .longSession(hours: hours)
@@ -82,4 +79,8 @@ public enum TiltGuard {
         }
         return status
     }
+}
+
+private extension MatchSummary {
+    var end: Date { start.addingTimeInterval(TimeInterval(durationSec)) }
 }

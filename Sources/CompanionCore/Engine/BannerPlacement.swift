@@ -1,4 +1,8 @@
+#if canImport(CoreGraphics)
 import CoreGraphics
+#else
+import Foundation
+#endif
 
 /// where the champ select banner goes, in appkit screen coordinates (origin bottom-left, y up).
 public enum BannerPlacement {
