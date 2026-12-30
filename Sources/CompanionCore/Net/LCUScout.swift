@@ -108,12 +108,16 @@ extension LCUClient {
         }
         func players(_ list: [Lossy<FlowSession.Member>]?, team: Int) -> [ScoutPlayer] {
             // an entry with neither a champion, an id nor a name has nothing to show.
+            func firstText(_ values: String?...) -> String {
+                values.compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .first { !$0.isEmpty } ?? ""
+            }
             let members = (list ?? []).compactMap(\.value).filter {
-                ($0.championId ?? 0) > 0 || !($0.puuid ?? "").isEmpty || !($0.summonerName ?? $0.gameName ?? "").isEmpty
+                ($0.championId ?? 0) > 0 || !firstText($0.puuid, $0.summonerName, $0.gameName, $0.riotIdGameName).isEmpty
             }
             let built = members.enumerated().map { i, m -> ScoutPlayer in
-                var name = (m.gameName ?? m.riotIdGameName ?? "").trimmingCharacters(in: .whitespaces)
-                var tag = (m.tagLine ?? m.riotIdTagLine ?? "").trimmingCharacters(in: .whitespaces)
+                var name = firstText(m.gameName, m.riotIdGameName)
+                var tag = firstText(m.tagLine, m.riotIdTagLine)
                 if name.isEmpty, let raw = m.summonerName?.trimmingCharacters(in: .whitespaces) {
                     let parts = raw.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false)
                     name = String(parts[0])
@@ -174,7 +178,14 @@ extension LCUClient {
             return s
         }
         let tier = clean(entry.tier)
-        return ScoutRank(tier: tier, division: tier == nil ? nil : clean(entry.division), lp: max(entry.leaguePoints ?? 0, 0),
-                         wins: max(entry.wins ?? 0, 0), losses: max(entry.losses ?? 0, 0))
+        var rank = ScoutRank(tier: tier, division: tier == nil ? nil : clean(entry.division),
+                             lp: max(entry.leaguePoints ?? 0, 0))
+        // Incomplete counters do not describe a 0% or 100% season. Keep the rank.
+        if tier != nil, let wins = entry.wins, let losses = entry.losses,
+           wins >= 0, losses >= 0, wins <= Int.max - losses {
+            rank.wins = wins
+            rank.losses = losses
+        }
+        return rank
     }
 }

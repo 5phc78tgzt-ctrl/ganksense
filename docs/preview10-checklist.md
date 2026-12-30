@@ -14,6 +14,12 @@ Record the build, macOS version, League or TFT patch, resolution, monitor arrang
 - [ ] Refresh Set data and load portraits before a TFT game. Select a comp and cycle its static pages. Confirm no lobby pin, no changing suggestions during play, and correct local results and deletion afterward.
 - [ ] With League closed, check the standalone TFT process under Status in both lobby and game. Record only the two HTTP status codes. Confirm no League polling, other boards or TFT gold probes.
 
+## Jungler and player overview follow-up
+
+- [ ] Start on the Rift with the enemy jungler visible on the right before their first event. Mark a lane, wait for the mark to expire, then test Tab, shop and death with each matrix option on and off. Check a small screen with a long timer list. ARAM should have no jungler card.
+- [ ] Open a match with slow or unavailable ranks. Check the game and companion during loading, then the 0:12 cutoff. On separate starts try Tab, the shop shortcut and the gear. Returning from another app should show only a still-current card.
+- [ ] Hold Tab and compare names, Solo/Duo rates, game counts and streak arrows with the client, including two players with the same name and different tags. Check a seven-item row in English and German and the no-art setting.
+
 ## Preview 10 additions
 
 - [ ] Set macOS to English and League to German, then reverse them. Check the detected locale, both manual overrides, item names and the offline fallback.

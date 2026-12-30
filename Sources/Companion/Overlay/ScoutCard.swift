@@ -4,8 +4,7 @@ import Observation
 import CompanionCore
 
 /// the loading screen scout on the game's screen: both teams, rank and season win rate per player. it shows from the
-/// moment the client reports the game in progress until the game clock starts, so nobody has to open the menu bar
-/// while the loading screen runs. click-through, never takes focus.
+/// first roster through the opening seconds. Click-through, never takes focus.
 @MainActor
 final class ScoutCardController {
     private let model: AppModel
@@ -76,19 +75,20 @@ final class ScoutCardController {
         let c = model.coordinator
         let (board, loadingRanks, visible, scale) = withObservationTracking {
             _ = c.loadingPlan
-            let loading = !c.gameClockRunning && (c.snapshot?.gameData?.gameTime ?? 0) <= 0
-            let inGame = c.phase == .inGame || c.phase == .client(.inProgress)
-            return (c.scout.board, c.scout.loadingRanks, inGame && loading && c.settings.overlayEnabled,
-                    c.settings.overlayScale)
+            let visible = c.settings.overlayEnabled && !c.tft.active &&
+                (!c.gameClockRunning || c.liveStatus == .connected) &&
+                c.scout.opening.visible(phase: c.phase, running: c.gameClockRunning,
+                                        time: c.snapshot?.gameData?.gameTime)
+            return (c.scout.board, c.scout.loadingRanks, visible, c.settings.overlayScale)
         } onChange: { [weak self] in
             Task { @MainActor in self?.observe() }
         }
         guard let board, visible || preview else { hide(); return }
         let k = CGFloat(min(max(scale, 0.6), 1.6))
         let card = ScoutCard(board: board, loadingRanks: loadingRanks,
-                             iconURL: { [model] in model.championIconURL(key: $0) },
+                             iconURL: { [model] in model.coordinator.settings.artEnabled ? model.championIconURL(key: $0) : nil },
                              championName: { [model] in model.coordinator.championCatalog?.champion(key: $0)?.name },
-                             scale: k, plan: c.loadingPlan)
+                             scale: k, plan: c.loadingPlan, locale: model.uiLocale)
         host.rootView = card
         cardSize = NSHostingView(rootView: card).fittingSize
         cardScale = k
@@ -119,7 +119,7 @@ final class ScoutCardController {
         }
     }
 
-    /// fades out when the game clock starts (or the game ends) rather than vanishing mid-glance.
+    /// Fade out once the reading window ends or the player opens another HUD view.
     private func hide() {
         guard shown else { return }
         shown = false
@@ -146,6 +146,8 @@ struct ScoutCard: View {
     let championName: (Int) -> String?
     let scale: CGFloat
     var plan: String? = nil
+    var locale: Locale? = nil
+    @Environment(\.locale) private var inheritedLocale
 
     var body: some View {
         let k = scale
@@ -162,6 +164,7 @@ struct ScoutCard: View {
         .padding(.vertical, 12 * k)
         .leaguePanel(scale: k)
         .padding(8 * k)
+        .environment(\.locale, locale ?? inheritedLocale)
     }
 
     private var teams: some View {
@@ -187,7 +190,7 @@ private struct TeamColumn: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6 * k) {
-            Text(team.title)
+            Text(LocalizedStringKey(team.title))
                 .leagueLabel(scale: k, color: enemy ? LeagueTheme.red.opacity(0.9) : LeagueTheme.teal)
                 .padding(.bottom, 2 * k)
             ForEach(team.players) { player in
@@ -209,7 +212,7 @@ private struct PlayerRow: View {
         HStack(spacing: 9 * k) {
             ItemIcon(url: iconURL, size: 30 * k, frameColor: player.isMe ? LeagueTheme.gold : LeagueTheme.bronze)
             VStack(alignment: .leading, spacing: 1 * k) {
-                Text(rankText)
+                Text([championName(player.championKey), rankText].compactMap { $0 }.joined(separator: " · "))
                     .font(LeagueTheme.body(12.5 * k, .semibold))
                     .foregroundStyle(player.rank?.isRanked == true ? LeagueTheme.text : LeagueTheme.muted)
                 HStack(spacing: 4 * k) {
@@ -217,7 +220,7 @@ private struct PlayerRow: View {
                     ForEach(Array(player.flags.prefix(2).enumerated()), id: \.offset) { _, flag in
                         FlagChip(flag: flag, partner: partner(flag), k: k)
                     }
-                    Text(player.gameName.isEmpty ? "Hidden name" : player.gameName)
+                    Text(player.gameName.isEmpty ? locale.gameLabel("Hidden name") : player.gameName)
                         .font(LeagueTheme.body(10.5 * k))
                         .foregroundStyle(LeagueTheme.muted)
                         .layoutPriority(-1)
@@ -253,9 +256,11 @@ private struct PlayerRow: View {
         return championName(key)
     }
 
+    @Environment(\.locale) private var locale
+
     private var rankText: String {
-        guard let rank = player.rank else { return loadingRanks ? "Looking up rank…" : "Rank unknown" }
-        return rank.label
+        guard let rank = player.rank else { return locale.gameLabel(loadingRanks ? "Looking up rank…" : "Rank unknown") }
+        return locale.gameLabel(rank.label)
     }
 
     /// teal or red only when the sample is big enough to mean something.
@@ -274,7 +279,7 @@ private struct FlagChip: View {
     let k: CGFloat
 
     var body: some View {
-        Text(flag.label(partner: partner))
+        label
             .font(LeagueTheme.body(9.5 * k, .bold))
             .foregroundStyle(color)
             .padding(.horizontal, 4 * k)
@@ -282,6 +287,13 @@ private struct FlagChip: View {
             .background(color.opacity(0.14), in: RoundedRectangle(cornerRadius: 2 * k))
             .fixedSize()
             .accessibilityLabel(flag.detail(partner: partner))
+    }
+
+    private var label: Text {
+        if case .streak(let won, let count) = flag {
+            return won ? Text("\(count) wins in a row") : Text("\(count) losses in a row")
+        }
+        return Text(LocalizedStringKey(flag.label(partner: partner)))
     }
 
     private var color: Color {

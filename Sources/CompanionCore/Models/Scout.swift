@@ -61,6 +61,56 @@ public struct ScoutTeam: Sendable, Equatable, Identifiable {
     public init(title: String, players: [ScoutPlayer]) { self.title = title; self.players = players }
 }
 
+/// Presentation only. Never persist the link between the two rosters.
+package struct ScoutForm: Sendable, Equatable {
+    package let percent: Int?
+    package let games: Int
+    package let streak: ScoutFlag?
+
+    init?(_ player: ScoutPlayer) {
+        percent = player.rank?.winRatePercent
+        games = player.rank?.games ?? 0
+        streak = player.flags.first { flag in
+            if case .streak = flag { return true }
+            return false
+        }
+        if percent == nil && streak == nil { return nil }
+    }
+}
+
+/// A short reading window, measured on the game clock. A late rank update
+/// or a reconnect cannot restart it. The duration is a UI preference.
+package struct ScoutOpening: Sendable, Equatable {
+    var dismissed = false
+    package func visible(phase: AppPhase, running: Bool, time: Double?) -> Bool {
+        guard !dismissed, phase == .inGame || phase == .client(.inProgress) else { return false }
+        guard let time else { return !running }
+        return time.isFinite && time < 12 && (!running || time > 0)
+    }
+}
+
+/// Match by Riot identity across the entire live roster, never by row, role
+/// or champion alone. Ties and contradictory champion assignments stay blank.
+package struct ScoutLookup {
+    private let matches: [(Player, ScoutPlayer)]
+
+    package init(_ roster: [Player], board: ScoutBoard?) {
+        let live = LiveRoster(roster)
+        matches = (board?.players ?? []).compactMap { scout in
+            guard !scout.gameName.isEmpty, let player = live.resolve(scout.riotId).player,
+                  !player.isBot else { return nil }
+            return (player, scout)
+        }
+    }
+
+    package func form(for player: Player, championKey: Int?) -> ScoutForm? {
+        let rows = matches.filter { $0.0 == player }
+        guard rows.count == 1, let scout = rows.first?.1 else { return nil }
+        if let championKey, scout.championKey > 0, championKey != scout.championKey { return nil }
+        return ScoutForm(scout)
+    }
+}
+
 /// both teams of the running game, from the client's gameflow session. my team comes first.
 public struct ScoutBoard: Sendable, Equatable {
     public var teams: [ScoutTeam]

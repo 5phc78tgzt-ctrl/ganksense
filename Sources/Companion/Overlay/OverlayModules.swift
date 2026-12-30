@@ -367,23 +367,28 @@ struct JunglerRow: View {
     let status: JunglerStatus
     @Environment(\.hudScale) private var k
 
+    private var noReport: Bool { status.state == .noReport }
+    private var title: String {
+        if noReport, !status.champion.isEmpty { return "JG · " + status.champion }
+        return (highlighted ? "Caution · " : "") + status.headline
+    }
     private var highlighted: Bool { status.laneEvent != nil }
     private var tint: Color { highlighted ? LeagueTheme.gold : LeagueTheme.muted }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3 * k) {
             HStack(alignment: .capCenter, spacing: 6 * k) {
-                Image(systemName: highlighted ? "exclamationmark.triangle.fill" : status.isDead ? "moon.zzz.fill" : "eye.fill")
+                Image(systemName: highlighted ? "exclamationmark.triangle.fill" : status.isDead ? "moon.zzz.fill" : noReport ? "eye.slash" : "eye.fill")
                     .font(.system(size: 9 * k, weight: .semibold))
                     .foregroundStyle(tint)
                     .alignmentGuide(.capCenter) { $0[VerticalAlignment.center] }
-                GameLabel((highlighted ? "Caution · " : "") + status.headline)
+                GameLabel(title)
                     .font(LeagueTheme.body(12 * k, .medium))
                     .foregroundStyle(tint)
                     .lineLimit(1)
                     .capCentered(size: 12 * k, weight: .medium)
                 Spacer(minLength: 4 * k)
-                GameLabel(status.detail)
+                GameLabel(noReport ? "No sighting" : status.detail)
                     .hudLabel(scale: k, color: tint)
                     .lineLimit(1)
                     .fixedSize()

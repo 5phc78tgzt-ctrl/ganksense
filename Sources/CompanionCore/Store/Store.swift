@@ -104,8 +104,35 @@ public struct Settings: Codable, Sendable, Equatable {
         bannerStyle = defaults.bannerStyle
     }
 
+    package var jungleLineEnabled: Bool {
+        get { showJunglerLine }
+        set {
+            showJunglerLine = newValue
+            if newValue { persistentCards.insert(.jungler) }
+        }
+    }
+
+    package func isPinned(_ module: OverlayModule) -> Bool {
+        (module != .jungler || showJunglerLine) && persistentCards.contains(module)
+    }
+
+    package func isSelected(_ card: OverlayModule, for moment: OverlayMoment) -> Bool {
+        if card == .jungler && !showJunglerLine { return false }
+        if moment == .alive { return isPinned(card) }
+        return cardMoments[moment.rawValue + "." + card.rawValue] ?? moment.modules(overlayPreset).contains(card)
+    }
+
+    package mutating func select(_ card: OverlayModule, for moment: OverlayMoment, enabled: Bool) {
+        if moment == .alive {
+            if isPinned(card) != enabled { togglePin(card) }
+        } else {
+            if card == .jungler && enabled { showJunglerLine = true }
+            cardMoments[moment.rawValue + "." + card.rawValue] = enabled
+        }
+    }
+
     package mutating func togglePin(_ module: OverlayModule) {
-        if persistentCards.contains(module) {
+        if isPinned(module) {
             persistentCards.remove(module)
         } else {
             persistentCards.insert(module)

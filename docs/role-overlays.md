@@ -1,8 +1,14 @@
 # Role cards for Summoner’s Rift
 
-Open **Settings → Overlay → Cards by moment**. The next purchase and recent jungle reports appear in lane by default. Choose Play style and vision to add role-specific prompts. Hold the scoreboard key to click a temporary pin. Clicks pass through to League.
+Open **Settings → Overlay → Cards by moment**. The next purchase and the enemy jungler appear in lane by default. Choose Play style and vision to add role-specific prompts. Hold the scoreboard key to click a temporary pin. Clicks pass through to League.
 
-The jungle report requires a relevant event, an estimated respawn or your manual mark. A recent objective can provide location evidence. A takedown identifies the champions involved. Keep checking League’s map for their actual positions.
+Turning on **Show enemy jungler line** pins it in lane. Use the matrix for Tab, death and shop. The card retains a slot on crowded layouts. An older extra pin or a large timer table may give way. A crossed-out eye means no sighting. The card shows the champion when known and stays neutral after a mark expires. A recent objective can provide location evidence. A takedown identifies the champions involved. Keep checking League’s map for their actual positions.
+
+## Teams during loading and on Tab
+
+The loading card shows each player before all ranks arrive. It closes at 0:12 on the game clock or earlier when you use the scoreboard, shop view or in-game settings. Opening another app hides it. If you connect later, hold the scoreboard key to see the teams in the companion window.
+
+On the team rows, **55% (40)** means 22 wins in 40 ranked Solo/Duo games this season. **↑3** and **↓3** mean three recent Rift wins or losses in a row. These streaks use qualifying Rift games in the last 20 client matches, excluding remakes. They may include several Rift queues. The season percentage needs both win and loss counts. A missing rank or unreliable identity leaves the corresponding value blank. These views reuse the in-memory roster and request no additional OP.GG data.
 
 ## Read the card
 

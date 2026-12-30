@@ -97,10 +97,8 @@ final class OverlayState {
         case .augments: return !c.augments.isEmpty
         case .damage: return c.adShare != nil || c.plan != nil
         case .spike: return c.spike != nil
-        case .jungler:
-            guard let jungle = c.jungler else { return false }
-            if case .noReport = jungle.state { return false }
-            return true
+        // The coordinator uses nil for disabled/unsupported, .noReport for a quiet game.
+        case .jungler: return c.jungler != nil
         case .gold: return c.goldLead != nil || c.comparison != nil
         }
     }

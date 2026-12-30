@@ -93,7 +93,7 @@ struct InGameSettings: View {
                         settings.togglePin(card)
                         model.coordinator.updateSettings(settings)
                     } label: {
-                        Label(LocalizedStringKey(card.title), systemImage: model.coordinator.settings.persistentCards.contains(card) ? "pin.fill" : "pin")
+                        Label(LocalizedStringKey(card.title), systemImage: model.coordinator.settings.isPinned(card) ? "pin.fill" : "pin")
                     }.help(card.title)
                 }
             }

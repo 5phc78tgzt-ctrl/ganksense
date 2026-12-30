@@ -60,6 +60,7 @@ final class OverlayController {
         tab.onChange = { [weak self] held in
             guard let self else { return }
             self.tabHeld = held
+            if held { self.coordinator.scout.dismissOpening() }
             if held { self.model.lastTab = .now; self.model.feedback("Tab") }
             self.model.companionTabHeld = held
             AppLog.app.notice("Tab \(held ? "held" : "released", privacy: .public)")
@@ -82,7 +83,11 @@ final class OverlayController {
         }
         tab.onPointer = { [weak self] in self?.samplePointer() }
         tab.onMarkLane = { [weak self] mark in self?.coordinator.markLane(mark); self?.model.feedback(mark.rawValue) }
-        tab.onShopChange = { [weak self] in self?.update() }
+        tab.onShopChange = { [weak self] in
+            guard let self else { return }
+            if self.tab.shopOpen { self.coordinator.scout.dismissOpening() }
+            self.update()
+        }
         tab.onFrontmostChange = { [weak self] in
             guard let self else { return }
             self.update()
@@ -324,6 +329,7 @@ final class OverlayController {
             return
         }
         if command == .menu {
+            coordinator.scout.dismissOpening()
             if model.editingHUD { model.editingHUD = false; return }
             if quickHUD.isOpen { quickHUD.close() }
             else if let area = targetArea() { quickHUD.open(in: area.visible) }
@@ -812,13 +818,18 @@ extension OverlayController {
                     hud.full = moment != .alive
                     hud.active = true
                     hud.pinned = OverlayModule.recommended
+                    // Exercise both the neutral and reported states in the real HUD.
+                    if moment == .alive, color == .light {
+                        hud.content.jungler = JunglerStatus(champion: sample.jungler?.champion ?? "Vi", state: .noReport)
+                    }
                     hud.rails = OverlayRails(cards: hud.visibleCards,
                         placements: moment == .dead ? ["shopping": .main, "timers": .opposite] : [:],
                         anchor: .rightUpper, visible: CGRect(origin:.zero,size:size),
                         requestedScale: max(1,size.height/900), width: LeagueTheme.moduleWidth,
                         padding: OverlayLayout.shadowPadding, scoreboard: moment == .tab, timer: false,
                         heights: hud.cardHeights, reference: hud.layoutReference, readable: true)
-                    guard !(hud.rails.main.cards + hud.rails.opposite.cards).isEmpty else {
+                    guard !(hud.rails.main.cards + hud.rails.opposite.cards).isEmpty,
+                          moment != .alive || hud.rails.main.cards.contains(.jungler) else {
                         throw CocoaError(.fileReadCorruptFile)
                     }
                     try capture.write(moment == .alive ? "lane" : moment.rawValue) {

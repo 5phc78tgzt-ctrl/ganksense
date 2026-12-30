@@ -181,6 +181,32 @@ final class CompanionDisplayController {
     }
 }
 
+/// Keep the scoreboard at three lines per player even with seven items.
+private struct ScoutFormLine: View {
+    let form: ScoutForm
+
+    var body: some View {
+        HStack(spacing: 5) {
+            if let rate = form.percent {
+                Text(verbatim: "\(rate)% (\(form.games))")
+                    .foregroundStyle(LeagueTheme.text)
+                    .help("Solo/Duo season win rate and games played")
+            }
+            if case let .streak(won, count)? = form.streak {
+                HStack(spacing: 2) {
+                    Image(systemName: won ? "arrow.up" : "arrow.down")
+                    Text(verbatim: String(count))
+                }
+                .foregroundStyle(won ? LeagueTheme.teal : LeagueTheme.red)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(won ? Text("\(count) wins in a row") : Text("\(count) losses in a row"))
+                .help(won ? Text("\(count) wins in a row") : Text("\(count) losses in a row"))
+            }
+        }
+        .font(LeagueTheme.body(11, .semibold)).monospacedDigit().fixedSize()
+    }
+}
+
 private struct CompanionBoard: View {
     let model: AppModel
     let close: (() -> Void)?
@@ -282,6 +308,11 @@ private struct CompanionBoard: View {
                             if let tip = c.advisor.matchup?.tip { Text(tip).lineLimit(3) }
                         }.frame(width: 420, alignment: .leading)
                     }
+                } else if c.phase == .inGame, !c.gameClockRunning, let board = c.scout.board {
+                    ScoutCard(board: board, loadingRanks: c.scout.loadingRanks,
+                              iconURL: { model.coordinator.settings.artEnabled ? model.championIconURL(key: $0) : nil },
+                              championName: { c.championCatalog?.champion(key: $0)?.name },
+                              scale: 1.2, plan: c.loadingPlan)
                 } else if let snapshot = c.snapshot, c.liveStatus == .connected {
                     VStack(alignment:.leading,spacing:6) {
                         if let analysis = c.roleAnalysis(snapshot) { analysisBar(analysis, snapshot) }
@@ -368,9 +399,10 @@ private struct CompanionBoard: View {
 
     /// Two five-player columns and a third column of context. Nothing needs a scroll or focus change.
     private func scoreboard(_ snapshot: LiveGameSnapshot) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            roster("Your team", players: snapshot.me.map { [$0] + snapshot.allies } ?? [])
-            roster("Opponents", players: snapshot.enemies)
+        let lookup = ScoutLookup(snapshot.allPlayers, board: c.scout.board)
+        return HStack(alignment: .top, spacing: 12) {
+            roster("Your team", players: snapshot.me.map { [$0] + snapshot.allies } ?? [], lookup: lookup)
+            roster("Opponents", players: snapshot.enemies, lookup: lookup)
             VStack(alignment: .leading, spacing: 8) {
                 if let lead = c.goldLead { GoldLeadCard(lead: lead) }
                 if let jungler = c.jungleIndicator {
@@ -407,12 +439,19 @@ private struct CompanionBoard: View {
             .max { $0.goldTotal < $1.goldTotal }.map { c.localItemNames[$0.id] ?? $0.name }
     }
 
-    private func roster(_ title: String, players: [Player]) -> some View {
+    private func roster(_ title: String, players: [Player], lookup: ScoutLookup) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(LocalizedStringKey(title)).leagueLabel(color: LeagueTheme.gold, size: 12)
+            HStack(spacing: 4) {
+                Text(LocalizedStringKey(title)).leagueLabel(color: LeagueTheme.gold, size: 12)
+                Spacer(minLength: 0)
+                Text("Solo/Duo · Streak").font(.caption).foregroundStyle(LeagueTheme.muted)
+            }
             if players.isEmpty { Text("Waiting for players").foregroundStyle(LeagueTheme.muted) }
             ForEach(Array(players.prefix(5).enumerated()), id: \.offset) { _, player in
                 let row = MatchRow(player)
+                let key = c.championCatalog?.champion(id: player.championID)?.key
+                    ?? c.championCatalog?.champion(displayName: player.championName)?.key
+                let form = lookup.form(for: player, championKey: key)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 5) {
                         portrait(player.championID)
@@ -440,14 +479,16 @@ private struct CompanionBoard: View {
                             Text(name).foregroundStyle(LeagueTheme.muted)
                         }
                     }
-                    HStack(spacing: 4) {
+                    HStack(spacing: 3) {
                         ForEach(Array((c.settings.artEnabled ? row.items : []).enumerated()), id: \.offset) { _, id in
-                            ItemIcon(url: model.itemIconURL(id), size: 23, frameColor: LeagueTheme.bronze,
+                            ItemIcon(url: model.itemIconURL(id), size: form == nil ? 23 : 20, frameColor: LeagueTheme.bronze,
                                      itemName: c.localItemNames[id] ?? c.itemCatalog?.item(id)?.name ?? String(id))
                         }
                         if let name = mostValuableItem(row) {
-                            Text(name).font(.caption).foregroundStyle(LeagueTheme.muted)
+                            Text(name).font(.caption).foregroundStyle(LeagueTheme.muted).layoutPriority(-1)
                         }
+                        Spacer(minLength: 0)
+                        if let form { ScoutFormLine(form: form) }
                     }.frame(height: 23)
                 }
                 .font(LeagueTheme.body(12, .medium))

@@ -15,6 +15,12 @@ public final class ScoutTracker {
     }
 
     public private(set) var board: ScoutBoard?
+    package private(set) var opening = ScoutOpening()
+
+    package func dismissOpening() {
+        if !opening.dismissed { opening.dismissed = true }
+    }
+
     private(set) var roleSamples = [Role: TierPace]()
     /// ranks are still being looked up. once false, a player without a rank stays unknown for this game.
     public private(set) var loadingRanks = false
@@ -44,6 +50,7 @@ public final class ScoutTracker {
         if loadingRanks { loadingRanks = false }
         clearPools()
         if board != nil { board = nil }
+        if opening.dismissed { opening = ScoutOpening() }
         roleSamples = [:]
     }
 
@@ -72,31 +79,40 @@ public final class ScoutTracker {
         loadingRanks = true
         let sleep = env.sleep
         task = Task { [weak self] in
+            var histories: [String: [MatchSummary]]?
             for attempt in 0..<2 {
-                if attempt > 0 {
-                    do { try await sleep(Self.retryDelay) } catch { return }
-                }
                 guard !Task.isCancelled, let self else { return }
-                if await self.attempt(source) { break }
+                if attempt > 0 {
+                    // A missing roster needs a quick retry within the loading screen.
+                    let delay: Duration = self.board == nil ? .seconds(2) : Self.retryDelay
+                    do { try await sleep(delay) } catch { return }
+                }
+                guard !Task.isCancelled else { return }
+                let complete = await self.attempt(source)
+                guard !Task.isCancelled else { return }
+                if complete || attempt == 1 { self.loadingRanks = false }
+                guard let current = self.board else { continue }
+                // Do not wait for a missing player's rank before showing everyone's streaks.
+                // Keep one set of samples for this task only, including a possible rank retry.
+                if histories == nil {
+                    histories = await Self.recentGames(source, ids: Set(current.players.compactMap(\.puuid)))
+                }
+                guard !Task.isCancelled, let histories else { return }
+                self.roleSamples = TierPace.samples(board: current, histories: histories)
+                let flagged = ScoutFlags.compute(board: current, histories: histories)
+                if flagged != current { self.board = flagged }
+                if complete { break }
             }
-            guard !Task.isCancelled, let self else { return }
-            self.loadingRanks = false
-            await self.loadFlags(source)
         }
     }
 
-    /// recent games of every player, then the flags. runs once, after the ranks (which show first).
-    private func loadFlags(_ source: ScoutSource) async {
-        guard let puuids = board?.players.compactMap(\.puuid), !puuids.isEmpty else { return }
+    private static func recentGames(_ source: ScoutSource, ids: Set<String>) async -> [String: [MatchSummary]] {
         var histories: [String: [MatchSummary]] = [:]
         await withTaskGroup(of: (String, [MatchSummary]?).self) { group in
-            for puuid in puuids { group.addTask { (puuid, await source.scoutHistory(puuid: puuid)) } }
+            for puuid in ids { group.addTask { (puuid, await source.scoutHistory(puuid: puuid)) } }
             for await (puuid, games) in group { if let games { histories[puuid] = games } }
         }
-        guard !Task.isCancelled, let current = board else { return }
-        roleSamples = TierPace.samples(board: current, histories: histories)
-        let flagged = ScoutFlags.compute(board: current, histories: histories)
-        if flagged != current { board = flagged }
+        return histories
     }
 
     /// true when the board is complete: a roster, and a rank for every player the client gave an id for.
@@ -105,21 +121,24 @@ public final class ScoutTracker {
         if current == nil {
             guard let roster = await source.scoutRoster(), !Task.isCancelled else { return false }
             current = ScoutBoard(teams: roster.teams, region: roster.region)
+            // A single slow rank endpoint must not hide both teams during loading.
+            board = current
         }
         guard var next = current else { return false }
-        let missing = next.players.filter { $0.rank == nil }.compactMap(\.puuid)
-        var ranks: [String: ScoutRank] = [:]
+        let missing = Set(next.players.filter { $0.rank == nil }.compactMap(\.puuid))
         await withTaskGroup(of: (String, ScoutRank?).self) { group in
             for puuid in missing { group.addTask { (puuid, await source.scoutRank(puuid: puuid)) } }
-            for await (puuid, rank) in group { if let rank { ranks[puuid] = rank } }
-        }
-        guard !Task.isCancelled else { return false }
-        for t in next.teams.indices {
-            for p in next.teams[t].players.indices {
-                if let puuid = next.teams[t].players[p].puuid, let rank = ranks[puuid] { next.teams[t].players[p].rank = rank }
+            for await (puuid, rank) in group {
+                guard !Task.isCancelled, let rank else { continue }
+                for t in next.teams.indices {
+                    for p in next.teams[t].players.indices where next.teams[t].players[p].puuid == puuid {
+                        next.teams[t].players[p].rank = rank
+                    }
+                }
+                if board != next { board = next }
             }
         }
-        board = next
+        guard !Task.isCancelled else { return false }
         return next.players.allSatisfy { $0.puuid == nil || $0.rank != nil }
     }
 

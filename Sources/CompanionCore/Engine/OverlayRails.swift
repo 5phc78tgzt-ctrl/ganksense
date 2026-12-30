@@ -163,8 +163,12 @@ public struct OverlayRails: Equatable, Sendable {
                 let bottom = visible.height * (map ? max(0.42, 0.42 * min(1.3, hudSize)) : 0.42)
                 let budget = max(0, (visible.height - bottom - top) / k - overhead)
                 var used: CGFloat = 0
+                // Keep the selected jungle line on its chosen side when a tall
+                // timer table would otherwise occupy its last few points.
+                var reserve = stack.cards.contains(.jungler) && height(.jungler) <= budget ? height(.jungler) : 0
                 stack.cards = stack.cards.filter { card in
-                    guard used + height(card) <= budget else { return false }
+                    if card == .jungler { reserve = 0 }
+                    guard used + height(card) + reserve <= budget else { return false }
                     used += height(card)
                     return true
                 }

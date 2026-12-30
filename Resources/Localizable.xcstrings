@@ -2626,22 +2626,6 @@
         }
       }
     },
-    "Shows your latest mark or a timed event. Without a report, the position stays unknown.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Shows your latest mark or a timed event. Without a report, the position stays unknown."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zeigt die letzte Markierung oder ein Ereignis mit Zeitangabe. Sonst bleibt der Ort unbekannt."
-          }
-        }
-      }
-    },
     "A gold edge for a fresh takedown involving your lane partner or a river objective on your side. Uses assigned roles and the kill feed.": {
       "localizations": {
         "en": {
@@ -7758,6 +7742,278 @@
           "stringUnit": {
             "state": "translated",
             "value": "⌥⌘R · HUD   ⌥⌘U · An/aus   ⌥⌘T · Tab   ⌥⌘P · Shop"
+          }
+        }
+      }
+    },
+    "Turning this on pins the jungler in lane. Without a sighting the card stays neutral. Choose other views under Cards by moment.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turning this on pins the jungler in lane. Without a sighting the card stays neutral. Choose other views under Cards by moment."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beim Einschalten wird der Jungler in der Lane angepinnt. Ohne Sichtung bleibt die Karte neutral. Weitere Ansichten findest du unter „Karten nach Spielsituation“."
+          }
+        }
+      }
+    },
+    "No sighting": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No sighting"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine Sichtung"
+          }
+        }
+      }
+    },
+    "Solo/Duo · Streak": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo/Duo · Streak"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo/Duo · Serie"
+          }
+        }
+      }
+    },
+    "Solo/Duo season win rate and games played": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo/Duo season win rate and games played"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Siegquote und Spiele dieser Solo/Duo-Saison"
+          }
+        }
+      }
+    },
+    "%lld wins in a row": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld wins in a row"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld Siege in Folge"
+          }
+        }
+      }
+    },
+    "%lld losses in a row": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld losses in a row"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld Niederlagen in Folge"
+          }
+        }
+      }
+    },
+    "Looking up rank…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Looking up rank…"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rang wird geladen …"
+          }
+        }
+      }
+    },
+    "Rank unknown": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rank unknown"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rang unbekannt"
+          }
+        }
+      }
+    },
+    "Unranked": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unranked"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ungewertet"
+          }
+        }
+      }
+    },
+    "Enemy team": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enemy team"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gegnerteam"
+          }
+        }
+      }
+    },
+    "Blue team": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blue team"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blaues Team"
+          }
+        }
+      }
+    },
+    "Red team": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Red team"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rotes Team"
+          }
+        }
+      }
+    },
+    "Players": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Players"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spieler"
+          }
+        }
+      }
+    },
+    "Hidden name": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hidden name"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Name verborgen"
+          }
+        }
+      }
+    },
+    "%lld games": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld games"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld Spiele"
+          }
+        }
+      }
+    },
+    "New on champ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New on champ"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neu auf dem Champion"
+          }
+        }
+      }
+    },
+    "Your plan · %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your plan · %@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein Plan · %@"
           }
         }
       }

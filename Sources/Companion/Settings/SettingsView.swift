@@ -523,8 +523,8 @@ private struct OverlaySettings: View {
             }
             RowDivider()
             SettingRow(title: "Show enemy jungler line",
-                       hint: "Shows your latest mark or a timed event. Without a report, the position stays unknown.") {
-                SettingSwitch(isOn: model.setting(\.showJunglerLine))
+                       hint: "Turning this on pins the jungler in lane. Without a sighting the card stays neutral. Choose other views under Cards by moment.") {
+                SettingSwitch(isOn: model.setting(\.jungleLineEnabled))
             }
             RowDivider()
             if model.coordinator.settings.showJunglerLine {
@@ -838,6 +838,7 @@ struct CardOrder: View {
                 Button("Suggested pins") {
                     var settings = model.coordinator.settings
                     settings.persistentCards = OverlayModule.recommended
+                    settings.showJunglerLine = true
                     model.coordinator.updateSettings(settings)
                 }
                 Button("Reset this map", action: reset)
@@ -862,7 +863,7 @@ struct CardOrder: View {
                 settings.togglePin(card)
                 model.coordinator.updateSettings(settings)
             } label: {
-                Image(systemName: model.coordinator.settings.persistentCards.contains(card) ? "pin.fill" : "pin")
+                Image(systemName: model.coordinator.settings.isPinned(card) ? "pin.fill" : "pin")
             }
             .help("Toggle visibility without Tab")
             .accessibilityLabel("Keep \(card.title) visible")
@@ -982,16 +983,11 @@ struct MomentGrid: View {
     let labels = ["Lane","Shop","Death","Tab"]
 
     private func selection(_ card: OverlayModule, _ moment: OverlayMoment) -> Binding<Bool> {
-        let key = moment.rawValue + "." + card.rawValue
-        return Binding(get: {
-            let s = model.coordinator.settings
-            if moment == .alive { return s.persistentCards.contains(card) }
-            return s.cardMoments[key] ?? moment.modules(s.overlayPreset).contains(card)
+        Binding(get: {
+            model.coordinator.settings.isSelected(card, for: moment)
         }, set: { enabled in
             var s = model.coordinator.settings
-            if moment == .alive {
-                if s.persistentCards.contains(card) != enabled { s.togglePin(card) }
-            } else { s.cardMoments[key] = enabled }
+            s.select(card, for: moment, enabled: enabled)
             model.coordinator.updateSettings(s)
         })
     }

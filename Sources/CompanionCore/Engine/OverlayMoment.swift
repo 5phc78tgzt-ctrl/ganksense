@@ -70,7 +70,13 @@ public enum OverlayMoment: String, Sendable, Equatable {
         let order = OverlayModule.ordered(ordered).filter { available.contains($0) }
         let pinned = order.filter { pins.contains($0) }
         let rest = order.filter { !pins.contains($0) && (custom[rawValue + "." + $0.rawValue] ?? base.contains($0)) }
-        var result = Array((pinned + rest).prefix(cap))
+        // A selected jungle card must survive an older saved order with more pins
+        // than slots. Keep the order of the surviving cards and the moment's cap.
+        let candidates = pinned + rest
+        var result = Array(candidates.prefix(cap))
+        if !result.contains(.jungler), candidates.contains(.jungler) {
+            result[result.count - 1] = .jungler
+        }
         if alert, available.contains(.spike), !result.contains(.spike) { result.append(.spike) }
         return result
     }
