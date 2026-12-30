@@ -7,6 +7,17 @@ struct InGameSection: View {
     private var coordinator: Coordinator { model.coordinator }
 
     var body: some View {
+        if coordinator.waitingForPlayer {
+            GlassSection {
+                Label("Waiting for League to identify your champion", systemImage: "hourglass")
+                    .font(.callout)
+            }
+        } else {
+            liveContent
+        }
+    }
+
+    private var liveContent: some View {
         VStack(spacing: 10) {
             if coordinator.snapshot?.isHowlingAbyss != true {
                 GlassSection {
@@ -42,6 +53,35 @@ struct InGameSection: View {
                     Text(coordinator.snapshot == nil ? "Loading game data" : "No build suggestion yet")
                         .font(.callout)
                         .foregroundStyle(Palette.secondaryText)
+                }
+            }
+
+            if let snapshot = coordinator.snapshot, snapshot.isSummonersRift || snapshot.isPracticeTool {
+                GlassSection {
+                    DisclosureGroup("Buff estimates") {
+                    Text("Mark a drop when you see it. Picking it up starts your buff timer.")
+                        .font(.caption).foregroundStyle(Palette.secondaryText)
+                    ForEach(Crest.allCases, id: \.self) { crest in
+                        HStack {
+                            Text(crest.rawValue).font(.callout.weight(.medium))
+                            Spacer()
+                            Button("Drop") { coordinator.markBuff(crest, .dropped) }
+                            Button("Taken") { coordinator.markBuff(crest, .collected) }
+                                .disabled(snapshot.localPlayerDead)
+                            Button("Camp") { coordinator.markBuff(crest, .camp) }
+                            Button("Clear") { coordinator.markBuff(crest, .clear) }
+                        }.controlSize(.small)
+                    }
+                    }
+                    if coordinator.liveStatus == .connected {
+                        ForEach(coordinator.buffReadings, id: \.label) { timer in
+                            HStack {
+                                Text(timer.label)
+                                Spacer()
+                                Text(timer.clock).monospacedDigit()
+                            }.font(.callout)
+                        }
+                    } else { Text("Waiting for live data").font(.caption) }
                 }
             }
 
@@ -97,12 +137,12 @@ private struct SuggestionSummary: View {
 struct PopoverItemIcon: View {
     let url: URL?
     /// shared with the overlay's icons: disk + memory cache, so reopening the popover never re-downloads.
-    @State private var image: NSImage?
+    @State private var loaded: (url: URL, image: NSImage)?
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 4, style: .continuous)
         Group {
-            if let image = url.flatMap(ItemIconStore.cached) ?? image {
+            if let image = url.flatMap(ItemIconStore.cached) ?? (loaded?.url == url ? loaded?.image : nil) {
                 Image(nsImage: image).resizable().interpolation(.high)
             } else {
                 shape.fill(.quaternary)
@@ -111,8 +151,8 @@ struct PopoverItemIcon: View {
         .frame(width: 28, height: 28)
         .clipShape(shape)
         .task(id: url) {
-            guard let url else { image = nil; return }
-            image = await ItemIconStore.load(url)
+            guard let url else { loaded = nil; return }
+            if let image = await ItemIconStore.loadWithRetry(url), !Task.isCancelled { loaded = (url, image) }
         }
         .accessibilityHidden(true)
     }

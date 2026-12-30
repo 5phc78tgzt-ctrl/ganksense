@@ -1,64 +1,125 @@
 import AppKit
 import CompanionCore
 
-/// the display hosting the league game window. reads only window owner names and bounds, never titles or contents. needs no macos
-/// permission (titles are what screen recording would unlock, and they are not read).
+/// Only window ownership, visibility and geometry are read. No window titles or pixels.
 @MainActor
 enum GameScreen {
-    private static let owners: Set<String> = ["LeagueofLegends", "League of Legends"]
+    private static var tracker = GameDisplay()
+    static var companionScreen: (() -> String?)?
 
-    /// a display's frame and visible frame in appkit coordinates.
     struct Area {
         let frame: NSRect
         let visible: NSRect
+        var display: CGDirectDisplayID?
+        var order = GameDisplay.Order()
     }
 
-    /// read live from core graphics: league's fullscreen switches the display mode, and nsscreen only catches up
-    /// seconds later.
-    static func current() -> Area {
-        var display = NSScreen.main.flatMap(displayID) ?? CGMainDisplayID()
-        if let bounds = gameWindowBounds() {
-            var found: CGDirectDisplayID = 0
-            var count: UInt32 = 0
-            // cg window bounds and display bounds share the same top-left global space.
-            if CGGetDisplaysWithPoint(CGPoint(x: bounds.midX, y: bounds.midY), 1, &found, &count) == .success, count > 0 {
-                display = found
-            }
+    static func displayID(_ screen: NSScreen) -> CGDirectDisplayID? {
+        (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
+    }
+
+    private static var screens: [GameDisplay.Screen] {
+        NSScreen.screens.compactMap { screen in
+            guard let id = displayID(screen) else { return nil }
+            return GameDisplay.Screen(id: id, bounds: CGDisplayBounds(id))
         }
-        return area(of: display)
+    }
+
+    private static func processes(_ pid: pid_t?) -> Set<Int32> {
+        if let pid { return [pid] }
+        let workspace = NSWorkspace.shared
+        if let front = workspace.frontmostApplication, TabWatcher.isGame(front) { return [front.processIdentifier] }
+        return Set(workspace.runningApplications.compactMap { app -> Int32? in
+            guard !app.isTerminated, TabWatcher.isGame(app) else { return nil }
+            return app.processIdentifier
+        })
+    }
+
+    private static func window(processes: Set<Int32>, screens: [GameDisplay.Screen],
+                               order: inout GameDisplay.Order) -> GameDisplay.Window? {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+                as? [[String: Any]] else { return nil }
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        let candidates = list.enumerated().compactMap { index, info -> GameDisplay.Window? in
+            guard let pid = (info[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value else { return nil }
+            if pid == ownPID, let number = (info[kCGWindowNumber as String] as? NSNumber)?.intValue {
+                order.own[number] = index
+                return nil
+            }
+            guard processes.isEmpty || processes.contains(pid),
+                  (info[kCGWindowAlpha as String] as? NSNumber)?.doubleValue != 0,
+                  let dict = info[kCGWindowBounds as String] as? NSDictionary,
+                  let frame = CGRect(dictionaryRepresentation: dict as CFDictionary) else { return nil }
+            return GameDisplay.Window(pid: pid, owner: info[kCGWindowOwnerName as String] as? String ?? "", bounds: frame, index: index)
+        }
+        let game = GameDisplay.window(candidates, processes: processes, screens: screens)
+        order.bounds = game?.bounds
+        order.game = game?.index
+        return game
+    }
+
+    static func gameWindowBounds() -> CGRect? {
+        var order = GameDisplay.Order()
+        return window(processes: processes(nil), screens: screens, order: &order)?.bounds
+    }
+
+    static func gameDisplay(preferred: String, companion: String, processID: pid_t? = nil,
+                            requireWindow: Bool = false) -> CGDirectDisplayID? {
+        var order = GameDisplay.Order()
+        return resolve(preferred: preferred, companion: companion, processID: processID,
+                       requireWindow: requireWindow, order: &order)
+    }
+
+    private static func resolve(preferred: String, companion: String, processID: pid_t?,
+                                requireWindow: Bool, order: inout GameDisplay.Order) -> CGDirectDisplayID? {
+        let displays = screens
+        let pids = processes(processID)
+        let game = window(processes: pids, screens: displays, order: &order)
+        if requireWindow && game == nil { return nil }
+        var pointer: CGDirectDisplayID?
+        if game == nil, let front = NSWorkspace.shared.frontmostApplication, pids.contains(front.processIdentifier) {
+            let location = NSEvent.mouseLocation
+            pointer = NSScreen.screens.first { $0.frame.contains(location) }.flatMap { displayID($0) }
+        }
+        let separate = UInt32(companion) == nil ? (companionScreen?() ?? companion) : companion
+        return tracker.target(screens: displays, window: game, processes: pids,
+                              preferred: preferred, companion: separate, pointer: pointer)
+    }
+
+    static func current(preferred: String = "", companion: String = "") -> Area {
+        let primary = CGMainDisplayID()
+        var order = GameDisplay.Order()
+        let display = resolve(preferred: preferred, companion: companion, processID: nil,
+                              requireWindow: false, order: &order)
+            ?? screens.first(where: { $0.id != UInt32(companion) && $0.id == primary })?.id
+            ?? screens.first(where: { $0.id != UInt32(companion) })?.id
+            ?? primary
+        var result = area(of: display)
+        if let bounds = order.bounds,
+           let window = GameDisplay.playArea(window: bounds, screen: result.frame,
+                   primaryHeight: NSScreen.screens.first?.frame.height ?? CGDisplayBounds(CGMainDisplayID()).height),
+           window != result.frame {
+            let clipped = window.intersection(result.visible)
+            if !clipped.isEmpty { result = Area(frame: window, visible: clipped, display: display) }
+        }
+        result.order = order
+        return result
     }
 
     static func area(of screen: NSScreen) -> Area {
-        displayID(screen).map(area(of:)) ?? Area(frame: screen.frame, visible: screen.visibleFrame)
+        guard let id = displayID(screen) else { return Area(frame: screen.frame, visible: screen.visibleFrame) }
+        return area(of: id)
     }
 
-    private static func area(of display: CGDirectDisplayID) -> Area {
-        // appkit flips window frames with its own cached primary height, which lags a mode change; flipping with
-        // the same value lands the panel where core graphics says the display is.
+    static func area(of display: CGDirectDisplayID) -> Area {
+        // AppKit still uses its cached primary height while a full-screen mode change settles.
         let primaryHeight = NSScreen.screens.first?.frame.height ?? CGDisplayBounds(CGMainDisplayID()).height
         let b = CGDisplayBounds(display)
         let frame = NSRect(x: b.minX, y: primaryHeight - b.maxY, width: b.width, height: b.height)
-        // the cached visible frame (menu bar, dock) is only right once nsscreen matches the live mode.
-        let screen = NSScreen.screens.first { $0.frame == frame }
-        return Area(frame: frame, visible: screen?.visibleFrame ?? frame)
-    }
-
-    private static func displayID(_ screen: NSScreen) -> CGDirectDisplayID? {
-        screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
-    }
-
-    private static func gameWindowBounds() -> CGRect? {
-        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
-                as? [[String: Any]] else { return nil }
-        var best: CGRect?
-        for info in list {
-            guard let owner = info[kCGWindowOwnerName as String] as? String, owners.contains(owner),
-                  let dict = info[kCGWindowBounds as String] as? NSDictionary,
-                  let rect = CGRect(dictionaryRepresentation: dict as CFDictionary),
-                  rect.width >= 320, rect.height >= 240 else { continue }
-            if best.map({ rect.width * rect.height > $0.width * $0.height }) ?? true { best = rect }
-        }
-        return best
+        let screen = NSScreen.screens.first { displayID($0) == display && $0.frame == frame }
+        // The visible frame can be empty for the first few ticks after a Space change.
+        let visible = screen?.visibleFrame.intersection(frame) ?? frame
+        return Area(frame: frame, visible: visible.isEmpty ? frame : visible, display: display)
     }
 }
 
@@ -110,5 +171,27 @@ enum PreviewData {
         return GameRecord(id: "preview-\(champion)", date: Date(), champion: champion, role: .adc, win: win,
                           goalResult: p.goalProgress, deaths: deaths,
                           durationSec: max(p.snapshot.gameData?.gameTime ?? 0, 1_712), isVoid: false, context: context)
+    }
+}
+
+/// Shared Space and ordering policy for all nonactivating in-game windows.
+@MainActor
+class GamePanel: NSPanel {
+    static var foregroundLevel: NSWindow.Level {
+        .init(rawValue: min(Int(CGShieldingWindowLevel()) + 1, Int(CGWindowLevelForKey(.maximumWindow))))
+    }
+
+    func configureGamePanel(interactive: Bool = false) {
+        level = GamePanel.foregroundLevel
+        collectionBehavior = [.canJoinAllSpaces, .canJoinAllApplications, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        ignoresMouseEvents = !interactive
+        hasShadow = false
+        isOpaque = false
+        backgroundColor = .clear
+        hidesOnDeactivate = false
+        isReleasedWhenClosed = false
+        isMovable = false
+        animationBehavior = .none
+        becomesKeyOnlyIfNeeded = true
     }
 }

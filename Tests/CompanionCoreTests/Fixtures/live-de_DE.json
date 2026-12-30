@@ -1,0 +1,36 @@
+{
+  "activePlayer": {
+    "summonerName": "ORDER"
+  },
+  "gameData": {
+    "gameTime": 140,
+    "mapNumber": 11,
+    "gameMode": "CLASSIC"
+  },
+  "allPlayers": [
+    {
+      "summonerName": "ORDER",
+      "team": "ORDER",
+      "championName": "Jinx",
+      "rawChampionName": "game_character_displayname_Jinx",
+      "summonerSpells": {
+        "summonerSpellOne": {
+          "displayName": "Heilen",
+          "rawDisplayName": "GeneratedTip_SummonerSpell_SummonerHeal_DisplayName"
+        }
+      }
+    },
+    {
+      "summonerName": "CHAOS",
+      "team": "CHAOS",
+      "championName": "Vi",
+      "rawChampionName": "game_character_displayname_Vi",
+      "summonerSpells": {
+        "summonerSpellOne": {
+          "displayName": "Zerschmettern",
+          "rawDisplayName": "GeneratedTip_SummonerSpell_SummonerSmite_DisplayName"
+        }
+      }
+    }
+  ]
+}

@@ -28,3 +28,10 @@ import Testing
     #expect(!LocalTrustDelegate.shouldTrust(host: "example.com"))
     #expect(!LocalTrustDelegate.shouldTrust(host: "127.0.0.1.evil.com"))
 }
+
+@Test(arguments: [("CLASSIC", 11, true), ("SWIFTPLAY", 11, true), ("URF", 11, false), ("SWIFTPLAY", 30, false)])
+func swiftplayCountsAsSummonersRift(mode: String, map: Int, expected: Bool) {
+    let s = LiveGameSnapshot(gameData: GameData(gameMode: mode, gameTime: 100, mapNumber: map))
+    #expect(s.hasLiveFeatures == expected)
+    #expect(s.isRecordable == expected)
+}
