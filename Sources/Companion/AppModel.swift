@@ -16,6 +16,9 @@ final class AppModel {
     /// the settings overlay preview closes at this time (nil: not running).
     var overlayPreviewEndsAt: Date?
 
+    let tftReference: TFTReference
+    @ObservationIgnored var openTFT: (() -> Void)?
+
     /// opens the settings window (set by app delegate). the popover is hosted by appkit, outside any swiftui
     /// scene, so the open settings environment action is only the fallback (the popover preview).
     @ObservationIgnored var openSettings: (() -> Void)?
@@ -181,6 +184,7 @@ final class AppModel {
             ?? FileManager.default.temporaryDirectory).appendingPathComponent(AppInfo.name, isDirectory: true)
         dataDragon = DataDragon(cacheDir: caches.appendingPathComponent("ddragon", isDirectory: true))
         isDemo = arguments.contains("--demo")
+        tftReference = TFTReference(cacheDirectory: isDemo ? nil : caches)
         availableUpdate = Self.previewUpdate(arguments)
         notifier = Notifier(enabled: !isDemo)
 
@@ -222,6 +226,7 @@ final class AppModel {
             ?? FileManager.default.temporaryDirectory).appendingPathComponent(AppInfo.name, isDirectory: true)
         dataDragon = DataDragon(cacheDir: caches.appendingPathComponent("ddragon", isDirectory: true))
         isDemo = false
+        tftReference = TFTReference()
         availableUpdate = Self.previewUpdate(ProcessInfo.processInfo.arguments)
         notifier = Notifier(enabled: false)
         coordinator = previewCoordinator
@@ -276,6 +281,7 @@ final class AppModel {
 
     func deleteAllData() {
         closeReview?()
+        tftReference.forgetDownloads()
         coordinator.purgeHistory()
         let fm = FileManager.default
         if let caches = fm.urls(for: .cachesDirectory, in: .userDomainMask).first?

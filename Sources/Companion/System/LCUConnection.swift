@@ -124,3 +124,13 @@ final class CurrentPatchOPGG: BaseBuildSource, ChampSelectAdviceSource, Champion
                                                                            region: region)
     }
 }
+
+extension LCUConnection: TFTSource {
+    func gameSession() async -> TFTSession? {
+        try? await forward { await $0.gameSession() }
+    }
+
+    func tftResult() async -> TFTResult? {
+        try? await forward { await $0.tftResult() }
+    }
+}

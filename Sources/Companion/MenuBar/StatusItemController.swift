@@ -194,7 +194,7 @@ final class StatusItemController: NSObject {
         queueClock?.invalidate()
         queueClock = nil
         guard let start else { setClock(nil); return }
-        let tick = { [weak self] in self?.setClock(Self.clock(Date().timeIntervalSince(start))) }
+        let tick: @MainActor @Sendable () -> Void = { [weak self] in self?.setClock(Self.clock(Date().timeIntervalSince(start))) }
         tick()
         let timer = Timer(timeInterval: 0.5, repeats: true) { _ in MainActor.assumeIsolated { tick() } }
         timer.tolerance = 0.1
@@ -403,6 +403,9 @@ final class StatusItemController: NSObject {
     private func showMenu() {
         if isShown { close() }
         let menu = NSMenu()
+        let tft = NSMenuItem(title: "Teamfight Tactics…", action: #selector(openTFTFromMenu), keyEquivalent: "")
+        tft.target = self
+        menu.addItem(tft)
         let settings = NSMenuItem(title: "Settings…", action: #selector(openSettingsFromMenu), keyEquivalent: ",")
         settings.target = self
         menu.addItem(settings)
@@ -415,6 +418,7 @@ final class StatusItemController: NSObject {
         statusItem.menu = nil
     }
 
+    @objc private func openTFTFromMenu() { model.openTFT?() }
     @objc private func openSettingsFromMenu() { model.openSettings?() }
 
     func toggle() {
