@@ -50,7 +50,8 @@ final class ScoutCardController {
     }
 
     private func place() {
-        let area = GameScreen.current().visible
+        let settings = model.coordinator.settings
+        let area = GameScreen.current(preferred: settings.gameDisplay).visible
         let k = cardScale
         // top centre, clear of the loading screen's champion cards, which sit in the middle band.
         let frame = NSRect(x: (area.midX - cardSize.width / 2).rounded(), y: (area.maxY - cardSize.height - 24 * k).rounded(),

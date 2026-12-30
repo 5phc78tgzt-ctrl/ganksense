@@ -13,6 +13,8 @@ final class AppModel {
     /// shows the overlay with demo data for a few seconds (settings › overlay). set by the overlay controller;
     /// nil until one exists, which disables the button.
     var showOverlayPreview: (() -> Void)?
+    var previewLayout: ((Bool, OverlayMoment) -> Void)?
+    let overlayDiagnostics = OverlayDiagnostics()
     /// the settings overlay preview closes at this time (nil: not running).
     var overlayPreviewEndsAt: Date?
 
@@ -89,9 +91,13 @@ final class AppModel {
     /// the champ select banner with sample data (settings demo, or --popover-preview champselect).
     var champSelectPreview = false
 
-    /// settings: shows the banner with sample data until it's closed or a real champ select starts.
+    var canPreviewOverlays: Bool {
+        OverlayVisibility.canPreview(phase: coordinator.phase)
+    }
+
+    /// Keep sample advice out of real drafts and games.
     func startBannerDemo() {
-        guard !champSelectPreview, coordinator.phase != .client(.champSelect) else { return }
+        guard !champSelectPreview, canPreviewOverlays else { return }
         runeApply = nil
         bannerDismissed = false
         bannerExpanded = false
@@ -230,6 +236,8 @@ final class AppModel {
         demoDirectory = directory
     }
 
+    @ObservationIgnored private var startTask: Task<Void, Never>?
+
     func start() {
         guard !started else { return }
         started = true
@@ -248,11 +256,20 @@ final class AppModel {
             AppLog.app.notice("Howling Abyss game detected, game mode \(mode, privacy: .public)")
         }
         coordinator.start()
-        watcher.start { [weak self] client, game in
+        startTask = Task { [weak self] in
             guard let self else { return }
-            if !client, let lcu = self.lcu { Task { await lcu.reset() } }
-            self.coordinator.leagueProcessChanged(clientRunning: client, gameRunning: game)
-            if client || game { self.clearLaunchState() }
+            await coordinator.waitForSettings()
+            guard !Task.isCancelled else { return }
+            if !isDemo && demoDirectory == nil {
+                if !FileManager.default.fileExists(atPath: dataFolder.appendingPathComponent("settings.json").path) {
+                    var first = coordinator.settings
+                    first.setupComplete = false
+                    first.useOPGG = false
+                    coordinator.updateSettings(first)
+                }
+                if !coordinator.settings.setupComplete { openSettings?() }
+            }
+            startWatcher()
         }
         logPhaseChanges()
         if !isDemo, availableUpdate == nil, let current = Self.appVersion {
@@ -262,6 +279,15 @@ final class AppModel {
             }
         }
         if isDemo { demoExitWhenFinished() }
+    }
+
+    private func startWatcher() {
+        watcher.start { [weak self] client, game in
+            guard let self else { return }
+            if !client, let lcu = self.lcu { Task { await lcu.reset() } }
+            self.coordinator.leagueProcessChanged(clientRunning: client, gameRunning: game)
+            if client || game { self.clearLaunchState() }
+        }
     }
 
     private func demoExitWhenFinished() {
@@ -294,6 +320,7 @@ final class AppModel {
 
     func stop() {
         updateTask?.cancel()
+        startTask?.cancel()
         watcher.stop()
         coordinator.stop()
         if let demoDirectory { try? FileManager.default.removeItem(at: demoDirectory) }

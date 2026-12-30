@@ -19,6 +19,50 @@ public struct Settings: Codable, Sendable, Equatable {
     /// minute per time-based goal preset, keyed like `goalTargets`; missing = the preset's default minute.
     public var goalMinutes: [String: Int]
     public var tilt: TiltSettings
+    public var gameDisplay = ""
+    public var showShopOverlay = true
+    public var quickHUD = true
+    public var laneShortcuts = false
+    public var clickToPin = true
+    public var wardAllRoles = false
+    /// Explicit recovery from the companion-only setup. Keep the requested game
+    /// monitor, companion, layout, and any extra pins the player has selected.
+    package mutating func restoreGameHUD() {
+        overlayEnabled = true
+        showWhileHoldingTab = true
+        showJunglerLine = true
+        persistentCards.formUnion(OverlayModule.recommended)
+    }
+
+    package mutating func togglePin(_ module: OverlayModule) {
+        if persistentCards.contains(module) {
+            persistentCards.remove(module)
+        } else {
+            persistentCards.insert(module)
+            if module == .jungler { showJunglerLine = true }
+            if module == .gold { showGoldLead = true }
+        }
+    }
+
+    private var pinnedCards = OverlayModule.recommended
+    package var persistentCards: Set<OverlayModule> {
+        get {
+            var cards = pinnedCards
+            if pinGoal { cards.insert(.goal) }
+            return cards
+        }
+        set {
+            pinnedCards = newValue
+            pinGoal = pinnedCards.remove(.goal) != nil
+        }
+    }
+    public var highlightLaneEvents = true
+    public var overlayPreset: OverlayPreset = .standard
+    public var pinGoal = false
+    public var riftOrder: [OverlayModule] = []
+    public var aramOrder: [OverlayModule] = []
+    public var riftRails: [String: OverlayRail] = [:]
+    public var aramRails: [String: OverlayRail] = [:]
     public var overlayEnabled: Bool
     public var overlayCorner: OverlayAnchor
     public var overlayScale: Double
@@ -28,6 +72,7 @@ public struct Settings: Codable, Sendable, Equatable {
     public var showWhileHoldingTab: Bool
     /// show the item gold lead card while tab is held.
     public var showGoldLead = true
+    public var setupComplete = true
     public var useOPGG: Bool
     public var bannerStyle: BannerStyle = .auto
     /// accept the ready check as soon as it opens.
@@ -94,8 +139,12 @@ public struct Settings: Codable, Sendable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
+        case pinnedCards, laneShortcuts, clickToPin, wardAllRoles, highlightLaneEvents
+        case gameDisplay, quickHUD, showShopOverlay, overlayPreset, riftOrder, aramOrder
+        case pinGoal, riftRails, aramRails
         case goal, goalTargets, goalMinutes, tilt, overlayEnabled, overlayCorner, overlayScale, useOPGG
         case launchAtLogin, fullscreenTipShown, showJunglerLine, showWhileHoldingTab, showGoldLead, bannerStyle
+        case setupComplete
         case autoAccept, notifyMatchFound, checkForUpdates
     }
 
@@ -107,10 +156,25 @@ public struct Settings: Codable, Sendable, Equatable {
         goalTargets = (try? c.decodeIfPresent([String: Double].self, forKey: .goalTargets)) ?? d.goalTargets
         goalMinutes = (try? c.decodeIfPresent([String: Int].self, forKey: .goalMinutes)) ?? d.goalMinutes
         tilt = (try? c.decodeIfPresent(TiltSettings.self, forKey: .tilt)) ?? d.tilt
+        pinnedCards = (try? c.decode(Set<OverlayModule>.self, forKey: .pinnedCards)) ?? OverlayModule.recommended
+        laneShortcuts = (try? c.decode(Bool.self, forKey: .laneShortcuts)) ?? false
+        clickToPin = (try? c.decode(Bool.self, forKey: .clickToPin)) ?? true
+        wardAllRoles = (try? c.decode(Bool.self, forKey: .wardAllRoles)) ?? false
+        highlightLaneEvents = (try? c.decode(Bool.self, forKey: .highlightLaneEvents)) ?? true
+        quickHUD = (try? c.decode(Bool.self, forKey: .quickHUD)) ?? true
+        showShopOverlay = (try? c.decode(Bool.self, forKey: .showShopOverlay)) ?? d.showShopOverlay
+        gameDisplay = (try? c.decode(String.self, forKey: .gameDisplay)) ?? ""
+        overlayPreset = (try? c.decode(OverlayPreset.self, forKey: .overlayPreset)) ?? .standard
+        riftOrder = (try? c.decode([OverlayModule].self, forKey: .riftOrder)) ?? []
+        aramOrder = (try? c.decode([OverlayModule].self, forKey: .aramOrder)) ?? []
+        pinGoal = (try? c.decode(Bool.self, forKey: .pinGoal)) ?? false
+        riftRails = (try? c.decode([String: OverlayRail].self, forKey: .riftRails)) ?? [:]
+        aramRails = (try? c.decode([String: OverlayRail].self, forKey: .aramRails)) ?? [:]
         overlayEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .overlayEnabled)) ?? d.overlayEnabled
         overlayCorner = (try? c.decodeIfPresent(OverlayAnchor.self, forKey: .overlayCorner)) ?? d.overlayCorner
         overlayScale = (try? c.decodeIfPresent(Double.self, forKey: .overlayScale)) ?? d.overlayScale
-        useOPGG = (try? c.decodeIfPresent(Bool.self, forKey: .useOPGG)) ?? d.useOPGG
+        setupComplete = (try? c.decode(Bool.self, forKey: .setupComplete)) ?? c.contains(.useOPGG)
+        useOPGG = setupComplete && ((try? c.decode(Bool.self, forKey: .useOPGG)) ?? false)
         launchAtLogin = (try? c.decodeIfPresent(Bool.self, forKey: .launchAtLogin)) ?? d.launchAtLogin
         fullscreenTipShown = (try? c.decodeIfPresent(Bool.self, forKey: .fullscreenTipShown)) ?? d.fullscreenTipShown
         showJunglerLine = (try? c.decodeIfPresent(Bool.self, forKey: .showJunglerLine)) ?? d.showJunglerLine

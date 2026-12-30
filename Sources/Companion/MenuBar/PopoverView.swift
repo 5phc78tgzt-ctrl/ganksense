@@ -14,6 +14,9 @@ struct PopoverView: View {
         GlassEffectContainer(spacing: 10) {
             VStack(alignment: .leading, spacing: 10) {
                 header
+                if coordinator.phase == .inGame || coordinator.currentMode != nil {
+                    Text(coordinator.buildStatus).font(.caption).foregroundStyle(.secondary)
+                }
                 if let version = model.availableUpdate, coordinator.phase != .inGame {
                     GlassSection { UpdateRow(model: model, version: version) }
                 }

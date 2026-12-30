@@ -56,12 +56,12 @@ final class LeagueProcessWatcher: LeagueProcessWatching {
     /// bundle id first (league client, also matches leagueclientux helpers), executable name as a fallback.
     nonisolated static func kind(bundleID: String?, executable: String?) -> Kind? {
         if let id = bundleID {
-            if id == gameBundleID { return .game }
-            if id.hasPrefix(clientBundleID) { return .client }
+            if id.lowercased() == gameBundleID.lowercased() { return .game }
+            if id.lowercased().hasPrefix(clientBundleID.lowercased()) { return .client }
         }
-        switch executable {
-        case "LeagueofLegends"?: return .game
-        case "LeagueClient"?: return .client
+        switch executable?.lowercased() {
+        case "leagueoflegends", "league of legends": return .game
+        case "leagueclient", "leagueclientux": return .client
         default: return nil
         }
     }

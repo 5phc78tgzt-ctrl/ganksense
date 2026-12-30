@@ -2,11 +2,12 @@ import SwiftUI
 import CompanionCore
 
 enum SettingsTab: String, CaseIterable, Hashable {
-    case general, overlay, goals, tilt
+    case general, overlay, goals, tilt, status
 
     var title: String {
         switch self {
         case .general: "General"
+        case .status: "Status"
         case .overlay: "Overlay"
         case .goals: "Goals"
         case .tilt: "Tilt guard"
@@ -22,13 +23,11 @@ enum SettingsTab: String, CaseIterable, Hashable {
     }
 }
 
-/// settings window: general, overlay, goals, tilt guard. every edit goes through `coordinator.updatesettings`.
-/// a plain, opaque, native macos settings look: a centred segmented control (16 pt above and below), a hairline,
-/// then the page in grouped sections with system fills and standard controls. one rhythm everywhere (see
-/// `settingsmetrics`); no liquid glass here (the popover keeps it). one window height for every tab (the tallest
-/// page), so the tab control never moves.
+/// Keep the tab picker in place and allow tall settings pages to scroll on laptop screens.
 struct SettingsView: View {
     let model: AppModel
+    var inGameHeight: CGFloat? = nil
+    var arrangeInGame: (() -> Void)? = nil
     @State private var tab = SettingsTab.fromArguments
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -45,20 +44,29 @@ struct SettingsView: View {
 
             Divider()
 
-            // every page is laid out at once, stacked and top-aligned, so the window is always as tall as the
-            // tallest page: switching tabs never resizes the window and the tab control never moves. only the
-            // selected page is visible and reachable.
+            // Keep each tab's scroll position when switching pages.
             ZStack(alignment: .top) {
                 ForEach(SettingsTab.allCases, id: \.self) { page in
                     let selected = page == tab
-                    VStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing) { content(page) }
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing) {
+                            content(page)
+                            if page == .status { OverlayDiagnosticsView(model: model) }
+                        }
                         .padding(SettingsMetrics.pagePadding)
                         .frame(maxWidth: .infinity, alignment: .top)
-                        .opacity(selected ? 1 : 0)
-                        .allowsHitTesting(selected)
-                        .accessibilityHidden(!selected)
+                    }
+                    .opacity(selected ? 1 : 0)
+                    .allowsHitTesting(selected)
+                    .accessibilityHidden(!selected)
                 }
             }
+            .frame(height: inGameHeight.map { max(100, $0 - 62) }
+                   ?? min(660, max(360, (NSScreen.main?.visibleFrame.height ?? 800) - 145)))
+        }
+        .onAppear {
+            if inGameHeight != nil { tab = .overlay }
+            else if !model.coordinator.settings.setupComplete { tab = .status }
         }
         .frame(width: SettingsMetrics.width)
         .fixedSize(horizontal: false, vertical: true)
@@ -69,7 +77,8 @@ struct SettingsView: View {
     @ViewBuilder private func content(_ page: SettingsTab) -> some View {
         switch page {
         case .general: GeneralSettings(model: model)
-        case .overlay: OverlaySettings(model: model)
+        case .status: SetupStatusView(model: model)
+        case .overlay: OverlaySettings(model: model, arrangeInGame: arrangeInGame)
         case .goals: GoalSettings(model: model)
         case .tilt: TiltSettingsView(model: model)
         }
@@ -119,7 +128,7 @@ enum SettingsMetrics {
     static let valueWidth: CGFloat = 48
     static let corner: CGFloat = 10
     /// the segmented tab control: its width and the gap above and below it.
-    static let tabPickerWidth: CGFloat = 340
+    static let tabPickerWidth: CGFloat = 416
     static let tabPickerGap: CGFloat = 16
 }
 
@@ -161,7 +170,7 @@ struct RowDivider: View {
 
 /// one setting: title (and an optional caption hint directly under it) on the left, its control right-aligned in
 /// the fixed trailing column, both vertically centred in the row.
-private struct SettingRow<Control: View>: View {
+struct SettingRow<Control: View>: View {
     let title: String
     var hint: String?
     @ViewBuilder var control: Control
@@ -272,6 +281,7 @@ private struct GeneralSettings: View {
                         footer: "Base builds come from OP.GG when available, otherwise from built-in templates.") {
             SettingRow(title: "Use OP.GG builds") {
                 SettingSwitch(isOn: model.setting(\.useOPGG))
+                    .disabled(!model.coordinator.settings.setupComplete)
             }
         }
         privacy
@@ -342,18 +352,93 @@ private struct GeneralSettings: View {
     }
 }
 
-private struct OverlaySettings: View {
+private struct GameDisplayPicker: View {
     let model: AppModel
+    @State private var screens = NSScreen.screens
+
+    var body: some View {
+        let selection = model.coordinator.settings.gameDisplay
+        Picker("Game display", selection: model.setting(\.gameDisplay)) {
+            Text("Automatic").tag("")
+            ForEach(Array(screens.indices), id: \.self) { i in
+                if let id = GameScreen.displayID(screens[i]) {
+                    Text("\(i + 1) · \(screens[i].localizedName)").tag(String(id))
+                }
+            }
+            if !selection.isEmpty, !screens.contains(where: { GameScreen.displayID($0) == UInt32(selection) }) {
+                Text("Disconnected · Automatic").tag(selection)
+            }
+        }
+        .labelsHidden()
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
+            screens = NSScreen.screens
+        }
+    }
+}
+
+private struct OverlaySettings: View {
+    @State private var arranging = false
+    let model: AppModel
+    var arrangeInGame: (() -> Void)? = nil
 
     var body: some View {
         SettingsSection(header: "In game") {
-            SettingRow(title: "Show overlay in game") {
+            SettingRow(title: "Show overlay in game",
+                       hint: "When off, the second display can still switch views on Tab.") {
                 SettingSwitch(isOn: model.setting(\.overlayEnabled))
             }
             RowDivider()
+            SettingRow(title: "Game display",
+                       hint: "Automatic follows League. If a full-screen game hides its window, choose the monitor where you play.") {
+                GameDisplayPicker(model: model)
+            }
+            RowDivider()
+            SettingRow(title: "In-game quick settings",
+                       hint: "Press Option + Command + comma in League to change HUD cards without switching apps. Use the same keys to close.") {
+                SettingSwitch(isOn: model.setting(\.quickHUD))
+            }
+            RowDivider()
+            SettingRow(title: "Restore game HUD",
+                       hint: "Enable the HUD and Tab, and add the three suggested pins. Keeps your displays and extra cards.") {
+                Button("Restore HUD") {
+                    var settings = model.coordinator.settings
+                    settings.restoreGameHUD()
+                    model.coordinator.updateSettings(settings)
+                    if model.canPreviewOverlays { model.previewLayout?(false, .tab) }
+                }
+            }
+            RowDivider()
+            SettingRow(title: "Keep goal visible in lane") {
+                SettingSwitch(isOn: model.setting(\.pinGoal))
+            }
+            RowDivider()
             SettingRow(title: "Show enemy jungler line",
-                       hint: "From the kill feed and objectives only, never positions.") {
+                       hint: "Shows your latest mark or a timed event. Without a report, the position stays unknown.") {
                 SettingSwitch(isOn: model.setting(\.showJunglerLine))
+            }
+            RowDivider()
+            SettingRow(title: "Click cards to pin",
+                       hint: "Click one HUD card to keep it visible this game. Click again to unpin. League still receives clicks.") {
+                SettingSwitch(isOn: model.setting(\.clickToPin))
+            }
+            RowDivider()
+            SettingRow(title: "Highlight fresh lane events") {
+                SettingSwitch(isOn: model.setting(\.highlightLaneEvents))
+            }
+            RowDivider()
+            SettingRow(title: "Lane shortcuts",
+                       hint: "Option + 5/6/7 marks their jungler top/mid/bot. Option + S marks missing or back, H marks a ward, 0 clears marks. You send pings yourself. League can still use these keys.") {
+                SettingSwitch(isOn: model.setting(\.laneShortcuts))
+            }
+            RowDivider()
+            SettingRow(title: "Ward advice for every role",
+                       hint: "Support gets ward priorities automatically. Advice uses match events and role. Check the map before moving.") {
+                SettingSwitch(isOn: model.setting(\.wardAllRoles))
+            }
+            RowDivider()
+            SettingRow(title: "Show shopping tips on P",
+                       hint: "In League, P toggles the shopping cards for up to 20 seconds. Escape hides them. Enter pauses the shortcut for chat. Mouse clicks and remapped keys cannot be detected.") {
+                SettingSwitch(isOn: model.setting(\.showShopOverlay))
             }
             RowDivider()
             SettingRow(title: "Show while holding Tab",
@@ -361,13 +446,28 @@ private struct OverlaySettings: View {
                 SettingSwitch(isOn: model.setting(\.showWhileHoldingTab))
             }
             RowDivider()
-            SettingRow(title: "Show gold lead",
-                       hint: "While holding Tab: item gold, your team and lane against the enemy. An estimate from items owned.") {
+            SettingRow(title: "Show item value",
+                       hint: "Compare team and lane item values on Tab. An estimate from items owned.") {
                 SettingSwitch(isOn: model.setting(\.showGoldLead))
             }
         }
         SettingsSection(header: "Appearance") {
-            SettingRow(title: "Position") {
+            SettingRow(title: "Content") {
+                Picker("Content", selection: model.setting(\.overlayPreset)) {
+                    ForEach(OverlayPreset.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+                }.labelsHidden()
+            }
+            RowDivider()
+            SettingRow(title: "Card layout", hint: "Pin cards to show without Tab. Choose order and edges for each map.") {
+                if let arrangeInGame {
+                    Button("Arrange overlay", action: arrangeInGame)
+                } else {
+                    Button("Arrange overlay") { arranging = true }
+                        .sheet(isPresented: $arranging) { CardOrder(model: model) }
+                }
+            }
+            RowDivider()
+            SettingRow(title: "Main position") {
                 Picker("", selection: model.setting(\.overlayCorner)) {
                     ForEach(OverlayAnchor.allCases, id: \.self) { anchor in
                         Text(Self.title(anchor)).tag(anchor)
@@ -398,7 +498,7 @@ private struct OverlaySettings: View {
                 if model.champSelectPreview { model.endBannerDemo() } else { model.startBannerDemo() }
             }
             .buttonStyle(.bordered)
-            .disabled(model.coordinator.phase == .client(.champSelect))
+            .disabled(!model.canPreviewOverlays)
             .help("The champ select banner with sample data, above the League client or where it would be")
             if let end = model.overlayPreviewEndsAt {
                 TimelineView(.periodic(from: .now, by: 0.25)) { context in
@@ -409,7 +509,7 @@ private struct OverlaySettings: View {
             } else {
                 Button("Show overlay preview") { model.showOverlayPreview?() }
                     .buttonStyle(.bordered)
-                    .disabled(model.showOverlayPreview == nil)
+                    .disabled(model.showOverlayPreview == nil || !model.canPreviewOverlays)
             }
         }
     }
@@ -513,5 +613,145 @@ private struct TiltSettingsView: View {
                 model.coordinator.updateSettings(s)
             }
         )
+    }
+}
+
+struct CardOrder: View {
+    let model: AppModel
+    var onDone: (() -> Void)? = nil
+    @Environment(\.dismiss) private var dismiss
+    @State private var aram = false
+    @State private var moment = OverlayMoment.tab
+
+    private var order: Binding<[OverlayModule]> {
+        aram ? model.setting(\.aramOrder) : model.setting(\.riftOrder)
+    }
+
+    private var placements: Binding<[String: OverlayRail]> {
+        aram ? model.setting(\.aramRails) : model.setting(\.riftRails)
+    }
+
+    private var cards: [OverlayModule] {
+        OverlayModule.cards(forARAM: aram, order: order.wrappedValue)
+    }
+
+    private func placement(for card: OverlayModule) -> Binding<OverlayRail> {
+        Binding(get: { placements.wrappedValue[card.rawValue] ?? .automatic }, set: { rail in
+            var values = placements.wrappedValue
+            values[card.rawValue] = rail == .automatic ? nil : rail
+            placements.wrappedValue = values
+        })
+    }
+
+    private func move(_ card: OverlayModule, to index: Int) {
+        var result = cards
+        guard let from = result.firstIndex(of: card), result.indices.contains(index), index != from else { return }
+        result.remove(at: from)
+        result.insert(card, at: index)
+        order.wrappedValue = result
+    }
+
+    private func preview() {
+        guard model.canPreviewOverlays else { return }
+        model.previewLayout?(aram, moment)
+    }
+
+    private func reset() {
+        var settings = model.coordinator.settings
+        if aram {
+            settings.aramOrder = []
+            settings.aramRails = [:]
+        } else {
+            settings.riftOrder = []
+            settings.riftRails = [:]
+        }
+        model.coordinator.updateSettings(settings)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Arrange overlay").font(.headline)
+            Picker("Map", selection: $aram) {
+                Text("Rift").tag(false)
+                Text("ARAM").tag(true)
+            }.pickerStyle(.segmented)
+            Text("Pin a card to keep it visible without Tab on supported maps. Drag to reorder. Automatic keeps Jungler on the right and balances the other cards.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            ScrollView {
+                VStack(spacing: 5) {
+                    ForEach(Array(cards.enumerated()), id: \.element) { index, card in
+                        cardRow(card, index: index)
+                    }
+                }
+            }.frame(height: 310)
+            Divider()
+            HStack {
+                Picker("Preview", selection: $moment) {
+                    Text("Tab").tag(OverlayMoment.tab)
+                    Text("While dead").tag(OverlayMoment.dead)
+                    Text("Shop").tag(OverlayMoment.shop)
+                }.pickerStyle(.segmented)
+                Button("Show for 5s", action: preview)
+                    .disabled(model.previewLayout == nil || !model.canPreviewOverlays)
+            }
+            Text("Cards appear when the selected preset and game data allow them.")
+                .font(.caption).foregroundStyle(.secondary)
+            HStack {
+                Button("Suggested pins") {
+                    var settings = model.coordinator.settings
+                    settings.persistentCards = OverlayModule.recommended
+                    model.coordinator.updateSettings(settings)
+                }
+                Button("Reset this map", action: reset)
+                Spacer()
+                Button("Done") {
+                    if let onDone { onDone() } else { dismiss() }
+                }.keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 460)
+        .onChange(of: aram) { if model.overlayPreviewEndsAt != nil { preview() } }
+        .onChange(of: moment) { if model.overlayPreviewEndsAt != nil { preview() } }
+    }
+
+    private func cardRow(_ card: OverlayModule, index: Int) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "line.3.horizontal").foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            Button {
+                var settings = model.coordinator.settings
+                settings.togglePin(card)
+                model.coordinator.updateSettings(settings)
+            } label: {
+                Image(systemName: model.coordinator.settings.persistentCards.contains(card) ? "pin.fill" : "pin")
+            }
+            .help("Toggle visibility without Tab")
+            .accessibilityLabel("Keep \(card.title) visible")
+            Text(card.title).lineLimit(1).minimumScaleFactor(0.8)
+            Spacer(minLength: 4)
+            Picker("Position of \(card.title)", selection: placement(for: card)) {
+                Text("Automatic").tag(OverlayRail.automatic)
+                Text("Main").tag(OverlayRail.main)
+                Text("Opposite").tag(OverlayRail.opposite)
+            }
+            .labelsHidden().frame(width: 116)
+            Button { move(card, to: index - 1) } label: { Image(systemName: "chevron.up") }
+                .accessibilityLabel("Move \(card.title) up")
+                .disabled(index == 0)
+            Button { move(card, to: index + 1) } label: { Image(systemName: "chevron.down") }
+                .accessibilityLabel("Move \(card.title) down")
+                .disabled(index == cards.count - 1)
+        }
+        .controlSize(.small)
+        .padding(7)
+        .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
+        .draggable(card.rawValue)
+        .dropDestination(for: String.self) { items, _ in
+            guard let id = items.first, let item = OverlayModule(rawValue: id),
+                  cards.contains(item), item != card else { return false }
+            move(item, to: index)
+            return true
+        }
     }
 }
