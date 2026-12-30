@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 @testable import CompanionCore
 
 final class StubProtocol: URLProtocol, @unchecked Sendable {

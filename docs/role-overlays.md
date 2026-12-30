@@ -1,0 +1,62 @@
+# Role cards for Summoner’s Rift
+
+Open **Settings → Overlay → Arrange overlay**. The filled pins stay visible during play when data is available. **Suggested pins** restores play style and vision, the next item and recent enemy jungler events. A separate click on one visible card keeps it for the match until you click again or the data disappears. Card clicks pass through to League. Disable **Click cards to pin** if that conflicts with your controls.
+
+With the suggested pins and **Show enemy jungler line** enabled, the enemy jungle row stays on screen throughout a foreground Rift match. It reports a timed event, an estimated respawn or **Location unknown**. A manual sighting takes priority for up to 90 seconds. A new event or death can clear it sooner. Earlier activity can stay visible with its age until a recorded death. A takedown against a laner tells you who was involved, not where the fight took place.
+
+## Read the card
+
+| Position | Live comparison | What to check next |
+| --- | --- | --- |
+| Top | CS and level differences against the opposing top laner | When behind, keep the wave close. When ahead with vision, look for a slow push before recalling. Later, compare the side wave with the next objective. |
+| Jungle | CS per minute and recorded epic monster events you participated in | Check your exit on the first clear. Before an objective, compare lane priority, ally health and Smite availability in League. |
+| Mid | CS difference and kill participation | Cover one flank if pressured. If you have time to push, check whether you can move with your jungler. |
+| Bot | CS and level differences against the opposing carry | Check whether your support is alive and can follow before trading. In teamfights, target someone you can reach safely. |
+| Support | Vision score and kill participation | Cover your carry. Pressure the enemy carry only with follow-up. Later, consider protecting a living ally with a lead in kills or levels. |
+
+A positive CS or level difference means you lead your role opponent. The app omits ambiguous opponents and missing readings. Kill participation requires a full team with takedown data and at least one team kill. A jungler's recorded assists count toward epic events. This count cannot tell you where an opponent is now.
+
+**Play safe** takes priority with low health, a recent relevant event, an active missing mark, fewer allies alive or a level or item disadvantage. **Look for pressure** requires a healthy player and a lane advantage during the early game. **Play balanced** is the fallback. These are situational prompts, not predictions. Check the actual wave, spacing, vision and cooldowns before acting.
+
+For support, check the gold line on the vision card before a recall or while dead. Finish an affordable item first. With spare gold and space, buy a Control Ward (pink). The price comes from the item catalog when available. Check the support quest slot in the shop if your inventory looks full. If you already carry a pink, the line switches to placement advice.
+
+For a known objective respawn, reset for wards with 61–90 seconds left. With 30–60 seconds left, push with allies and ward their approach. Put a pink in the pit only if your team can defend it. With less than 30 seconds left, ward over a wall from safety. When behind, cover your own entrance first. The app cannot tell which bushes are safe or already warded.
+
+The jungler card defaults to the right. Arrows label the map side of a recent objective event involving the jungler or your own sighting. The event time and age matter. No arrow predicts a gank route. A takedown alone cannot establish map side.
+
+Support gets two ward priorities by default. Early suggestions cover entrances and bot brush. Later, prepare the route toward the objective with a teammate. When pressured, choose cover on your side first. Enable **Ward advice for every role** for other positions. The app cannot see your coordinates, available ward charges or existing enemy wards.
+
+## Why an item is suggested
+
+**Next buy** explains the item against visible builds, champions and the current purchase plan. The **Team builds and damage** card compares estimated physical and magic damage on each side. Its AD and AP percentages describe a model based on champions, items and kills. They are not damage-meter readings. Pin this card or hold Tab with the Standard preset.
+
+When healing is a concern, check who already carries Grievous Wounds. Applying it again to the same target does not stack the reduction. A second source can help if your existing carrier cannot reach another fight or target. Check the application condition in the item tooltip. The app only labels anti-heal missing when it can read all five inventories. Armor, MR, penetration, crit reduction and tenacity prompts are conditional. Tenacity cannot shorten every control effect.
+
+**Defensive tools** shows known items and spells on you and living enemies. It includes passive defenses, which can be unavailable after use. This is a loadout list, not proximity or cooldown detection. At 25% health or below, the role card can remind you to check up to two active items or defensive spells, such as Zhonya’s, Locket, Redemption, Mikael’s, QSS, Heal or Barrier. Check range, cast delays and cooldowns yourself. The app never sends gameplay input.
+
+## Manual reminders
+
+Enable **Lane shortcuts** to use these while League has focus. They never send game input. League may also act on these keys.
+
+| Shortcut | Local effect |
+| --- | --- |
+| Option + 5, 6 or 7 | Record an enemy jungler sighting in top, mid or bot. A same-lane mark gets a short caution. The note expires after 90 seconds or on a newer known event. |
+| Option + S | Mark a missing opponent. Check for a missing ping after five seconds. Press again to clear when they return. The note expires after 30 seconds. |
+| Option + H | Mark a ward you spotted. A seven-second reminder prompts you to ping enemy vision yourself. |
+| Option + 0 | Clear the marks. |
+
+The separate jungler row shows the game time and age of a confirmed takedown or objective event. A participant fighting a bot laner may be anywhere on the map. A highlighted row is a reason to check the minimap. It does not imply a detected approach. A low-health prompt for Zhonya’s Hourglass shows an inventory slot only. It cannot verify cooldowns or activate the item.
+
+## Sources and limits
+
+- [Rift Companion](https://github.com/mgiu96411/rift-companion#readme) documents pinned builds, matchup information and Tab gold comparisons. [Warden](https://github.com/snacbot/warden-releases#readme) describes objective timers and CS, gold, kill participation and vision benchmarks. These are feature references. The advice above uses GankSense's own heuristics.
+- [Jungle Splits](https://github.com/Thiscesarr/jungle-splits#readme) describes timed clears in the Practice Tool. GankSense avoids guessing live enemy routes or clearing times from CS.
+- Reports in Riot’s developer tracker describe [missing live bot boots](https://github.com/RiotGames/developer-relations/issues/1238) and [quest and charge limitations in spectator and replay feeds](https://github.com/RiotGames/developer-relations/issues/1211). The Bot stance uses CS context and a level comparison. It excludes item-value leads from the pressure decision because the role slot can be missing. Other item-value cards are estimates.
+
+## Shop budget and build choices
+
+The shop selects a combination of unowned recipe parts within one gold budget. An earlier recipe branch wins a tie. A queued item can become **Currently unavailable** after a purchase or a build change. It stays in the queue until you buy or remove it, switch players or leave the match.
+
+A full Grievous Wounds item requires a completed core item first. A component can appear as an optional purchase against an equipped healer or one with a kill. Allied coverage reduces its priority. Armor and MR stacking calls for percentage penetration or a reduction effect. Defensive boot overrides are reserved for tanks and fighters.
+
+On Summoner’s Rift, [the Live Client can omit a bot laner’s quest boots](https://github.com/RiotGames/developer-relations/issues/1238). The app carries an observed upgraded pair into the item estimates if it disappears without a corresponding gold increase. This is a local estimate. A simultaneous purchase and sale can obscure the refund. Boots that never appeared in the feed cannot be recovered.

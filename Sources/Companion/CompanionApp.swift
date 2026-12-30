@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import UserNotifications
 import CompanionCore
 
 ///
@@ -15,7 +16,9 @@ import CompanionCore
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let model = AppModel()
+    private var tft: TFTController?
     private var overlay: OverlayController?
+    private var companionDisplay: CompanionDisplayController?
     private var banner: ChampSelectBannerController?
     private var scoutCard: ScoutCardController?
     private var deathReview: DeathReviewWindow?
@@ -23,18 +26,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var settingsPreviewWindow: NSWindow?
     private var statusItem: StatusItemController?
     private var settingsWindow: NSWindow?
+    private var historyWindow: NSWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if ProcessInfo.processInfo.arguments.contains("--prepare-uninstall") {
+            do {
+                try LoginItem.unregisterForRemoval()
+                let notifications = UNUserNotificationCenter.current()
+                notifications.removeAllPendingNotificationRequests()
+                notifications.removeAllDeliveredNotifications()
+                exit(EXIT_SUCCESS)
+            } catch {
+                exit(EXIT_FAILURE)
+            }
+        }
         if MenuBarIconSheet.renderIfRequested(ProcessInfo.processInfo.arguments) { NSApp.terminate(nil); return }
         NSApp.setActivationPolicy(.accessory)
         model.start()
         let statusItem = StatusItemController(model: model)
         self.statusItem = statusItem
         model.openSettings = { [weak self] in self?.showSettings() }
+        model.openHistory = { [weak self] in self?.showHistory() }
+        model.openGameReview = { [weak self] record in self?.deathReview?.show(record) }
+
+        let tft = TFTController(model: model)
+        self.tft = tft
+        tft.start()
+        model.openTFT = { [weak self] in
+            self?.statusItem?.close()
+            self?.tft?.show()
+        }
 
         let overlay = OverlayController(model: model)
         overlay.start()
         self.overlay = overlay
+        let companionDisplay = CompanionDisplayController(model: model)
+        companionDisplay.start()
+        self.companionDisplay = companionDisplay
+        model.openCompanion = { [weak self] in
+            self?.statusItem?.close()
+            self?.companionDisplay?.showWindow()
+        }
         let scoutCard = ScoutCardController(model: model)
         scoutCard.start()
         self.scoutCard = scoutCard
@@ -83,6 +115,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private func showHistory() {
+        statusItem?.close()
+        let window = historyWindow ?? {
+            let w = NSWindow(contentViewController: NSHostingController(rootView: HistoryView(model: model)))
+            w.title = "Game history"
+            w.styleMask = [.titled, .closable, .resizable, .miniaturizable]
+            w.setContentSize(NSSize(width: 880, height: 630))
+            w.isReleasedWhenClosed = false
+            w.center()
+            historyWindow = w
+            return w
+        }()
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
+    }
+
     func showSettings() {
         statusItem?.close()
         let window = settingsWindow ?? {
@@ -99,7 +147,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.orderFrontRegardless()
     }
 
+    private var draining = false
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard !draining else { return .terminateLater }
+        draining = true
+        model.coordinator.stop()
+        Task { @MainActor in
+            await model.coordinator.flushPersistence()
+            finishTermination()
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2))
+            finishTermination()
+        }
+        return .terminateLater
+    }
+
+    private func finishTermination() {
+        guard draining else { return }
+        draining = false
+        NSApp.reply(toApplicationShouldTerminate: true)
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
+        tft?.stop()
+        companionDisplay?.stop()
         model.stop()
         popoverPreview?.stop()
     }

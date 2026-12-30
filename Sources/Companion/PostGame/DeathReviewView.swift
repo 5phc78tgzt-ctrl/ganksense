@@ -6,10 +6,14 @@ import CompanionCore
 /// its likely cause (estimated from kill-feed and scoreboard data, read-only). always dark, whatever the system
 /// appearance; the league language comes from `leaguetheme` (navy panel, gold hairline, parchment text).
 struct DeathReviewView: View {
-    let record: GameRecord
-    var patternLine: String?
-    var maxRows = DeathReviewView.scrollThreshold
+    let initial: GameRecord
+    let coordinator: Coordinator?
+    let patternLine: String?
+    let detailHeight: CGFloat
+    private var record: GameRecord { coordinator?.records.first { $0.id == initial.id } ?? initial }
     let onDone: () -> Void
+    @State private var editingNote = false
+    @State private var noteText = ""
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -17,24 +21,23 @@ struct DeathReviewView: View {
     static let padding: CGFloat = 22
     /// vertical gap above and below every divider, and above the footer.
     static let gap: CGFloat = 16
-    static let scrollThreshold = 5
-    /// estimated height of one death row, for the scroll area.
-    static let rowHeight: CGFloat = 112
-
-    /// how many death rows fit before the list scrolls, for a screen with `available` points of height.
-    static func rows(fitting available: CGFloat) -> Int {
-        min(scrollThreshold, max(3, Int((available - 330) / rowHeight)))
-    }
-
     private var analyses: [DeathAnalysis] { DeathAnalyzer.analyze(record) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
             LeagueRule().padding(.vertical, Self.gap)
-            goalSection
-            LeagueRule().padding(.vertical, Self.gap)
-            deathsSection
+            LeagueScrollView {
+                VStack(alignment: .leading, spacing: Self.gap) {
+                    goalSection
+                    if !record.isVoid {
+                        ReviewInsights(record: record, coordinator: coordinator)
+                    }
+                    LeagueRule()
+                    deathsSection
+                }
+            }
+            .frame(height: detailHeight)
             footer.padding(.top, Self.gap)
         }
         .padding(Self.padding)
@@ -60,7 +63,18 @@ struct DeathReviewView: View {
                 .leagueLabel(color: LeagueTheme.gold)
                 .monospacedDigit()
                 .padding(.leading, 0.6)
-            if let summary = mostCommonCause {
+            if let score = record.score, let rate = record.csPerMinute {
+                Text(score.kda + " KDA  ·  " + String(format: "%.1f CS/min", rate)
+                     + (record.rank?.change.map { String(format: "  ·  %+d LP", $0) } ?? ""))
+                    .font(LeagueTheme.body(14, .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(LeagueTheme.text)
+                if record.confirmedByClient != true {
+                    Text("Estimated from the last live scoreboard")
+                        .font(LeagueTheme.body(11))
+                        .foregroundStyle(LeagueTheme.muted)
+                }
+            } else if let summary = mostCommonCause {
                 Text(summary)
                     .font(LeagueTheme.body(12))
                     .foregroundStyle(LeagueTheme.muted)
@@ -150,14 +164,10 @@ struct DeathReviewView: View {
                 }
             }
             if record.deaths.isEmpty {
-                Text("No deaths this game. Nothing to review.")
+                Text(record.hasDeathLog ? "No deaths this game." : "Death details unavailable for this game.")
                     .font(LeagueTheme.body(14))
                     .foregroundStyle(LeagueTheme.muted)
                     .padding(.top, 11)
-            } else if record.deaths.count > maxRows {
-                LeagueScrollView { deathList }
-                    .frame(height: CGFloat(maxRows) * Self.rowHeight)
-                footnote
             } else {
                 deathList
                 footnote
@@ -176,7 +186,7 @@ struct DeathReviewView: View {
     }
 
     private var footnote: some View {
-        Text("Likely causes are estimated from kill-feed and scoreboard data. Positions and vision aren't available, so treat them as hints.")
+        Text("Likely causes are estimates from the kill feed and scoreboard. The map shows recorded death locations only.")
             .font(LeagueTheme.body(11))
             .foregroundStyle(LeagueTheme.muted)
             .fixedSize(horizontal: false, vertical: true)
@@ -193,6 +203,33 @@ struct DeathReviewView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
+            if let noteOwner = coordinator, !record.isVoid, let role = record.role {
+                Button("Your note") {
+                    noteText = noteOwner.records.first { $0.id == record.id }?.note ?? ""
+                    editingNote = true
+                }
+                .popover(isPresented: $editingNote) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(record.champion + " · " + role.rawValue.uppercased() + (record.noteOpponent.map { " vs " + $0 } ?? ""))
+                            .font(.headline)
+                        TextField("Remember for next time", text: $noteText, axis: .vertical)
+                            .lineLimit(2...5)
+                            .onChange(of: noteText) { _, text in noteText = String(text.prefix(GameRecord.noteLimit)) }
+                        Text("Stored with this game on your Mac. Avoid personal details.").font(.caption)
+                        HStack {
+                            Button("Remove", role: .destructive) {
+                                noteOwner.saveNote("", for: record.id)
+                                editingNote = false
+                            }
+                            Spacer()
+                            Button("Save") {
+                                noteOwner.saveNote(noteText, for: record.id)
+                                editingNote = false
+                            }
+                        }
+                    }.frame(width: 300).padding()
+                }
+            }
             Button(action: onDone) { Text("Done") }
                 .buttonStyle(LeagueButtonStyle())
                 .keyboardShortcut(.defaultAction)
