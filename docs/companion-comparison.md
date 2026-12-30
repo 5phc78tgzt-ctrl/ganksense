@@ -14,6 +14,8 @@ Open the **display icon** in the menu bar popover to keep a resizable window on 
 
 **Counterpicks** use OP.GG only when enabled. The banner queries the opponent in your role, even with no pick intent. It filters bans, unavailable picks and allied hovers, requires at least 150 games and a win rate above 50%, and labels uncertain lane assignments. With multiple plausible opponents use the opponent menu. Role examples and personal results remain separate. No pick is applied.
 
+**Duo and team fit** use the assigned ADC and support positions, including allied intent. Ambiguous assignments leave the pair blank. Damage and frontline notes use the known champions’ Data Dragon tags and damage profiles. They do not measure pair win rates. Expand the draft banner or look on the second display.
+
 **Second display** uses a compact draft or live overview without a tab bar in League. Hold Tab in the foreground game for both teams, KDA, CS, spells, runes, items and defensive tools. Release Tab to return. The automatic panel works even when drawing over the game is disabled. Enable **Show while holding Tab** in Overlay settings. Command-Tab does not switch the view. The window opened from the menu bar also has a **Details** view for charts and editing the queue.
 
 **Game display** in Overlay settings can pin the HUD to a particular monitor. Automatic follows the League process and remembers its last visible display while the same game is running. The companion window has a separate display preference. The recent overlay history under Status shows the display number.

@@ -74,6 +74,7 @@ struct ChampSelectBanner: View {
                 OpponentPicker(model: model)
                 Button("Companion") { model.openCompanion?() }
             }.controlSize(.small)
+            DraftSynergyView(model: model)
             if model.coordinator.settings.useOPGG, model.coordinator.champSelectInfo?.isBlind == true {
                 BlindRoles(coordinator: model.coordinator)
             }

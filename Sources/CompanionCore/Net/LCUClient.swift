@@ -331,6 +331,13 @@ public final class LCUClient: ClientSource, RunePageWriter, ScoutSource, Matchma
         var info = ChampSelectInfo(championKey: key, role: role, enemyLaner: laner,
                                enemyPicks: hasEnemyPositions ? [] : enemyLocked, unavailable: gone, allies: allies,
                                isDraft: role != nil && s.benchEnabled != true)
+        if role == .adc || role == .support {
+            let other: Role = role == .adc ? .support : .adc
+            let partners = (s.myTeam ?? []).filter {
+                $0.cellId != cell && $0.assignedPosition.flatMap(Role.init(lcuPosition:)) == other
+            }
+            if partners.count == 1 { info.lanePartner = championOrHover(partners[0]) }
+        }
         info.revealedEnemies = enemyLocked
         info.bench = (s.benchChampions?.compactMap(\.championId) ?? s.benchChampionIds ?? []).filter { $0 > 0 }
         // A missing lane assignment does not imply a lock. Honor draft turns even before roles arrive.

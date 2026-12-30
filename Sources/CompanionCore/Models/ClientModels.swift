@@ -25,6 +25,7 @@ public struct ChampSelectInfo: Sendable, Equatable {
     public var unavailable: Set<Int>
     /// my teammates' picks or hovers (champion keys), without me.
     public var allies: [Int]
+    public var lanePartner: Int?
     /// ranked or normal draft: an assigned role and no aram bench.
     public var isDraft: Bool
     public var gameID: Int?

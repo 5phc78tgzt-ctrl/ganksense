@@ -300,6 +300,7 @@ private struct CompanionBoard: View {
                             if model.draftStep != .finish {
                                 DraftBanner(model: model, width: 410, slim: true)
                             }
+                            DraftSynergyView(model: model)
                             if let build = model.shownBuild {
                                 HStack { portrait(build.champion,size:30); Text(build.champion).font(.title2.bold()) }
                                 items(Array(build.starter.prefix(2)), title: "Start")
@@ -537,6 +538,8 @@ private struct CompanionBoard: View {
     @ViewBuilder private var draft: some View {
         if model.draftStep != .finish {
             DraftBanner(model: model, width: 550, slim: false)
+        } else {
+            DraftSynergyView(model: model)
         }
         DraftControls(model: model)
         if let build = model.shownBuild {

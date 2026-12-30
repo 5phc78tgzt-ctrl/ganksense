@@ -21,6 +21,7 @@ struct DraftBanner: View {
             } else {
                 if !counters.options.isEmpty { counterRow }
                 if !slim || counters.options.isEmpty { picks }
+                if !slim { DraftSynergyView(model: model) }
             }
         }
         .font(LeagueTheme.body(11))
@@ -160,5 +161,22 @@ struct DraftBanner: View {
     private func tally(_ record: PersonalRecord.Tally, label: String) -> some View {
         Text(label + DraftSample.personal(record))
             .foregroundStyle(record.games < DraftSample.fewPersonalGames ? LeagueTheme.muted : LeagueTheme.text)
+    }
+}
+
+struct DraftSynergyView: View {
+    let model: AppModel
+
+    var body: some View {
+        let c = model.coordinator
+        if let info = c.champSelectInfo, let catalog = c.championCatalog {
+            let lines = DraftSynergy.lines(info, catalog: catalog, german: c.uiLanguage == "de")
+            ForEach(lines, id: \.self) { line in
+                Text(verbatim: line)
+                    .font(LeagueTheme.body(12))
+                    .foregroundStyle(LeagueTheme.teal)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 }
