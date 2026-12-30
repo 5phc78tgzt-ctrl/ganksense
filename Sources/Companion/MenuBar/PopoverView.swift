@@ -34,6 +34,7 @@ struct PopoverView: View {
         .frame(width: 300)
         // menu bar windows never become key; without this every control draws in the dimmed inactive style.
         .environment(\.controlActiveState, .key)
+        .environment(\.locale,model.uiLocale)
         .animation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(response: 0.22, dampingFraction: 1.0),
                    value: coordinator.phase)
     }

@@ -37,8 +37,8 @@ For Summoner’s Rift or Practice Tool, hold **Tab** and click **Red** or **Blue
 
 | Mark | Red | Blue | What starts |
 | --- | --- | --- | --- |
-| Drop | Option + 1 | Option + 2 | Shared pickup window and camp respawn |
-| Taken | Option + 3 | Option + 4 | Your held buff, ending the pickup reminder |
+| Drop | Control + Option + R | Control + Option + B | Shared pickup window and camp respawn |
+| Taken | Control + Option + V | Control + Option + N | Your held buff, ending the pickup reminder |
 | Camp | Menu | Menu | Camp respawn only |
 | Clear | Menu | Menu | Clears that color’s marks |
 

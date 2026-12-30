@@ -11,7 +11,20 @@ public enum BannerStyle: String, Codable, CaseIterable, Sendable {
 }
 
 public struct Settings: Codable, Sendable, Equatable {
-    public private(set) var schemaVersion = 2
+    public private(set) var schemaVersion = 3
+    package var lastGameLocale: String?
+    package var languageMode: UILanguage = .game
+    package var clientItems: Bool = true
+    package var artEnabled: Bool = true
+    package var autoTFT: Bool = true
+    package var showGear: Bool = true
+    package var layoutProfile: String = "1"
+    package var splitMoments: Bool = false
+    package var hudLayouts: [String:[String:HUDPlacement]] = [:]
+    package var gearPositions: [String:HUDPlacement] = [:]
+    package var markModifiers: [String:HUDModifier] = [:]
+    package var coachEnabled: Bool = true
+
     /// goal for the next game. `nil` = no goal coach.
     public var goal: Goal?
     /// target per goal preset, keyed by goal preset raw value (e.g. "csat10"). one global target per preset;
@@ -48,6 +61,14 @@ public struct Settings: Codable, Sendable, Equatable {
         let defaults = Settings()
         overlayEnabled = defaults.overlayEnabled
         shortcutKeys = [:]
+        showGear = defaults.showGear
+        layoutProfile = defaults.layoutProfile
+        splitMoments = defaults.splitMoments
+        hudLayouts = defaults.hudLayouts
+        gearPositions = defaults.gearPositions
+        markModifiers = defaults.markModifiers
+        coachEnabled = defaults.coachEnabled
+
         cardMoments = [:]
         panelOpacity = defaults.panelOpacity
         minimapLeft = false
@@ -200,6 +221,7 @@ public struct Settings: Codable, Sendable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
+        case lastGameLocale, languageMode, clientItems, artEnabled, autoTFT, showGear, layoutProfile, splitMoments, hudLayouts, gearPositions, markModifiers, coachEnabled
         case schemaVersion, shortcutKeys, minimapLeft, leagueHUDSize, panelOpacity, cardMoments, skillReminder
         case pinnedCards, laneShortcuts, clickToPin, wardAllRoles
         case gameDisplay, quickHUD, hudMenuShortcut, showShopOverlay, overlayPreset, riftOrder, aramOrder, companionDisplay
@@ -232,6 +254,21 @@ public struct Settings: Codable, Sendable, Equatable {
         leagueHUDSize = min(1.3, max(0.7, (try? c.decode(Double.self, forKey: .leagueHUDSize)) ?? 1))
         panelOpacity = min(1, max(0.6, (try? c.decode(Double.self, forKey: .panelOpacity)) ?? 0.86))
         shortcutKeys = ((try? c.decode([String: Int].self, forKey: .shortcutKeys)) ?? [:]).filter { (0...127).contains($0.value) }
+        lastGameLocale = try? c.decode(String.self, forKey:.lastGameLocale)
+        languageMode = (try? c.decode(UILanguage.self, forKey: .languageMode)) ?? d.languageMode
+        clientItems = (try? c.decode(Bool.self, forKey: .clientItems)) ?? d.clientItems
+        artEnabled = (try? c.decode(Bool.self, forKey: .artEnabled)) ?? d.artEnabled
+        autoTFT = (try? c.decode(Bool.self, forKey: .autoTFT)) ?? d.autoTFT
+        showGear = (try? c.decode(Bool.self, forKey: .showGear)) ?? d.showGear
+        layoutProfile = (try? c.decode(String.self, forKey: .layoutProfile)) ?? d.layoutProfile
+        splitMoments = (try? c.decode(Bool.self, forKey: .splitMoments)) ?? d.splitMoments
+        hudLayouts = (try? c.decode([String:[String:HUDPlacement]].self, forKey: .hudLayouts)) ?? d.hudLayouts
+        gearPositions = (try? c.decode([String:HUDPlacement].self, forKey: .gearPositions)) ?? d.gearPositions
+        markModifiers = (try? c.decode([String:HUDModifier].self, forKey: .markModifiers)) ?? d.markModifiers
+        coachEnabled = (try? c.decode(Bool.self, forKey: .coachEnabled)) ?? d.coachEnabled
+        shortcutKeys = shortcutKeys.filter { name, code in
+            ["Scoreboard","Shop"].contains(name) || !Self.numbers.contains(code)
+        }
         quickHUD = (try? c.decode(Bool.self, forKey: .quickHUD)) ?? true
         hudMenuShortcut = (try? c.decode(HUDMenuShortcut.self, forKey: .hudMenuShortcut)) ?? d.hudMenuShortcut
         showShopOverlay = (try? c.decode(Bool.self, forKey: .showShopOverlay)) ?? d.showShopOverlay

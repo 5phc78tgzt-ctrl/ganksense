@@ -40,10 +40,10 @@ Enable **Lane shortcuts** to use these while League has focus. They never send g
 
 | Shortcut | Local effect |
 | --- | --- |
-| Option + 5, 6 or 7 | Record an enemy jungler sighting in top, mid or bot. A same-lane mark gets a short caution. The note expires after 90 seconds or on a newer known event. |
-| Option + S | Mark a missing opponent. Check for a missing ping after five seconds. Press again to clear when they return. The note expires after 30 seconds. |
-| Option + H | Mark a ward you spotted. A seven-second reminder prompts you to ping enemy vision yourself. |
-| Option + 0 | Clear the marks. |
+| Control + Option + T, M or Y | Record an enemy jungler sighting in top, mid or bot. A same-lane mark gets a short caution. The note expires after 90 seconds or on a newer known event. |
+| Control + Option + S | Mark a missing opponent. Check for a missing ping after five seconds. Press again to clear when they return. The note expires after 30 seconds. |
+| Control + Option + H | Mark a ward you spotted. A seven-second reminder prompts you to ping enemy vision yourself. |
+| Control + Option + C | Clear the marks. |
 
 The separate jungler row shows the game time and age of a confirmed takedown or objective event. A participant fighting a bot laner may be anywhere on the map. A highlighted row is a reason to check the minimap. It does not imply a detected approach. A low-health prompt for Zhonya’s Hourglass shows an inventory slot only. It cannot verify cooldowns or activate the item.
 
@@ -65,7 +65,7 @@ On Summoner’s Rift, [the Live Client can omit a bot laner’s quest boots](htt
 
 A missed poll dims the current cards for up to three seconds after the last good sample. Timers use the frozen game clock. Missing player identity, loss of foreground and opening the menu bar popover hide the HUD. Windowed play uses the visible intersection with the game window.
 
-In Settings → Overlay choose the scoreboard and shop keys that League uses. The mark shortcuts require Option. Avoid Option and a number if League uses that combination for self-casting. Hold the scoreboard key to click a temporary pin. The game still receives the click. Enter in a shop search leaves shopping open. The chat guard expires after 12 seconds or a death or respawn. Status shows the last observed scoreboard press. Reset overlay restores layouts and shortcuts without changing history or privacy.
+In Settings → Overlay match the scoreboard and shop keys to League. In Keys, enable marks and choose a modifier and a letter. Avoid in-game bindings. Use the clickable Marks page on the gear or the companion if registration fails. A missing lane can be marked explicitly and cleared on return. No automatic ping is sent.
 
 A recent objective event and a manual mark are location evidence. A fight involving another champion gives no reliable coordinate. The age beside the last location keeps increasing even after a later fight.
 
@@ -89,6 +89,6 @@ CI exports fixture renders in the macos-preview-screens artifact. These are isol
 
 ## Language and fixture images
 
-The settings, card names and many controls use the system language in English and German. Shopping labels use the League client's item language when the matching Data Dragon catalog is available. If a translation is missing the app keeps the reference name and the original item ID. Some tips and public provider text remain in English.
+The game client supplies the language via its local region and locale response. Override it in General and optionally keep item names in the client language. The last confirmed locale is retained. The interface supports English and German. Unknown translations, some generated lines and third-party text can appear in English. Item and champion comparisons still use IDs.
 
-The macOS CI artifact named macos-preview-screens includes Lane, Shop, Death, Tab, quick settings, Comps, comp detail and TFT reference scenes. It contains light and dark renders at 1440×900, 1512×982, 1920×1080, 2560×1440 and 3440×1440. See the [Mac checks](preview9-checklist.md) for what still needs to be tested with a game open.
+The macOS CI artifact named macos-preview-screens includes Lane, Shop, Death, Tab, quick settings, Comps, comp detail and TFT reference scenes. It contains light and dark renders at 1440×900, 1512×982, 1920×1080, 2560×1440 and 3440×1440. See the [Mac checks](preview10-checklist.md) for what still needs to be tested with a game open.

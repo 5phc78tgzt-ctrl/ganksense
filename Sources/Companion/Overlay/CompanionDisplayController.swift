@@ -254,6 +254,7 @@ private struct CompanionBoard: View {
         .background(LeagueTheme.navyDeep)
         .foregroundStyle(LeagueTheme.text)
         .environment(\.colorScheme, .dark)
+        .environment(\.locale,model.uiLocale)
         .onChange(of: c.phase) { details = false }
     }
 
@@ -329,17 +330,7 @@ private struct CompanionBoard: View {
             VStack(alignment: .leading, spacing: 8) {
                 if let guide = c.laneGuide { LaneGuideCard(guide: guide) }
                 if !snapshot.isHowlingAbyss {
-                    HStack {
-                        Text("Enemy JG").font(.caption)
-                        ForEach([LaneMark.top, .mid, .bot], id: \.rawValue) { lane in
-                            Button(lane.rawValue) { c.markLane(lane) }
-                        }
-                    }.controlSize(.small)
-                    HStack {
-                        Button("Missing / back") { c.markLane(.missing) }
-                        Button("Ward") { c.markLane(.ward) }
-                        Button("Clear") { c.markLane(.clear) }
-                    }.controlSize(.small)
+                    MarkerPad(model:model,compact:true)
                 }
                 if let tip = c.liveTip { CoachingCard(tip: tip) }
             }.frame(width: 312)

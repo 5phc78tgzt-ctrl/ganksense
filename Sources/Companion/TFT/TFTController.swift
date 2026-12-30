@@ -220,7 +220,7 @@ final class TFTController {
                 else { self?.pagingTask = nil; return }
                 let code = self.model.coordinator.settings.shortcutKeys["TFT page"] ?? 17
                 let mods = CGEventSource.flagsState(.combinedSessionState)
-                let down = mods.intersection([.maskCommand,.maskAlternate,.maskControl,.maskShift]) == .maskAlternate
+                let down = mods.intersection([.maskCommand,.maskAlternate,.maskControl,.maskShift]) == self.model.coordinator.settings.modifier(for:"TFT page").flags
                     && CGEventSource.keyState(.combinedSessionState,key:CGKeyCode(code))
                 if down && !previous {
                     let book = self.model.tftReference.book
@@ -405,7 +405,7 @@ struct TFTWorkspace: View {
             if let deck = reference.book.selected {
                 let key = model.coordinator.settings.shortcutKeys["TFT page"] ?? 17
                 let name = HUDKeys.keys.first { $0.code == key }?.name ?? "?"
-                Text(deck.name + " · ⌥ " + name + " cycles Board, Items, Plan, Formation and collapse · Settings → Overlay")
+                Text(deck.name + " · " + model.coordinator.settings.modifier(for:"TFT page").rawValue + name + " cycles Board, Items, Plan, Formation and collapse · Settings → Overlay")
                     .font(.callout)
             } else if reference.hasPin { Text(reference.pin).lineLimit(2) }
             TabView {

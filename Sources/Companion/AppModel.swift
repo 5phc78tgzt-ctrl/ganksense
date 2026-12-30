@@ -31,6 +31,15 @@ final class AppModel {
     /// A filtered foreground-game hold shared by the HUD and both companion windows.
     var companionTabHeld = false
     var lastTab: Date?
+    var unregisteredKeys = [String]()
+    var lastControl = ""
+    var controlExpires = Date.distantPast
+    var editingHUD = false
+    var uiLocale: Locale { Locale(identifier:coordinator.uiLanguage) }
+    func feedback(_ key:String) {
+        lastControl = key
+        controlExpires = Date().addingTimeInterval(3)
+    }
     var popoverOpen = false
     var manualCompanionOpen = false
     @ObservationIgnored var openCompanion: (() -> Void)?

@@ -15,6 +15,8 @@ Works in Summoner's Rift games (draft, ranked, blind, quickplay, Clash), the Pra
 
 **Teamfight Tactics** opens [Comps, Items, Set data, Results and Practice](docs/teamfight-tactics.md) in the same app. Prepare a static plan before a match. Cycle pages with Option + T and see the full plan on a second display.
 
+**Language** follows the League client, even when macOS uses another language. Choose Game client, Deutsch or English in Settings → General. GankSense remembers the last confirmed locale and uses English when it has no supported language. Item names can follow the client independently. Some generated lines and public catalog entries are in English.
+
 Open the **display icon** in the menu bar popover for a resizable companion window. See [draft, shopping and overlay controls](docs/companion-comparison.md) and [OP.GG troubleshooting](docs/companion-comparison.md#if-opgg-appears-inactive).
 
 ## What it does
@@ -42,11 +44,11 @@ Open the **display icon** in the menu bar popover for a resizable companion wind
 
 Pinned cards stay visible while League has focus. Both sides use one size. Death, **P** and **Tab** bring up additional cards. Automatic layout keeps the jungler on the right.
 
-- **In-game settings** open and close with **Option + Command + comma**. Change the menu shortcut and the physical scoreboard, shop and mark keys in Overlay settings. Use **Restore HUD** to bring back the pinned cards without leaving the match. The [shortcut guide](docs/companion-comparison.md) covers keyboard controls and the manual shopping view.
+- **In-game settings** open from the movable gear near the top right or **Option + Command + comma**. Open Marks for clickable lane, vision and buff controls. Keys shows the actual bindings and disabled groups. Under Edit layout choose a card, drag it or resize from its lower right. Choose a profile and optionally separate views by moment. Reset one card, reset all positions or restore all HUD defaults. [Keyboard and display guide](docs/companion-comparison.md)
 
 - **Cards by moment** in Overlay settings controls the lane, shop, death and Tab views. Lane starts with the next item and a jungle report when there is information. Hold the scoreboard key to click a temporary pin. Clicks still reach League. Standard Tab covers team comparison, damage mix, timers, the next item and jungle reports. Everything makes every module eligible, subject to screen space. [Review the layout and timer rules](docs/role-overlays.md#moments-and-timers).
 - **[Play style and vision](docs/role-overlays.md)** considers your role, health, levels, item lead and respawns. Support gets ward timing, Control Ward buying and placement tips, and an ally to protect or a possible trade target. Check the actual map and cooldowns. Low health with Zhonya’s Hourglass in inventory can show its slot. Only you can activate it.
-- **Lane shortcuts** are optional. While playing, hold Option and press 5, 6 or 7 to mark a jungler sighting top, mid or bot. Option + S marks a missing opponent and reminds you after five seconds. Press it again on return. Option + H marks an enemy ward for a short reminder. Option + 0 clears your marks. Send any pings yourself. League can still act on these shortcuts. No player coordinates, ward visibility or lane departures are available in the live feed. Objective and takedown timestamps describe participation, never proximity.
+- **Lane shortcuts** are optional. Hold Control + Option and press T, M or Y for an enemy jungler sighting top, mid or bot. S toggles a missing opponent, H marks a ward and C clears your marks. The companion shows your notes. League exposes no reliable ping, ward position or lane departure feed. Objective and takedown timestamps show participation. Only a clear location event or your own mark gives a map side. Send pings yourself.
 - **Game display** under **Settings → Overlay** follows League automatically. Choose your game monitor there if full-screen mode hides its window. Use **Settings → Status → Death** or **Shop** outside a game to check placement.
 - **Shop** shows available gold and a [budgeted shopping list](docs/role-overlays.md#shop-budget-and-build-choices). Unavailable queued items stay in your plan. Press **P** again or **Escape** to dismiss the shopping view. It times out after 20 seconds. League does not report shop visibility, so opening it with a mouse or a remapped key can be missed. While dead, the respawn view stays up independently. Disable **Show shopping tips on P** in Overlay settings to opt out.
 - **While dead**, see respawn seconds, spendable gold, CS/min, kill participation, players alive and the last confirmed killer when available. Hold **Tab** to see more. Check **Settings → Status** if nothing appears. Under **Overlay activity**, check what was visible before switching away from League or preview the death panel, Tab, ARAM, champion select or TFT pin outside a match. Try Borderless mode if fullscreen hides overlays.
@@ -132,9 +134,9 @@ ganksense only uses Riot's official local APIs and public static data. It does n
 
 ## Permissions
 
-ganksense needs no macOS permissions. It does not ask for Input Monitoring, Screen Recording or Accessibility. It may ask to send notifications, which is optional.
+Notifications are optional. Depending on macOS privacy settings, observing configured keys may require Input Monitoring. You can use the gear for manual marks without keyboard shortcuts. The app does not read screen pixels.
 
-- During a supported game with League in front, the HUD and companion share a Tab and modifier check when enabled. When enabled, card pinning observes left clicks over the HUD only while the scoreboard key is held, and lane shortcuts check Option plus 5–7, S, H or 0. The shop shortcut checks P, Escape and Enter to handle toggling, dismissal and chat. Optional buff shortcuts also check the number keys 1–4 while Option is held. In-game settings check Option + Command + comma and, while open, the same modifiers plus 1–4. Status shows when the scoreboard key was last detected in this session. No typed text is stored or sent to the game.
+- During a supported foreground game, only the configured keys and relevant modifiers are sampled. Optional mark shortcuts register with macOS during play. The mark editor excludes number keys to avoid self-casting item slots. Do not use the former Option + number bindings. You can still trigger League actions on keys the game uses. With click pinning enabled, a left click on a HUD card while holding the scoreboard key can pin it. Ordinary cards pass clicks to the game. The gear, quick panel and explicit layout editor accept clicks. No typing history is collected or sent to the game.
 - To place the overlay and the champ select banner, it checks window bounds and stacking order for League and GankSense. It uses no screen images or window titles.
 
 ## Legal
@@ -157,4 +159,4 @@ Push a tag matching the version in `Resources/Info.plist` (for example `v0.2.1` 
 succeed. Check the files before publishing. Branch, manual and pull request builds only
 upload artifacts. This workflow does not update the website or its version feed.
 
-See the [manual Mac checklist](docs/preview9-checklist.md) for display, gameplay, language and client checks.
+See the [manual Mac checklist](docs/preview10-checklist.md) for display, gameplay, language and client checks.

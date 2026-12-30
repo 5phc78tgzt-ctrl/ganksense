@@ -133,7 +133,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func showHistory() {
         statusItem?.close()
         let window = historyWindow ?? {
-            let w = NSWindow(contentViewController: NSHostingController(rootView: HistoryView(model: model)))
+            let w = NSWindow(contentViewController: NSHostingController(rootView: HistoryView(model: model).environment(\.locale,model.uiLocale)))
             w.title = "Game history"
             w.styleMask = [.titled, .closable, .resizable, .miniaturizable]
             w.setContentSize(NSSize(width: 880, height: 630))

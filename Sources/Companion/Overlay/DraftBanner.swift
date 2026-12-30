@@ -31,6 +31,7 @@ struct DraftBanner: View {
         .padding(.leading, 14)
         .padding(.trailing, 64)
         .padding(.vertical, slim ? 5 : 10)
+        .environment(\.locale,model.uiLocale)
         .frame(width: width, height: slim ? 46 : nil, alignment: .leading)
         .environment(\.colorScheme, .dark)
     }

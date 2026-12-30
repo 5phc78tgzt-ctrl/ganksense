@@ -16,7 +16,10 @@ import Testing
         let strings: [String:Entry]
     }
     let entries = try JSONDecoder().decode(Catalog.self,from:data).strings
-    for key in OverlayModule.allCases.map(\.title) + ["Lane","Shop","Death","Tab","Reset overlay","TFT page"] {
+    for key in OverlayModule.allCases.map(\.title) + ["Lane","Shop","Death","Tab","Reset overlay","TFT page",
+            "Game client","Use client language for items","Load icons automatically","Marks",
+            "Enable all mark shortcuts","Edit layout","Reset positions","My plans","Shared traits",
+            "Update TFT catalog and comps automatically","Role and matchup hints","Ward priorities"] {
         #expect(entries[key]?.localizations["en"]?.stringUnit.value == key)
         #expect(entries[key]?.localizations["de"]?.stringUnit.value.isEmpty == false)
     }

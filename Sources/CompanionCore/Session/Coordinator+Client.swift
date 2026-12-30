@@ -37,6 +37,8 @@ extension Coordinator {
 
     func beginClientSession() {
         namesTask?.cancel()
+        namesTask = nil
+        nextLanguageRead = .distantPast
         namesVersion = nil
         localItemNames = [:]
         client = nil
@@ -281,14 +283,31 @@ extension Coordinator {
             return
         }
         guard !Task.isCancelled, revision == eventRevision else { return }
-        if let source = client as? LCUConnection, let dataDragon, let version = itemCatalog?.version, version != namesVersion {
-            namesVersion = version
-            namesTask?.cancel()
+        // A client language is independent of the catalog being available.
+        if let source = client as? LCUConnection, namesTask == nil, Date() >= nextLanguageRead {
+            nextLanguageRead = Date().addingTimeInterval(10)
             namesTask = Task { [weak self] in
-                guard let locale = await source.language(), locale != "en_US", !Task.isCancelled,
-                      let names = try? await dataDragon.names(version: version, language: locale),
-                      !Task.isCancelled, let self, self.itemCatalog?.version == version else { return }
-                if names != self.localItemNames { self.localItemNames = names }
+                guard let self else { return }
+                defer { if !Task.isCancelled { self.namesTask = nil } }
+                if let locale = await source.language(), !Task.isCancelled,
+                   locale.range(of:"^[a-z]{2}_[A-Z]{2}$",options:.regularExpression) != nil {
+                    self.nextLanguageRead = Date().addingTimeInterval(60)
+                    if locale != self.settings.lastGameLocale {
+                        var changed = self.settings
+                        changed.lastGameLocale = locale
+                        self.updateSettings(changed)
+                    }
+                }
+                guard !Task.isCancelled, let dragon = self.dataDragon, let version = self.itemCatalog?.version else { return }
+                let language = self.itemLanguage
+                let identifier = version + "-" + language
+                guard identifier != self.namesVersion else { return }
+                if !self.localItemNames.isEmpty { self.localItemNames = [:] }
+                if language == "en_US" { self.namesVersion = identifier; return }
+                guard let names = try? await dragon.names(version:version,language:language),
+                      !Task.isCancelled, self.itemCatalog?.version == version, self.itemLanguage == language else { return }
+                self.namesVersion = identifier
+                self.localItemNames = names
             }
         }
         listen(client)

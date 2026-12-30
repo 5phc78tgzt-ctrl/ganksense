@@ -3,6 +3,7 @@ import Foundation
 /// Local observations are made by the player. The Live Client feed contains no
 /// visibility, player coordinates, ward coordinates or lane occupancy.
 package enum LaneMark: String, CaseIterable, Sendable {
+    case missingTop = "Missing top", missingMid = "Missing mid", missingBot = "Missing bot", back = "Back", wardGone = "Ward removed"
     case top = "Top", mid = "Mid", bot = "Bot", missing = "Missing", ward = "Ward", clear = "Clear"
 }
 
@@ -32,6 +33,7 @@ package struct LaneGuide: Equatable, Sendable {
 package struct LaneNotebook {
     private var sighting: (lane: LaneMark, time: Double)?
     private var missing: Double?
+    private var missingLane = ""
     private var ward: Double?
     private var lowHealth = false
     private var highHealth = false
@@ -45,7 +47,14 @@ package struct LaneNotebook {
         guard (0.01...86400).contains(now) else { return }
         switch mark {
         case .top, .mid, .bot: sighting = (mark, now)
-        case .missing: missing = missing == nil ? now : nil
+        case .missing:
+            missing = missing == nil ? now : nil
+            missingLane = ""
+        case .missingTop, .missingMid, .missingBot:
+            missing = now
+            missingLane = String(mark.rawValue.dropFirst(8)).capitalized + " · "
+        case .back: missing = nil
+        case .wardGone: ward = nil
         case .ward: ward = now
         case .clear: self = LaneNotebook()
         }
@@ -106,7 +115,7 @@ package struct LaneNotebook {
             let age = now - start
             if age < 0 || age >= 30 { missing = nil }
             else {
-                notes.append(age < 5 ? "Missing marked · \(Int(age))s" : "Still missing? Ping missing · \(Int(age))s")
+                notes.append(missingLane + (age < 5 ? "Missing marked · \(Int(age))s" : "Still missing? Ping missing · \(Int(age))s"))
                 danger = true
             }
         }

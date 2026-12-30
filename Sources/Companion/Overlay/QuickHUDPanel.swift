@@ -25,7 +25,7 @@ final class QuickHUDPanel {
         panel.configureGamePanel(interactive: true)
         panel.backgroundColor = NSColor(LeagueTheme.navyDeep)
         panel.isMovable = false
-        let host = NSHostingView(rootView: InGameSettings(model: model, action: action))
+        let host = FirstClickHost(rootView: InGameSettings(model: model, action: action))
         host.sizingOptions = []
         host.safeAreaRegions = []
         panel.contentView = host
@@ -35,8 +35,8 @@ final class QuickHUDPanel {
 
     func place(in area: CGRect) {
         guard let window else { return }
-        let width = min(300, area.width)
-        let height = min(320, max(1, area.height - 32))
+        let width = min(342, area.width)
+        let height = min(426, max(1, area.height - 32))
         let frame = CGRect(x: max(area.minX, area.maxX - width - 18), y: area.midY - height / 2, width: width, height: height)
         if window.frame != frame { window.setFrame(frame, display: true) }
         // A full-screen game can cover a panel while AppKit still reports it as visible.
@@ -55,7 +55,7 @@ final class QuickHUDPanel {
 }
 
 private final class InGameSettingsPanel: GamePanel {
-    override var canBecomeKey: Bool { true }
+    override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 }
 
@@ -63,13 +63,24 @@ struct InGameSettings: View {
     let model: AppModel
     let action: (QuickHUDShortcut.Command) -> Void
 
+    @State private var section = 0
+    @State private var confirm = false
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 8) {
             HStack {
                 Text("Game HUD").font(.headline)
                 Spacer()
-                Button("Close  \(model.coordinator.settings.hudMenuShortcut.label)") { action(.menu) }
+                Button { action(.menu) } label: { HStack { Text("Close"); Text(verbatim:model.coordinator.settings.hudMenuShortcut.label) } }
             }
+            Picker("Page",selection:$section) {
+                Text("HUD").tag(0)
+                Text("Marks").tag(1)
+                Text("Cards").tag(2)
+                Text("Keys").tag(3)
+            }.pickerStyle(.segmented).labelsHidden()
+            ScrollView {
+            VStack(spacing:10) {
+            if section == 0 {
             Toggle("Show overlay", isOn: model.setting(\.overlayEnabled)).toggleStyle(.switch)
             Picker("Preset", selection: model.setting(\.overlayPreset)) {
                 ForEach(OverlayPreset.allCases, id: \.self) { Text(LocalizedStringKey($0.rawValue.capitalized)).tag($0) }
@@ -90,9 +101,56 @@ struct InGameSettings: View {
                 Button("Restore HUD") { action(.restore) }
                 Button("Shop now") { action(.shop) }
             }
-            Text("⌥⌘1 Restore · 2 HUD · 3 Tab · 4 Shop").font(.caption)
+            Button("Edit layout") { model.editingHUD = true }
+            Toggle("Icons",isOn:model.setting(\.artEnabled))
+            Slider(value:model.setting(\.panelOpacity),in:0.6...1) { Text("Opacity") }
+            if confirm {
+                Button("Reset all overlay settings",role:.destructive) {
+                    var s = model.coordinator.settings
+                    s.resetOverlay()
+                    model.clearOverlayPin?()
+                    model.coordinator.updateSettings(s)
+                    confirm = false
+                }
+                Button("Cancel") { confirm = false }
+            } else { Button("Reset overlay…") { confirm = true } }
+            } else if section == 1 {
+                MarkerPad(model:model)
+            } else if section == 2 {
+                MomentGrid(model:model)
+                Button("Edit layout") { model.editingHUD = true }
+            } else {
+                Toggle("Lane shortcuts",isOn:model.setting(\.laneShortcuts))
+                Toggle("Buff shortcuts",isOn:model.setting(\.buffShortcuts))
+                let settings = model.coordinator.settings
+                Text("HUD · \(settings.hudMenuShortcut.label)").font(.headline)
+                Text("⌥⌘R · HUD   ⌥⌘U · On/off   ⌥⌘T · Tab   ⌥⌘P · Shop").font(.caption)
+                if !settings.laneShortcuts || !settings.buffShortcuts {
+                    Button("Enable all mark shortcuts") {
+                        var changed = settings
+                        changed.laneShortcuts = true
+                        changed.buffShortcuts = true
+                        model.coordinator.updateSettings(changed)
+                    }
+                }
+                ForEach(HUDKeys.all.indices,id:\.self) { i in
+                    let key = HUDKeys.all[i]
+                    let disabled = HUDKeys.buffs.contains(where: { $0.name == key.name }) && !settings.buffShortcuts
+                        || HUDKeys.lane.contains(where: { $0.name == key.name }) && !settings.laneShortcuts
+                    HStack {
+                        Text(LocalizedStringKey(key.name))
+                        Spacer()
+                        if disabled { Text("Off").foregroundStyle(.secondary) }
+                        Text(verbatim:HUDKeys.label(key,settings)).monospaced()
+                    }.font(.callout)
+                }
+                HUDKeysEditor(model:model)
+            }
+            }.frame(maxWidth:.infinity)
+            }
         }
-        .padding(14).frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(12).frame(maxWidth:.infinity,maxHeight:.infinity)
+        .environment(\.locale,model.uiLocale)
         .environment(\.colorScheme, .dark).tint(LeagueTheme.teal)
     }
 }

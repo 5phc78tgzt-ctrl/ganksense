@@ -10,7 +10,7 @@ struct PaceCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3 * k) {
-            Text(pace.title).leagueLabel(scale: k, color: LeagueTheme.gold, size: 11)
+            GameLabel(pace.title).leagueLabel(scale: k, color: LeagueTheme.gold, size: 11)
             if !pace.rows.contains(where: { $0.target != nil }) {
                 Text(pace.rows.compactMap { row in row.current.map { row.metric + " " + String($0) } }
                     .joined(separator: " · ")).font(LeagueTheme.body(12 * k)).lineLimit(2)
@@ -27,7 +27,7 @@ struct PaceCard: View {
                 .foregroundStyle(LeagueTheme.muted)
                 ForEach(pace.rows, id: \.metric) { row in
                     GridRow {
-                        Text(row.metric)
+                        GameLabel(row.metric)
                         Text(number(row.current))
                         Text(number(row.target))
                         if let gap = row.gap {
@@ -87,9 +87,9 @@ struct CoachingCard: View {
     @Environment(\.hudScale) private var k
     var body: some View {
         VStack(alignment: .leading, spacing: 5 * k) {
-            Text(tip.title).foregroundStyle(LeagueTheme.gold)
+            GameLabel(tip.title).foregroundStyle(LeagueTheme.gold)
                 .font(LeagueTheme.title(13 * k)).lineLimit(1)
-            Text(tip.text).foregroundStyle(LeagueTheme.text)
+            GameLabel(tip.text).foregroundStyle(LeagueTheme.text)
                 .font(LeagueTheme.body(12 * k, .medium)).lineLimit(3)
                 .fixedSize(horizontal: false, vertical: true)
         }

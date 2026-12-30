@@ -61,6 +61,7 @@ struct SettingsView: View {
             .frame(height: inGameHeight.map { max(100, $0 - 62) }
                    ?? min(660, max(360, (NSScreen.main?.visibleFrame.height ?? 800) - 145)))
         }
+        .environment(\.locale,model.uiLocale)
         .onAppear {
             if inGameHeight != nil { tab = .overlay }
             else if !model.coordinator.settings.setupComplete { tab = .status }
@@ -177,6 +178,7 @@ struct RowDivider: View {
 /// one setting: title (and an optional caption hint directly under it) on the left, its control right-aligned in
 /// the fixed trailing column, both vertically centred in the row.
 struct SettingRow<Control: View>: View {
+    @Environment(\.locale) private var locale
     let title: String
     var hint: String?
     @ViewBuilder var control: Control
@@ -186,7 +188,7 @@ struct SettingRow<Control: View>: View {
             HStack(spacing: 8) {
                 Text(LocalizedStringKey(title))
                 Spacer(minLength: 4)
-                control.environment(\.settingTitle, NSLocalizedString(title, comment:""))
+                control.environment(\.settingTitle, locale.gameLabel(title))
                     .accessibilityLabel(Text(LocalizedStringKey(title)))
             }
             if let hint {
@@ -264,6 +266,18 @@ private struct GeneralSettings: View {
     @State private var copiedUpdate = false
 
     var body: some View {
+        SettingsSection(header:"Language") {
+            Picker("Language",selection:model.setting(\.languageMode)) {
+                Text("Game client").tag(UILanguage.game)
+                Text("Deutsch").tag(UILanguage.german)
+                Text("English").tag(UILanguage.english)
+            }.pickerStyle(.segmented)
+            if let locale = model.coordinator.settings.lastGameLocale {
+                Text(verbatim:"League · " + locale).font(.caption)
+            } else { Text("Waiting for game language · English fallback").font(.caption) }
+            Toggle("Use client language for items",isOn:model.setting(\.clientItems))
+            Toggle("Load icons automatically",isOn:model.setting(\.artEnabled))
+        }
         SettingsSection(header: "Builds",
                         footer: "OP.GG receives champion, role, mode and matchup queries. See Privacy for details. Built-in builds work offline.") {
             SettingRow(title: "Use OP.GG builds", hint: "Matchup runes, items, spells, counters and tips") {
@@ -320,6 +334,7 @@ private struct GeneralSettings: View {
                 }
             }
         }
+        .environment(\.locale,model.uiLocale)
         .onAppear { loginEnabled = LoginItem.isEnabled }
     }
 
@@ -450,6 +465,7 @@ private struct OverlaySettings: View {
             }
         }
         SettingsSection(header: "Shortcuts") {
+            Toggle("Show movable gear",isOn:model.setting(\.showGear))
             SettingRow(title: "In-game quick settings",
                        hint: "During a live League game, press all three keys to open or close settings.") {
                 SettingSwitch(isOn: model.setting(\.quickHUD))
@@ -521,7 +537,7 @@ private struct OverlaySettings: View {
             }
             RowDivider()
             SettingRow(title: "Lane shortcuts",
-                       hint: "Option + 5/6/7 marks their jungler top/mid/bot. Option + S marks missing or back, H marks a ward, 0 clears marks. You send pings yourself. League can still use these keys.") {
+                       hint: "See the key list above. Markers stay in GankSense.") {
                 SettingSwitch(isOn: model.setting(\.laneShortcuts))
             }
             RowDivider()
@@ -555,7 +571,7 @@ private struct OverlaySettings: View {
                 SettingSwitch(isOn: model.setting(\.showObjectiveTimers))
             }
             RowDivider()
-            SettingRow(title: "Buff shortcuts", hint: "Option + 1 or 2 marks a red or blue drop. Option + 3 or 4 marks it collected. Only while playing. League can still use these keys.") {
+            SettingRow(title: "Buff shortcuts", hint: "Register buff keys only in a foreground game.") {
                 SettingSwitch(isOn: model.setting(\.buffShortcuts))
             }
             RowDivider()
@@ -877,38 +893,88 @@ struct CardOrder: View {
     }
 }
 
-private struct HUDKeysEditor: View {
-    let model: AppModel
-
-    private func selection(_ key: HUDKeys.Binding) -> Binding<Int> {
-        Binding(get: { model.coordinator.settings.shortcutKeys[key.name] ?? key.code }, set: { value in
-            var settings = model.coordinator.settings
-            settings.shortcutKeys[key.name] = value
-            model.coordinator.updateSettings(settings)
-        })
-    }
+struct HUDKeysEditor: View {
+    let model:AppModel
+    @State private var test = ""
+    private var settings: AppSettings { model.coordinator.settings }
 
     var body: some View {
-        DisclosureGroup("Scoreboard, shop and Option shortcuts") {
-            Text("Match the physical keys to League. Option + 1–7 can also self-cast an item. League still receives the keys.")
-                .font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
-            ForEach(HUDKeys.all.indices, id: \.self) { i in
+        DisclosureGroup("Shortcut list and test") {
+            Text("Mark keys are optional. Avoid any binding used by League. Use the gear if a key is unavailable.")
+                .font(.callout).fixedSize(horizontal:false,vertical:true)
+            ForEach(HUDKeys.all.indices,id:\.self) { i in
                 let key = HUDKeys.all[i]
-                Picker((i < 2 ? "" : "⌥ ") + NSLocalizedString(key.name, comment:""), selection: selection(key)) {
-                    ForEach(HUDKeys.keys.indices, id: \.self) { j in
-                        Text(HUDKeys.keys[j].name).tag(HUDKeys.keys[j].code)
+                HStack {
+                    Text(LocalizedStringKey(key.name))
+                    Spacer()
+                    if i >= 2 {
+                        Picker("Modifiers", selection:Binding(get:{settings.modifier(for:key.name)},set:{ value in
+                            var s = settings
+                            s.markModifiers[key.name] = value
+                            model.coordinator.updateSettings(s)
+                        })) {
+                            ForEach(HUDModifier.allCases,id:\.self) { Text(verbatim:$0.rawValue).tag($0) }
+                        }.labelsHidden().frame(width:74)
                     }
+                    Picker("Key",selection:Binding(get:{settings.shortcutKeys[key.name] ?? key.code},set:{ value in
+                        var s = settings
+                        s.shortcutKeys[key.name] = value
+                        model.coordinator.updateSettings(s)
+                    })) {
+                        ForEach(HUDKeys.keys.indices,id:\.self) { j in
+                            let item = HUDKeys.keys[j]
+                            if i < 2 || !AppSettings.numbers.contains(item.code) { Text(verbatim:item.name).tag(item.code) }
+                        }
+                    }.labelsHidden().frame(width:86)
                 }
             }
-            let codes = HUDKeys.all.map { model.coordinator.settings.shortcutKeys[$0.name] ?? $0.code }
-            if codes[0] == codes[1] || Set(codes.dropFirst(2)).count < codes.count - 2 {
+            let codes = HUDKeys.all.map { HUDKeys.label($0,settings) } + [settings.hudMenuShortcut.label]
+            if Set(codes).count < codes.count {
                 Text("Some shortcuts overlap. Assign a different key to each action.").foregroundStyle(.orange)
             }
-        }.padding(.vertical, 8)
+            if !model.unregisteredKeys.isEmpty {
+                GameLabel("Unavailable · " + model.unregisteredKeys.joined(separator:", ")).foregroundStyle(.orange)
+            }
+            ShortcutTest(settings:settings)
+            if !model.lastControl.isEmpty { GameLabel("Last action · " + model.lastControl).font(.caption) }
+        }.padding(.vertical,8)
     }
 }
 
-private struct MomentGrid: View {
+/// A focused local test surface. Never retain characters or send a command to League.
+private struct ShortcutTest: NSViewRepresentable {
+    let settings:AppSettings
+    func makeNSView(context:Context) -> Field { Field(labelWithString:"") }
+    func updateNSView(_ view:Field,context:Context) {
+        view.settings = settings
+        if view.stringValue.isEmpty { view.stringValue = "Click to test a shortcut" }
+        view.textColor = .controlAccentColor
+    }
+    final class Field:NSTextField {
+        var settings = AppSettings()
+        override var acceptsFirstResponder:Bool { true }
+        override func mouseDown(with event:NSEvent) {
+            window?.makeFirstResponder(self)
+            stringValue = "…"
+        }
+        override func keyDown(with event:NSEvent) {
+            let mods = event.modifierFlags.intersection([.option,.control,.command,.shift])
+            let flags = CGEventFlags(rawValue:UInt64(mods.rawValue))
+            let menu = settings.hudMenuShortcut
+            if event.keyCode == (menu == .commandOptionComma ? 43 : 5),
+               menu.matches(command:mods.contains(.command),option:mods.contains(.option),
+                            control:mods.contains(.control),shift:mods.contains(.shift)) {
+                stringValue = "✓ " + menu.label
+            } else if let key = HUDKeys.all.first(where:{ key in
+                Int(event.keyCode) == (settings.shortcutKeys[key.name] ?? key.code) &&
+                (["Scoreboard","Shop"].contains(key.name) ? mods.isEmpty : settings.modifier(for:key.name).flags == flags)
+            }) { stringValue = "✓ " + key.name + " " + HUDKeys.label(key,settings) }
+            else { stringValue = "—" }
+        }
+    }
+}
+
+struct MomentGrid: View {
     let model: AppModel
     let moments: [OverlayMoment] = [.alive,.shop,.dead,.tab]
     let labels = ["Lane","Shop","Death","Tab"]
@@ -941,7 +1007,7 @@ private struct MomentGrid: View {
                     GridRow {
                         Text(LocalizedStringKey(card.title)).font(.callout)
                         ForEach(moments.indices,id:\.self) { i in
-                            Toggle(NSLocalizedString(card.title,comment:"") + " · " + NSLocalizedString(labels[i],comment:""), isOn: selection(card,moments[i]))
+                            Toggle(model.uiLocale.gameLabel(card.title) + " · " + model.uiLocale.gameLabel(labels[i]), isOn: selection(card,moments[i]))
                                 .labelsHidden().toggleStyle(.checkbox)
                         }
                     }

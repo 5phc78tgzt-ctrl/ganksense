@@ -112,6 +112,9 @@ public final class Coordinator {
     public internal(set) var itemCatalog: ItemCatalog?
     @ObservationIgnored var namesTask: Task<Void,Never>?
     @ObservationIgnored var namesVersion: String?
+    @ObservationIgnored var nextLanguageRead = Date.distantPast
+    package var uiLanguage:String { settings.languageMode.resolve(settings.lastGameLocale) }
+    package var itemLanguage:String { settings.clientItems ? (settings.lastGameLocale ?? "en_US") : (uiLanguage == "de" ? "de_DE" : "en_US") }
     package internal(set) var localItemNames = [Int:String]()
     package var displaySuggestion: BuildSuggestion? {
         guard var value = suggestion else { return nil }
@@ -496,6 +499,13 @@ public final class Coordinator {
         settings = s
         settingsTouched = true
         persist { store in await store.save(s) }
+        if old.languageMode != s.languageMode || old.clientItems != s.clientItems {
+            namesTask?.cancel()
+            namesTask = nil
+            namesVersion = nil
+            localItemNames = [:]
+            nextLanguageRead = .distantPast
+        }
         if old.useOPGG != s.useOPGG { resetBuildSource() }
         if old.tilt != s.tilt { evaluateTilt() }
         if old.showJunglerLine != s.showJunglerLine, !s.showJunglerLine { jungler = nil }

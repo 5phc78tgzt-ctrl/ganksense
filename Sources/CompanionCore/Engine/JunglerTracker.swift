@@ -194,7 +194,7 @@ public struct JunglerTracker: Sendable {
     }
 
     /// enemy with position jungle; else (position unknown) the enemy carrying smite.
-    static func enemyJungler(in snapshot: LiveGameSnapshot) -> Player? {
+    package static func enemyJungler(in snapshot: LiveGameSnapshot) -> Player? {
         let enemies = snapshot.enemies
         let assigned = enemies.filter { $0.position?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == "JUNGLE" }
         if !assigned.isEmpty { return assigned.count == 1 ? assigned.first : nil }

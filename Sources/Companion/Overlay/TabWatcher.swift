@@ -18,7 +18,9 @@ final class TabWatcher {
     var onMark: ((Crest, BuffMark) -> Void)?
     private var watchTab = false
     private var watchBuffs = false
-    private var previousMark: Int?
+    var modifiers: [String:HUDModifier] = [:]
+    var onUnavailable: (([String]) -> Void)?
+    private let marks = MarkRegistration()
     private(set) var held = false
     private var watchShop = false
     private var shop = ShopShortcut()
@@ -38,7 +40,6 @@ final class TabWatcher {
         shop.show(now: ProcessInfo.processInfo.systemUptime)
         onShopChange?()
     }
-    private var lastLaneKey: Int?
     private var watchLane = false
     private var pointerMonitor: Any?
     var paused = false
@@ -67,7 +68,7 @@ final class TabWatcher {
     private let simulate = CommandLine.arguments.contains("--simulate-tab")
     private let simulationStart = Date()
 
-    static let interval: TimeInterval = 0.05
+    static let interval: TimeInterval = 1.0 / 60
 
     private(set) var gameFrontmost = false
     /// called when `gamefrontmost` changes, so the owner can re-evaluate the gate.
@@ -118,11 +119,27 @@ final class TabWatcher {
             filter.reset()
             report(false)
         }
-        watchBuffs = buffs
-        if !active || !buffs { previousMark = nil }
+        watchBuffs = active && buffs
         watchLane = active && lane
         monitorPointer(active && tab && pointer && !simulate)
-        if !watchLane { lastLaneKey = nil }
+        let enabled = (watchBuffs ? HUDKeys.buffs : []) + (watchLane ? HUDKeys.lane : [])
+        let keys = simulate ? [] : enabled.map {
+            MarkRegistration.Chord(name:$0.name,code:bindings[$0.name] ?? $0.code,
+                                   modifier:modifiers[$0.name] ?? .controlOption)
+        }
+        if marks.needsUpdate(keys) {
+            let failures = marks.install(keys) { [weak self] name in
+                guard let self, !self.paused, self.quickOpen?() != true,
+                      Self.isGame(NSWorkspace.shared.frontmostApplication) else { return }
+                if self.watchLane, let index = HUDKeys.lane.firstIndex(where:{ $0.name == name }) {
+                    let values: [LaneMark] = [.top,.mid,.bot,.missing,.ward,.clear]
+                    self.onMarkLane?(values[index])
+                } else if self.watchBuffs, let i = HUDKeys.buffs.firstIndex(where:{ $0.name == name }) {
+                    self.onMark?(i % 2 == 0 ? .red : .blue, i < 2 ? .dropped : .collected)
+                }
+            }
+            onUnavailable?(failures)
+        }
         watchShop = active && shopEnabled
         if !watchShop { shop = ShopShortcut() }
         if active {
@@ -131,7 +148,7 @@ final class TabWatcher {
             let t = Timer(timeInterval: Self.interval, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.tick() }
             }
-            t.tolerance = 0.01
+            t.tolerance = 0.002
             RunLoop.main.add(t, forMode: .common)
             timer = t
             AppLog.app.notice("Tab watch on")
@@ -159,7 +176,7 @@ final class TabWatcher {
             // A registered key is delivered even for taps between timer ticks.
             // Never handle it through both paths or the panel toggles twice.
             let fallback = !menuKey.registered
-            let keys = [shortcut.keyCode, kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4]
+            let keys = [shortcut.keyCode, kVK_ANSI_R, kVK_ANSI_U, kVK_ANSI_T, kVK_ANSI_P]
             let pressed = QuickHUDShortcut.Command.allCases.filter { command in
                 (command == .menu ? fallback : open) &&
                     CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(keys[command.rawValue]))
@@ -179,23 +196,9 @@ final class TabWatcher {
             report(false)
             return
         }
-        if watchLane && !simulate {
-            let flags = CGEventSource.flagsState(.combinedSessionState)
-            var key: Int?
-            if flags.intersection([.maskCommand, .maskAlternate, .maskControl, .maskShift]) == .maskAlternate {
-                key = HUDKeys.lane.map { bindings[$0.name] ?? $0.code }.firstIndex {
-                    CGEventSource.keyState(.combinedSessionState, key: CGKeyCode($0))
-                }
-            }
-            if let key, lastLaneKey != key {
-                let marks: [LaneMark] = [.top, .mid, .bot, .missing, .ward, .clear]
-                onMarkLane?(marks[key])
-            }
-            lastLaneKey = key
-        }
         if watchShop && !simulate {
             func down(_ key: Int) -> Bool {
-                CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(key))
+                Self.keyDown(key)
             }
             let flags = CGEventSource.flagsState(.combinedSessionState)
             let modified = !flags.intersection([.maskCommand, .maskAlternate, .maskControl, .maskShift]).isEmpty
@@ -204,17 +207,6 @@ final class TabWatcher {
                         enter: down(kVK_Return) || down(kVK_ANSI_KeypadEnter),
                         modified: modified, now: ProcessInfo.processInfo.systemUptime)
             if wasOpen != shop.open { onShopChange?() }
-        }
-        if watchBuffs && !simulate {
-            let flags = CGEventSource.flagsState(.combinedSessionState)
-            var key: Int?
-            if flags.intersection([.maskCommand, .maskAlternate, .maskControl, .maskShift]) == .maskAlternate {
-                key = HUDKeys.buffs.map { bindings[$0.name] ?? $0.code }.firstIndex {
-                    CGEventSource.keyState(.combinedSessionState, key: CGKeyCode($0))
-                }
-            }
-            if let key, previousMark != key { onMark?(key % 2 == 0 ? .red : .blue, key < 2 ? .dropped : .collected) }
-            previousMark = key
         }
         guard watchTab else { return }
         let (tabDown, modifierDown) = simulate ? simulatedSample() : sample()
@@ -228,8 +220,14 @@ final class TabWatcher {
     }
 
     /// reads only whether tab and the command/option/control modifiers are down right now.
+    // No character collection. A fullscreen game can target the HID state directly.
+    private static func keyDown(_ code:Int) -> Bool {
+        CGEventSource.keyState(.combinedSessionState,key:CGKeyCode(code)) ||
+        CGEventSource.keyState(.hidSystemState,key:CGKeyCode(code))
+    }
+
     private func sample() -> (tab: Bool, modifier: Bool) {
-        let tab = CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(bindings["Scoreboard"] ?? kVK_Tab))
+        let tab = Self.keyDown(bindings["Scoreboard"] ?? kVK_Tab)
         let flags = CGEventSource.flagsState(.combinedSessionState)
         let modifier = !flags.intersection([.maskCommand, .maskAlternate, .maskControl]).isEmpty
         return (tab, modifier)
@@ -312,14 +310,109 @@ private func hudMenuEvent(_ next: EventHandlerCallRef?, _ event: EventRef?, _ co
 
 enum HUDKeys {
     typealias Binding = (name: String, code: Int)
-    static let buffs: [Binding] = [("Red drop", kVK_ANSI_1), ("Blue drop", kVK_ANSI_2),
-                                   ("Red collected", kVK_ANSI_3), ("Blue collected", kVK_ANSI_4)]
-    static let lane: [Binding] = [("Top", kVK_ANSI_5), ("Mid", kVK_ANSI_6), ("Bot", kVK_ANSI_7),
-                                  ("Missing", kVK_ANSI_S), ("Ward", kVK_ANSI_H), ("Clear marks", kVK_ANSI_0)]
+    static let buffs: [Binding] = [("Red drop", kVK_ANSI_R), ("Blue drop", kVK_ANSI_B),
+                                   ("Red collected", kVK_ANSI_V), ("Blue collected", kVK_ANSI_N)]
+    static let lane: [Binding] = [("Top", kVK_ANSI_T), ("Mid", kVK_ANSI_M), ("Bot", kVK_ANSI_Y),
+                                  ("Missing", kVK_ANSI_S), ("Ward", kVK_ANSI_H), ("Clear marks", kVK_ANSI_C)]
     static let all: [Binding] = [("Scoreboard", kVK_Tab), ("Shop", kVK_ANSI_P)] + buffs + lane + [("TFT page", kVK_ANSI_T)]
     // Physical macOS virtual key codes (HIToolbox/Events.h). No text or event stream recorded.
     static let keys: [Binding] = [("Tab", kVK_Tab), ("Space", kVK_Space)] +
         Array(zip("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".map(String.init),
                   [0,11,8,2,14,3,5,4,34,38,40,37,46,45,31,35,12,15,1,17,32,9,13,7,16,6,29,18,19,20,21,23,22,26,28,25]))
         .map { (name: $0.0, code: $0.1) }
+}
+
+extension HUDModifier {
+    var carbon: UInt32 {
+        switch self {
+        case .controlOption: UInt32(controlKey | optionKey)
+        case .commandShift: UInt32(cmdKey | shiftKey)
+        case .commandOption: UInt32(cmdKey | optionKey)
+        case .controlShift: UInt32(controlKey | shiftKey)
+        case .option: UInt32(optionKey)
+        }
+    }
+    var flags: CGEventFlags {
+        switch self {
+        case .controlOption: [.maskControl,.maskAlternate]
+        case .commandShift: [.maskCommand,.maskShift]
+        case .commandOption: [.maskCommand,.maskAlternate]
+        case .controlShift: [.maskControl,.maskShift]
+        case .option: .maskAlternate
+        }
+    }
+}
+
+extension HUDKeys {
+    static func label(_ key:Binding, _ settings:AppSettings) -> String {
+        let code = settings.shortcutKeys[key.name] ?? key.code
+        let prefix = ["Shop","Scoreboard"].contains(key.name) ? "" : settings.modifier(for:key.name).rawValue
+        return prefix + (keys.first { $0.code == code }?.name ?? "?")
+    }
+}
+
+/// A single application handler receives only the explicitly registered chords.
+/// Rebuild on settings/focus changes. Do not silently fall back to a game key.
+@MainActor private final class MarkRegistration {
+    struct Chord: Equatable { let name:String; let code:Int; let modifier:HUDModifier }
+    private var current = [Chord]()
+    private var targets = [UInt32:String]()
+    private var refs = [EventHotKeyRef]()
+    private var serial: UInt32 = 0
+    private var held = Set<UInt32>()
+    private var handler:EventHandlerRef?
+    private var callback:((String) -> Void)?
+    isolated deinit {
+        for ref in refs { UnregisterEventHotKey(ref) }
+        if let handler { RemoveEventHandler(handler) }
+    }
+    func needsUpdate(_ chords:[Chord]) -> Bool { current != chords }
+    func install(_ chords:[Chord], action:@escaping (String)->Void) -> [String] {
+        for ref in refs { UnregisterEventHotKey(ref) }
+        targets.removeAll()
+        held.removeAll()
+        refs.removeAll()
+        current = chords
+        callback = action
+        guard !chords.isEmpty else { return [] }
+        if handler == nil {
+            var types = [EventTypeSpec(eventClass:OSType(kEventClassKeyboard),eventKind:UInt32(kEventHotKeyPressed)),
+                         EventTypeSpec(eventClass:OSType(kEventClassKeyboard),eventKind:UInt32(kEventHotKeyReleased))]
+            let rc = InstallEventHandler(GetApplicationEventTarget(), markEvent, 2, &types,
+                                         Unmanaged.passUnretained(self).toOpaque(),&handler)
+            guard rc == noErr else { return chords.map(\.name) }
+        }
+        var failed = [String]()
+        for chord in chords {
+            guard !AppSettings.numbers.contains(chord.code),
+                  chords.filter({ $0.code == chord.code && $0.modifier == chord.modifier }).count == 1
+            else { failed.append(chord.name); continue }
+            serial &+= 1
+            var ref:EventHotKeyRef?
+            let id = EventHotKeyID(signature:0x47534D4B,id:serial)
+            guard RegisterEventHotKey(UInt32(chord.code),chord.modifier.carbon,id,GetApplicationEventTarget(),0,&ref) == noErr,
+                  let ref else { failed.append(chord.name); continue }
+            refs.append(ref)
+            targets[serial] = chord.name
+        }
+        return failed
+    }
+    func receive(_ id:UInt32, down:Bool) {
+        guard down else { held.remove(id); return }
+        guard let name = targets[id], held.insert(id).inserted else { return }
+        callback?(name)
+    }
+}
+
+private func markEvent(_ next:EventHandlerCallRef?,_ event:EventRef?,_ context:UnsafeMutableRawPointer?) -> OSStatus {
+    guard let event, let context else { return OSStatus(eventNotHandledErr) }
+    var key = EventHotKeyID(signature:0,id:0)
+    guard GetEventParameter(event,EventParamName(kEventParamDirectObject),EventParamType(typeEventHotKeyID),
+                            nil,numericCast(MemoryLayout<EventHotKeyID>.size),nil,&key) == noErr,
+          key.signature == 0x47534D4B else { return OSStatus(eventNotHandledErr) }
+    let id = key.id
+    let receiver = Unmanaged<MarkRegistration>.fromOpaque(context).takeUnretainedValue()
+    let down = GetEventKind(event) == UInt32(kEventHotKeyPressed)
+    MainActor.assumeIsolated { receiver.receive(id, down:down) }
+    return noErr
 }

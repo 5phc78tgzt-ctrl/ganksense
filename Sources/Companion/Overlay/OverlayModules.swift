@@ -47,7 +47,7 @@ struct GoalBadge: View {
                     .fixedSize()
                     .contentTransition(.numericText())
                     .capCentered(size: 12 * k, weight: .semibold)
-                Text(Self.title(progress.state))
+                GameLabel(Self.title(progress.state))
                     .hudLabel(scale: k, color: color)
                     .lineLimit(1)
                     .fixedSize()
@@ -145,7 +145,7 @@ struct NextBuyCard: View {
 
             if let why {
                 VStack(alignment: .leading, spacing: 2 * k) {
-                    Text("Why · " + why)
+                    GameLabel("Why · " + why)
                         .font(LeagueTheme.body(12 * k, .medium)).foregroundStyle(LeagueTheme.teal)
                         .lineLimit(2)
                     if let first = suggestion.reasons.first, first != "starting item", !why.contains(first) {
@@ -377,20 +377,20 @@ struct JunglerRow: View {
                     .font(.system(size: 9 * k, weight: .semibold))
                     .foregroundStyle(tint)
                     .alignmentGuide(.capCenter) { $0[VerticalAlignment.center] }
-                Text((highlighted ? "Caution · " : "") + status.headline)
+                GameLabel((highlighted ? "Caution · " : "") + status.headline)
                     .font(LeagueTheme.body(12 * k, .medium))
                     .foregroundStyle(tint)
                     .lineLimit(1)
                     .capCentered(size: 12 * k, weight: .medium)
                 Spacer(minLength: 4 * k)
-                Text(status.detail)
+                GameLabel(status.detail)
                     .hudLabel(scale: k, color: tint)
                     .lineLimit(1)
                     .fixedSize()
                     .capCentered(size: 12 * k, weight: .semibold)
             }
             if let cue = status.mapCue {
-                Text(cue)
+                GameLabel(cue)
                     .font(LeagueTheme.body(12 * k, .semibold))
                     .foregroundStyle(highlighted ? LeagueTheme.gold : LeagueTheme.teal)
                     .lineLimit(1)
@@ -481,11 +481,11 @@ struct GoldLeadCard: View {
     private func row(_ title: String?, _ label: String, _ diff: Int) -> some View {
         HStack(alignment: .capCenter) {
             if let title {
-                Text(title).hudLabel(scale: k, color: LeagueTheme.gold)
+                GameLabel(title).hudLabel(scale: k, color: LeagueTheme.gold)
                     .capCentered(size: 12 * k, weight: .semibold)
             }
             Spacer(minLength: 4 * k)
-            Text(label).hudLabel(scale: k)
+            GameLabel(label).hudLabel(scale: k)
                 .capCentered(size: 12 * k, weight: .semibold)
             Text(Self.text(diff))
                 .font(LeagueTheme.title(12 * k))
@@ -516,17 +516,17 @@ struct MatchInsightsCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3 * k) {
             HStack(spacing: 6 * k) {
-                Text(heading).font(LeagueTheme.title(15 * k, .bold))
+                GameLabel(heading).font(LeagueTheme.title(15 * k, .bold))
                 Spacer(minLength: 0)
                 if let gold = insights.gold {
                     Text("\(gold)g").foregroundStyle(LeagueTheme.gold)
                         .font(LeagueTheme.body(14 * k, .semibold))
                 }
             }
-            if !insights.pace.isEmpty { Text(insights.pace) }
+            if !insights.pace.isEmpty { GameLabel(insights.pace) }
             if let comparison { Text(comparison).foregroundStyle(LeagueTheme.teal) }
-            if let alive = insights.alive { Text(alive) }
-            if showLast, let last = insights.lastDeath { Text(last).foregroundStyle(LeagueTheme.gold) }
+            if let alive = insights.alive { GameLabel(alive) }
+            if showLast, let last = insights.lastDeath { GameLabel(last).foregroundStyle(LeagueTheme.gold) }
         }
         .font(LeagueTheme.body(12 * k, .medium))
         .foregroundStyle(LeagueTheme.text)
@@ -550,7 +550,7 @@ struct BuffTimerCard: View {
             if let soul { Text(soul).font(LeagueTheme.body(12 * k)).foregroundStyle(LeagueTheme.gold) }
             ForEach(readings, id: \.label) { timer in
                 HStack {
-                    Text(timer.label)
+                    GameLabel(timer.label)
                     Spacer()
                     Text(timer.clock).monospacedDigit()
                 }
@@ -570,24 +570,24 @@ struct LaneGuideCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4 * k) {
             if let line = guide.roleLine {
-                Text(line).leagueLabel(scale: k, color: LeagueTheme.gold, size: 11).lineLimit(1)
+                GameLabel(line).leagueLabel(scale: k, color: LeagueTheme.gold, size: 11).lineLimit(1)
             }
-            Text(guide.stance).font(LeagueTheme.title(14 * k, .bold))
+            GameLabel(guide.stance).font(LeagueTheme.title(14 * k, .bold))
                 .foregroundStyle(guide.caution ? LeagueTheme.gold : LeagueTheme.teal)
-            Text(guide.reason).lineLimit(2)
+            GameLabel(guide.reason).lineLimit(2)
             if let focus = guide.focus {
-                Text(focus).foregroundStyle(LeagueTheme.teal).lineLimit(2)
+                GameLabel(focus).foregroundStyle(LeagueTheme.teal).lineLimit(2)
             }
             ForEach(guide.notes, id: \.self) { note in
-                Text(note).foregroundStyle(LeagueTheme.gold).lineLimit(1)
+                GameLabel(note).foregroundStyle(LeagueTheme.gold).lineLimit(1)
             }
             if !guide.wards.isEmpty {
                 Divider()
                 Text("Ward priorities").leagueLabel(scale: k, color: LeagueTheme.teal)
                 if let pink = guide.controlWard {
-                    Text(pink).foregroundStyle(LeagueTheme.gold).lineLimit(2)
+                    GameLabel(pink).foregroundStyle(LeagueTheme.gold).lineLimit(2)
                 }
-                ForEach(guide.wards, id: \.self) { Text($0).lineLimit(1) }
+                ForEach(guide.wards, id: \.self) { GameLabel($0).lineLimit(1) }
             }
         }
         .font(LeagueTheme.body(12 * k, .medium))
@@ -607,10 +607,10 @@ struct TeamPlanCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4 * k) {
             Text("Team build · estimates").leagueLabel(scale: k, color: LeagueTheme.gold)
-            Text("Us · " + plan.ourMix).foregroundStyle(LeagueTheme.teal)
-            Text("Them · " + plan.theirMix)
+            GameLabel("Us · " + plan.ourMix).foregroundStyle(LeagueTheme.teal)
+            GameLabel("Them · " + plan.theirMix)
             ForEach(Array(plan.priorities.prefix(expanded ? plan.priorities.count : 2)), id: \.self) { line in
-                Text(line).lineLimit(2)
+                GameLabel(line).lineLimit(2)
             }
         }
         .font(LeagueTheme.body(12 * k, .medium))
@@ -632,7 +632,7 @@ struct EquipmentCard: View {
             Text("Equipped defenses").leagueLabel(scale: k, color: LeagueTheme.gold)
             Text("Range and cooldowns unknown").foregroundStyle(LeagueTheme.muted)
             ForEach(Array(plan.equipment.enumerated()), id: \.offset) { line in
-                Text(line.element).lineLimit(expanded ? 3 : 1)
+                GameLabel(line.element).lineLimit(expanded ? 3 : 1)
             }
         }
         .font(LeagueTheme.body(12 * k, .medium))

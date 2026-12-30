@@ -95,7 +95,7 @@ final class DeathReviewWindow: NSObject, NSWindowDelegate {
             initial: record, coordinator: mode == .preview ? nil : coordinator,
             patternLine: mode == .preview ? previewPatternLine : coordinator.patterns?.reviewLine,
             detailHeight: min(530, max(180, available - 265))
-        ) { [weak self] in self?.userClosed() })
+        ) { [weak self] in self?.userClosed() }.environment(\.locale,Locale(identifier:coordinator.uiLanguage)))
         // sized once from the content; letting the hosting view drive the size can loop layout.
         host.sizingOptions = []
         let fit = host.sizeThatFits(in: NSSize(width: DeathReviewView.width, height: 4000))
