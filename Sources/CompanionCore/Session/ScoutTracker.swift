@@ -15,6 +15,9 @@ public final class ScoutTracker {
     }
 
     public private(set) var board: ScoutBoard?
+    private(set) var roleSamples = [Role: TierPace]()
+    /// ranks are still being looked up. once false, a player without a rank stays unknown for this game.
+    public private(set) var loadingRanks = false
     /// champion pools of the rows opened this game, by player id.
     public private(set) var pools: [String: ScoutPool] = [:]
 
@@ -38,9 +41,15 @@ public final class ScoutTracker {
     /// the game ended: drop the data but keep the once-per-game latch (the client may still report in progress).
     func clearData() {
         task?.cancel(); task = nil
+        if loadingRanks { loadingRanks = false }
+        clearPools()
+        if board != nil { board = nil }
+        roleSamples = [:]
+    }
+
+    func clearPools() {
         for t in poolTasks.values { t.cancel() }
         poolTasks = [:]
-        if board != nil { board = nil }
         if !pools.isEmpty { pools = [:] }
     }
 
@@ -60,6 +69,7 @@ public final class ScoutTracker {
     private func begin(_ env: Env) {
         guard !started, let source = env.scout else { return }
         started = true
+        loadingRanks = true
         let sleep = env.sleep
         task = Task { [weak self] in
             for attempt in 0..<2 {
@@ -69,7 +79,9 @@ public final class ScoutTracker {
                 guard !Task.isCancelled, let self else { return }
                 if await self.attempt(source) { break }
             }
-            await self?.loadFlags(source)
+            guard !Task.isCancelled, let self else { return }
+            self.loadingRanks = false
+            await self.loadFlags(source)
         }
     }
 
@@ -82,6 +94,7 @@ public final class ScoutTracker {
             for await (puuid, games) in group { if let games { histories[puuid] = games } }
         }
         guard !Task.isCancelled, let current = board else { return }
+        roleSamples = TierPace.samples(board: current, histories: histories)
         let flagged = ScoutFlags.compute(board: current, histories: histories)
         if flagged != current { board = flagged }
     }
@@ -123,6 +136,7 @@ public final class ScoutTracker {
         pools[playerID] = .loading
         let name = player.gameName, tag = player.tagLine
         poolTasks[playerID] = Task { [weak self] in
+            guard !Task.isCancelled else { return }
             let pool = await source.championPool(gameName: name, tagLine: tag, region: region)
             guard !Task.isCancelled, let self else { return }
             self.poolTasks[playerID] = nil

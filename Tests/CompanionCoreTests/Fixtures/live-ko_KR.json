@@ -1,0 +1,36 @@
+{
+  "activePlayer": {
+    "summonerName": "ORDER"
+  },
+  "gameData": {
+    "gameTime": 140,
+    "mapNumber": 11,
+    "gameMode": "CLASSIC"
+  },
+  "allPlayers": [
+    {
+      "summonerName": "ORDER",
+      "team": "ORDER",
+      "championName": "징크스",
+      "rawChampionName": "game_character_displayname_Jinx",
+      "summonerSpells": {
+        "summonerSpellOne": {
+          "displayName": "회복",
+          "rawDisplayName": "GeneratedTip_SummonerSpell_SummonerHeal_DisplayName"
+        }
+      }
+    },
+    {
+      "summonerName": "CHAOS",
+      "team": "CHAOS",
+      "championName": "바이",
+      "rawChampionName": "game_character_displayname_Vi",
+      "summonerSpells": {
+        "summonerSpellOne": {
+          "displayName": "강타",
+          "rawDisplayName": "GeneratedTip_SummonerSpell_SummonerSmite_DisplayName"
+        }
+      }
+    }
+  ]
+}

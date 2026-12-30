@@ -16,7 +16,7 @@ public enum ReviewLifecycle {
     }
 
     /// show the review for the game that just ended: in the end-of-game flow, the game process has exited (the
-    /// window takes clicks, so it never floats over a running game) and the record has at least one death.
+    /// window takes clicks, so it never floats over a running game) and a reviewable record is available.
     public static func shouldShow(phase: AppPhase, hasReviewableRecord: Bool, gameProcessRunning: Bool) -> Bool {
         hasReviewableRecord && !gameProcessRunning && inEndFlow(phase)
     }
@@ -31,7 +31,7 @@ public enum ReviewLifecycle {
     }
 
     public static func latestReviewable(in records: [GameRecord]) -> GameRecord? {
-        records.filter { !$0.deaths.isEmpty }.max { $0.date < $1.date }
+        records.filter(\.canReview).max { $0.date < $1.date }
     }
 
     public static func hint(for record: GameRecord) -> String {
@@ -42,7 +42,7 @@ public enum ReviewLifecycle {
         }
         let s = max(Int(record.durationSec.rounded(.down)), 0)
         let clock = "\(s / 60 < 10 ? "0" : "")\(s / 60):\(s % 60 < 10 ? "0" : "")\(s % 60)"
-        let n = record.deaths.count
+        let n = record.score?.deaths ?? record.deaths.count
         return "\(result) · \(record.champion) · \(clock), \(n) death\(n == 1 ? "" : "s")"
     }
 }

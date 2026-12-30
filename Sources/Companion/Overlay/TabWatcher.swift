@@ -2,9 +2,9 @@ import AppKit
 import Carbon.HIToolbox
 import CompanionCore
 
-/// hold-tab for the overlay. while enabled (see `tabgate`), samples whether tab is down at 20 hz with the public
-/// `cgeventsource.keystate` api: no event tap, nothing synthesized and nothing recorded. needs no macos permission:
-/// no input monitoring prompt appears (checked with an ungranted test app). the timer exists only while enabled; otherwise nothing runs.
+/// Register just the menu chord and poll the remaining enabled controls
+/// during a foreground match. No event tap,
+/// synthesized input or key history. Stop when another app takes focus.
 ///
 /// "league's game window is frontmost" comes from `nsworkspace.frontmostapplication` (bundle id
 /// `com.riotgames.leagueoflegends.gameclient`, or the `leagueoflegends` executable), kept current by the
@@ -15,7 +15,51 @@ import CompanionCore
 @MainActor
 final class TabWatcher {
     var onChange: ((Bool) -> Void)?
+    var onMark: ((Crest, BuffMark) -> Void)?
+    private var watchTab = false
+    private var watchBuffs = false
+    private var previousMark: Int?
     private(set) var held = false
+    private var watchShop = false
+    private var shop = ShopShortcut()
+    var shopOpen: Bool { shop.open }
+    var onShopChange: (() -> Void)?
+    var onMarkLane: ((LaneMark) -> Void)?
+    var onPointer: (() -> Void)?
+    var onQuickCommand: ((QuickHUDShortcut.Command) -> Void)?
+    var quickOpen: (() -> Bool)?
+    var onShortcutRegistration: ((HUDMenuShortcut, Bool) -> Void)?
+    private let menuKey = HUDMenuRegistration()
+    private var shortcut = HUDMenuShortcut.commandOptionComma
+    private var quickKeys = QuickHUDShortcut()
+    private var watchQuick = false
+
+    func showShop() {
+        shop.show(now: ProcessInfo.processInfo.systemUptime)
+        onShopChange?()
+    }
+    private var lastLaneKey: Int?
+    private var watchLane = false
+    private var pointerMonitor: Any?
+    var paused = false
+    var bindings: [String: Int] = [:]
+    func updateDeath(_ dead: Bool) { shop.updateDeath(dead) }
+
+    private func monitorPointer(_ enable: Bool) {
+        if !enable, let pointerMonitor {
+            NSEvent.removeMonitor(pointerMonitor)
+            self.pointerMonitor = nil
+        } else if enable && pointerMonitor == nil {
+            pointerMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.held, !self.paused, self.quickOpen?() != true,
+                          Self.isGame(NSWorkspace.shared.frontmostApplication),
+                          self.sample().tab, !self.sample().modifier else { return }
+                    self.onPointer?()
+                }
+            }
+        }
+    }
 
     private var timer: Timer?
     private var filter = TabHoldFilter()
@@ -44,6 +88,11 @@ final class TabWatcher {
         }
     }
 
+    /// The overlay calls this on its regular live update, never on a background polling timer.
+    func syncFrontmost() {
+        gameFrontmost = simulate || Self.isGame(NSWorkspace.shared.frontmostApplication)
+    }
+
     nonisolated static func isGame(_ app: NSRunningApplication?) -> Bool {
         guard let app else { return false }
         return LeagueProcessWatcher.kind(bundleID: app.bundleIdentifier,
@@ -51,7 +100,31 @@ final class TabWatcher {
     }
 
     /// starts or stops sampling. stopping drops the held state at once (reported through `onchange`).
-    func setActive(_ active: Bool) {
+    func setActive(_ active: Bool, tab: Bool, buffs: Bool, shopEnabled: Bool, lane: Bool, pointer: Bool, quick: Bool,
+                   shortcut: HUDMenuShortcut) {
+        watchQuick = active && quick
+        if !watchQuick || self.shortcut != shortcut { quickKeys = QuickHUDShortcut() }
+        self.shortcut = shortcut
+        let requested = watchQuick && !simulate ? shortcut : nil
+        if menuKey.requested != requested {
+            menuKey.configure(requested) { [weak self] in
+                guard let self, self.watchQuick, Self.isGame(NSWorkspace.shared.frontmostApplication) else { return }
+                self.onQuickCommand?(.menu)
+            }
+            if let requested { onShortcutRegistration?(requested, menuKey.registered) }
+        }
+        if watchTab != tab {
+            watchTab = tab
+            filter.reset()
+            report(false)
+        }
+        watchBuffs = buffs
+        if !active || !buffs { previousMark = nil }
+        watchLane = active && lane
+        monitorPointer(active && tab && pointer && !simulate)
+        if !watchLane { lastLaneKey = nil }
+        watchShop = active && shopEnabled
+        if !watchShop { shop = ShopShortcut() }
         if active {
             guard timer == nil else { return }
             filter.reset()
@@ -73,7 +146,78 @@ final class TabWatcher {
     }
 
     private func tick() {
-        let (tabDown, modifierDown) = simulate ? simulatedSample() : Self.sample()
+        guard simulate || Self.isGame(NSWorkspace.shared.frontmostApplication) else {
+            gameFrontmost = false
+            onFrontmostChange?()
+            return
+        }
+        guard !paused else { return }
+        if watchQuick && !simulate {
+            let mods = CGEventSource.flagsState(.combinedSessionState)
+                .intersection([.maskCommand, .maskAlternate, .maskControl, .maskShift])
+            let open = quickOpen?() == true
+            // A registered key is delivered even for taps between timer ticks.
+            // Never handle it through both paths or the panel toggles twice.
+            let fallback = !menuKey.registered
+            let keys = [shortcut.keyCode, kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4]
+            let pressed = QuickHUDShortcut.Command.allCases.filter { command in
+                (command == .menu ? fallback : open) &&
+                    CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(keys[command.rawValue]))
+            }
+            let modifiers = pressed.first == .menu
+                ? shortcut.matches(command: mods.contains(.maskCommand), option: mods.contains(.maskAlternate),
+                                   control: mods.contains(.maskControl), shift: mods.contains(.maskShift))
+                : mods == [.maskCommand, .maskAlternate]
+            if let command = quickKeys.sample(pressed, modifiers: modifiers, open: open) {
+                onQuickCommand?(command)
+            }
+        }
+        // Typing in the settings window must not open shopping cards, toggle
+        // the scoreboard or record a game mark. Resume on a fresh press.
+        if quickOpen?() == true {
+            filter.reset()
+            report(false)
+            return
+        }
+        if watchLane && !simulate {
+            let flags = CGEventSource.flagsState(.combinedSessionState)
+            var key: Int?
+            if flags.intersection([.maskCommand, .maskAlternate, .maskControl, .maskShift]) == .maskAlternate {
+                key = HUDKeys.lane.map { bindings[$0.name] ?? $0.code }.firstIndex {
+                    CGEventSource.keyState(.combinedSessionState, key: CGKeyCode($0))
+                }
+            }
+            if let key, lastLaneKey != key {
+                let marks: [LaneMark] = [.top, .mid, .bot, .missing, .ward, .clear]
+                onMarkLane?(marks[key])
+            }
+            lastLaneKey = key
+        }
+        if watchShop && !simulate {
+            func down(_ key: Int) -> Bool {
+                CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(key))
+            }
+            let flags = CGEventSource.flagsState(.combinedSessionState)
+            let modified = !flags.intersection([.maskCommand, .maskAlternate, .maskControl, .maskShift]).isEmpty
+            let wasOpen = shop.open
+            shop.sample(p: down(bindings["Shop"] ?? kVK_ANSI_P), escape: down(kVK_Escape),
+                        enter: down(kVK_Return) || down(kVK_ANSI_KeypadEnter),
+                        modified: modified, now: ProcessInfo.processInfo.systemUptime)
+            if wasOpen != shop.open { onShopChange?() }
+        }
+        if watchBuffs && !simulate {
+            let flags = CGEventSource.flagsState(.combinedSessionState)
+            var key: Int?
+            if flags.intersection([.maskCommand, .maskAlternate, .maskControl, .maskShift]) == .maskAlternate {
+                key = HUDKeys.buffs.map { bindings[$0.name] ?? $0.code }.firstIndex {
+                    CGEventSource.keyState(.combinedSessionState, key: CGKeyCode($0))
+                }
+            }
+            if let key, previousMark != key { onMark?(key % 2 == 0 ? .red : .blue, key < 2 ? .dropped : .collected) }
+            previousMark = key
+        }
+        guard watchTab else { return }
+        let (tabDown, modifierDown) = simulate ? simulatedSample() : sample()
         report(filter.sample(tabDown: tabDown, modifierDown: modifierDown))
     }
 
@@ -84,8 +228,8 @@ final class TabWatcher {
     }
 
     /// reads only whether tab and the command/option/control modifiers are down right now.
-    private static func sample() -> (tab: Bool, modifier: Bool) {
-        let tab = CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(kVK_Tab))
+    private func sample() -> (tab: Bool, modifier: Bool) {
+        let tab = CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(bindings["Scoreboard"] ?? kVK_Tab))
         let flags = CGEventSource.flagsState(.combinedSessionState)
         let modifier = !flags.intersection([.maskCommand, .maskAlternate, .maskControl]).isEmpty
         return (tab, modifier)
@@ -98,4 +242,84 @@ final class TabWatcher {
         if t >= 3.5 && t < 4.0 { return (true, true) }
         return (false, false)
     }
+}
+
+private extension HUDMenuShortcut {
+    var keyCode: Int { self == .commandOptionComma ? kVK_ANSI_Comma : kVK_ANSI_G }
+
+    var carbonModifiers: UInt32 {
+        UInt32(optionKey | (self == .controlOptionG ? controlKey : cmdKey))
+    }
+}
+
+/// One system shortcut while League is in front. Stop reserving it on
+/// deactivation, loading, disconnect, disabling the feature or changing keys.
+@MainActor
+private final class HUDMenuRegistration {
+    private var key: EventHotKeyRef?
+    private var handler: EventHandlerRef?
+    private var press = HUDMenuPress()
+    private var action: (() -> Void)?
+    private(set) var requested: HUDMenuShortcut?
+    var registered: Bool { key != nil }
+
+    isolated deinit {
+        if let key { UnregisterEventHotKey(key) }
+        if let handler { RemoveEventHandler(handler) }
+    }
+
+    func configure(_ binding: HUDMenuShortcut?, action: @escaping () -> Void) {
+        if let key { UnregisterEventHotKey(key) }
+        key = nil
+        self.action = nil
+        press.reset()
+        requested = binding
+        guard let binding else { return }
+
+        if handler == nil {
+            var events = [EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed)),
+                          EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyReleased))]
+            let result = InstallEventHandler(GetApplicationEventTarget(), hudMenuEvent, 2, &events,
+                                             Unmanaged.passUnretained(self).toOpaque(), &handler)
+            guard result == noErr else { return }
+        }
+        let id = EventHotKeyID(signature: 0x47534844, id: press.registration) // GSHD
+        let result = RegisterEventHotKey(UInt32(binding.keyCode), binding.carbonModifiers, id,
+                                         GetApplicationEventTarget(), 0, &key)
+        if result == noErr { self.action = action } else { key = nil }
+    }
+
+    func receive(id: UInt32, down: Bool) {
+        if press.receive(id: id, down: down, foreground: registered && TabWatcher.isGame(NSWorkspace.shared.frontmostApplication)) {
+            action?()
+        }
+    }
+}
+
+/// Application-target Carbon callbacks run on the main event loop.
+private func hudMenuEvent(_ next: EventHandlerCallRef?, _ event: EventRef?, _ context: UnsafeMutableRawPointer?) -> OSStatus {
+    guard let event, let context else { return OSStatus(eventNotHandledErr) }
+    var key = EventHotKeyID(signature: 0, id: 0)
+    let result = GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
+                                   nil, numericCast(MemoryLayout<EventHotKeyID>.size), nil, &key)
+    guard result == noErr, key.signature == 0x47534844 else { return OSStatus(eventNotHandledErr) }
+    let receiver = Unmanaged<HUDMenuRegistration>.fromOpaque(context).takeUnretainedValue()
+    let id = key.id
+    let down = GetEventKind(event) == UInt32(kEventHotKeyPressed)
+    MainActor.assumeIsolated { receiver.receive(id: id, down: down) }
+    return OSStatus(noErr)
+}
+
+enum HUDKeys {
+    typealias Binding = (name: String, code: Int)
+    static let buffs: [Binding] = [("Red drop", kVK_ANSI_1), ("Blue drop", kVK_ANSI_2),
+                                   ("Red collected", kVK_ANSI_3), ("Blue collected", kVK_ANSI_4)]
+    static let lane: [Binding] = [("Top", kVK_ANSI_5), ("Mid", kVK_ANSI_6), ("Bot", kVK_ANSI_7),
+                                  ("Missing", kVK_ANSI_S), ("Ward", kVK_ANSI_H), ("Clear marks", kVK_ANSI_0)]
+    static let all: [Binding] = [("Scoreboard", kVK_Tab), ("Shop", kVK_ANSI_P)] + buffs + lane + [("TFT page", kVK_ANSI_T)]
+    // Physical macOS virtual key codes (HIToolbox/Events.h). No text or event stream recorded.
+    static let keys: [Binding] = [("Tab", kVK_Tab), ("Space", kVK_Space)] +
+        Array(zip("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".map(String.init),
+                  [0,11,8,2,14,3,5,4,34,38,40,37,46,45,31,35,12,15,1,17,32,9,13,7,16,6,29,18,19,20,21,23,22,26,28,25]))
+        .map { (name: $0.0, code: $0.1) }
 }
