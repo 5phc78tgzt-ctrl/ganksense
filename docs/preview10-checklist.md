@@ -19,3 +19,4 @@ Record the build, macOS version, League or TFT patch, resolution, monitor arrang
 - [ ] Set macOS to English and League to German, then reverse them. Check the detected locale, both manual overrides, item names and the offline fallback.
 - [ ] Drag the gear, mark all lanes, clear them and verify the companion updates. Test Control + Option mark keys, registration failures and the clickable fallback. Check the League key bindings before playing.
 - [ ] Move and resize a card in each profile. Switch Tab, shop and death views, restart, then reset one and all cards. Confirm ordinary cards still pass clicks through. Hold Tab over moved timers and check pickup marks.
+- [ ] Confirm champion, rune, spell and item images on the second screen. Disable automatic images, reset the overlay and check the download preference is unchanged.

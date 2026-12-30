@@ -103,6 +103,7 @@ struct InGameSettings: View {
             }
             Button("Edit layout") { model.editingHUD = true }
             Toggle("Icons",isOn:model.setting(\.artEnabled))
+            Toggle("Role and matchup hints",isOn:model.setting(\.coachEnabled))
             Slider(value:model.setting(\.panelOpacity),in:0.6...1) { Text("Opacity") }
             if confirm {
                 Button("Reset all overlay settings",role:.destructive) {

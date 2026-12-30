@@ -461,7 +461,7 @@ final class AppModel {
     @ObservationIgnored private var iconsTask: Task<Void, Never>?
 
     func loadIcons() {
-        guard iconsTask == nil, icons == nil else { return }
+        guard iconsTask == nil, icons == nil || coordinator.championCatalog?.version != icons?.version else { return }
         let dragon = dataDragon
         let known = coordinator.championCatalog?.version
         iconsTask = Task {

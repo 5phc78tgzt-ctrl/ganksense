@@ -155,7 +155,7 @@ public struct Player: Decodable, Sendable, Equatable {
     public var respawnTimer: Double
     public var position: String?
     public var summonerSpellNames: [String]
-    var spellKeys = [String]()
+    package var spellKeys = [String]()
     var isBot = false
     var carriesSmite: Bool {
         spellKeys.contains("SummonerSmite") || summonerSpellNames.contains { $0.localizedCaseInsensitiveContains("smite") }

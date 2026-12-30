@@ -240,6 +240,7 @@ final class OverlayController {
                 augments: snapshot.isHowlingAbyss ? c.augments : [],
                 goldLead: c.goldLead)
             content.language = c.uiLanguage
+            content.report = c.roleAnalysis(snapshot)?.summary
             if !settings.artEnabled { content.nextIconURL = nil; content.thenIconURL = nil }
             else if let j = JunglerTracker.enemyJungler(in:snapshot) {
                 content.jungleIcon = model.championIconURL(id:j.championID)
@@ -698,6 +699,9 @@ final class OverlayController {
                 .init(role: .mid, diff: 350, isMe: true), .init(role: .adc, diff: 80, isMe: false),
                 .init(role: .support, diff: 620, isMe: false)]))
         content.language = coordinator.uiLanguage
+        if !previewARAM && coordinator.settings.coachEnabled {
+            content.report = RoleAnalysis(p.snapshot,lead:content.goldLead,language:coordinator.uiLanguage)?.summary
+        }
         content.insights = MatchInsights(p.snapshot, previewDeath: previewMoment == .dead)
         content.spells = p.spells
         if !previewARAM {

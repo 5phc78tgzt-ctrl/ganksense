@@ -119,7 +119,7 @@ final class OverlayState {
         let controls = content.pickupDuration != nil ? 40 : 0
         let rows = content.timers.isEmpty ? 0 : 40 + 20 * content.timers.count
         sizes[.timers] = moment == .dead ? 56 : CGFloat(controls + rows + (content.soul == nil ? 0 : 20))
-        sizes[.nextBuy] = moment == .shop ? 110 : 64
+        sizes[.nextBuy] = moment == .shop ? 110 : (moment == .alive && content.report != nil ? 103 : 64)
         sizes[.shopping] = (sizes[.shopping] ?? 100) + (content.partIcons.isEmpty ? 22 : 46)
         sizes[.insights] = 100
         return sizes
@@ -275,6 +275,10 @@ struct OverlayView: View {
                     HStack(spacing:6 * stack.scale) {
                         if let url = c.nextIconURL { ItemIcon(url:url,size:21 * stack.scale,itemName:c.nextLabel ?? s.next.name) }
                         Text(c.nextLabel ?? s.next.name).font(LeagueTheme.title(14 * stack.scale, .semibold)).lineLimit(1)
+                    }
+                    if state.moment == .alive, let report = c.report {
+                        Text(report).font(LeagueTheme.body(12 * stack.scale)).foregroundStyle(LeagueTheme.text)
+                            .fixedSize(horizontal:false, vertical:true).lineLimit(2)
                     }
                     if state.moment == .shop, let why = c.plan?.why ?? s.reasons.first {
                         GameLabel(why).font(LeagueTheme.body(12 * stack.scale)).lineLimit(2)

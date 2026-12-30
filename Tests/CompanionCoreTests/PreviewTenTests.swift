@@ -50,6 +50,27 @@ import Testing
     #expect(!markers(&notes).contains { $0.contains("Bot") || $0.contains("Ward marked") })
 }
 
+@Test func roleAdviceUsesVisibleOpponentAndNeverAssumesMissingRoles() throws {
+    var game = try loadSnapshot("allgamedata_midgame")
+    var delta = GoldLead(team:0,lane:-600,roles:[])
+    let german = try #require(RoleAnalysis(game,lead:delta,language:"de"))
+    #expect(german.matchup.contains("Draven"))
+    #expect(german.summary.contains("Abstand"))
+    #expect(german.matchup.contains("−600"))
+    delta.lane = 600
+    #expect(RoleAnalysis(game,lead:delta,language:"de")?.summary != german.summary)
+    game.allPlayers[8].position = nil
+    #expect(RoleAnalysis(game,lead:delta,language:"de")?.matchup.contains("Draven") == false)
+    game.allPlayers[0].position = nil
+    #expect(RoleAnalysis(game,lead:delta,language:"de") == nil)
+}
+
+@Test func spellsHaveLocaleIndependentArt() throws {
+    let icons = try IconCatalog.decode(runes:Data("[]".utf8),
+        spells:Data(#"{"data":{"SummonerHeal":{"name":"Heal","image":{"full":"SummonerHeal.png"}}}}"#.utf8),version:"16.24.1")
+    #expect(icons.spellURL(name:"SummonerHeal")?.lastPathComponent == "SummonerHeal.png")
+}
+
 @Test func positionsUseTheGameWindowOnAnExternalMonitor() {
     let area = CGRect(x:-1600,y:120,width:1440,height:900)
     #expect(HUDPlacement.localMouse(CGPoint(x:-1540,y:980),in:area) == CGPoint(x:60,y:40))

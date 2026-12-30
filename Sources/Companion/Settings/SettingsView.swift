@@ -466,6 +466,7 @@ private struct OverlaySettings: View {
         }
         SettingsSection(header: "Shortcuts") {
             Toggle("Show movable gear",isOn:model.setting(\.showGear))
+            Toggle("Role and matchup hints",isOn:model.setting(\.coachEnabled))
             SettingRow(title: "In-game quick settings",
                        hint: "During a live League game, press all three keys to open or close settings.") {
                 SettingSwitch(isOn: model.setting(\.quickHUD))

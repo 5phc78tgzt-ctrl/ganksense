@@ -210,7 +210,7 @@ private struct CompanionBoard: View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 Text("GANKSENSE").leagueLabel(color: LeagueTheme.gold, size: 15)
-                Text(caption).font(.headline)
+                Text(LocalizedStringKey(caption)).font(.headline)
                 if !c.tft.active && page == .scoreboard {
                     Text("Teams · Release Tab to return").foregroundStyle(LeagueTheme.gold)
                 } else if close == nil && !c.tft.active && isLive {
@@ -255,13 +255,17 @@ private struct CompanionBoard: View {
         .foregroundStyle(LeagueTheme.text)
         .environment(\.colorScheme, .dark)
         .environment(\.locale,model.uiLocale)
+        .task(id: c.settings.artEnabled ? c.championCatalog?.version : nil) {
+            if c.settings.artEnabled && !model.isDemo { model.loadIcons() }
+        }
         .onChange(of: c.phase) { details = false }
     }
 
     /// Keep a predictable reading order and fit the whole overview without scrolling.
     private var overview: some View {
         GeometryReader { proxy in
-            let scale = min(proxy.size.width / 936, proxy.size.height / 410)
+            let height: CGFloat = c.phase == .inGame && c.settings.coachEnabled ? 482 : 410
+            let scale = min(proxy.size.width / 956, proxy.size.height / height)
             Group {
                 if c.phase == .client(.champSelect) {
                     HStack(alignment: .top, spacing: 16) {
@@ -271,7 +275,7 @@ private struct CompanionBoard: View {
                                 DraftBanner(model: model, width: 410, slim: true)
                             }
                             if let build = model.shownBuild {
-                                Text(build.champion).font(.title2.bold())
+                                HStack { portrait(build.champion,size:30); Text(build.champion).font(.title2.bold()) }
                                 items(Array(build.starter.prefix(2)), title: "Start")
                                 items(Array(build.core.prefix(4)), title: "Core")
                             }
@@ -279,17 +283,40 @@ private struct CompanionBoard: View {
                         }.frame(width: 420, alignment: .leading)
                     }
                 } else if let snapshot = c.snapshot, c.liveStatus == .connected {
-                    if page == .scoreboard { scoreboard(snapshot) }
-                    else { compactGame(snapshot) }
+                    VStack(alignment:.leading,spacing:6) {
+                        if let analysis = c.roleAnalysis(snapshot) { analysisBar(analysis, snapshot) }
+                        if page == .scoreboard { scoreboard(snapshot) }
+                        else { compactGame(snapshot) }
+                    }
                 } else {
                     Text(c.loadingPlan ?? "Waiting for live game data")
                 }
             }
-            .frame(width: 936, height: 410, alignment: .top)
+            .frame(width: 956, height: height, alignment: .top)
             .environment(\.hudScale, 1)
             .scaleEffect(scale)
             .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
         }.padding(10)
+    }
+
+    @ViewBuilder private func portrait(_ id:String?, size:CGFloat = 18) -> some View {
+        if c.settings.artEnabled, let url = model.championIconURL(id:id) {
+            ItemIcon(url:url,size:size,itemName:id)
+        }
+    }
+
+    private func analysisBar(_ analysis:RoleAnalysis, _ snapshot:LiveGameSnapshot) -> some View {
+        HStack(spacing:12) {
+            portrait(snapshot.me?.championID,size:34)
+            VStack(alignment:.leading,spacing:4) {
+                Text(analysis.matchup).foregroundStyle(LeagueTheme.gold)
+                Text(analysis.summary).fontWeight(.semibold)
+            }.frame(maxWidth:.infinity,alignment:.leading)
+            VStack(alignment:.leading,spacing:4) {
+                Text(analysis.trade)
+                Text(analysis.risk).foregroundStyle(LeagueTheme.teal)
+            }.frame(maxWidth:.infinity,alignment:.leading)
+        }.font(LeagueTheme.body(13,.medium)).lineLimit(2).padding(8).leaguePanel()
     }
 
     private func compactGame(_ snapshot: LiveGameSnapshot) -> some View {
@@ -309,7 +336,9 @@ private struct CompanionBoard: View {
                 } else {
                     Text(c.buildStatus).foregroundStyle(LeagueTheme.gold)
                 }
-                if let jungler = c.jungleIndicator { JunglerRow(status: jungler) }
+                if let jungler = c.jungleIndicator {
+                    HStack { portrait(JunglerTracker.enemyJungler(in:snapshot)?.championID,size:22); JunglerRow(status: jungler) }
+                }
                 if !snapshot.isHowlingAbyss {
                     HStack {
                         ForEach(Crest.allCases, id: \.self) { crest in
@@ -321,7 +350,7 @@ private struct CompanionBoard: View {
                         }
                     }.controlSize(.small)
                     ForEach(Array(c.buffReadings.filter { !$0.pickup }.prefix(4)), id: \.label) { timer in
-                        HStack { Text(timer.label); Spacer(); Text(timer.clock).monospacedDigit() }.font(.caption)
+                        HStack { GameLabel(timer.label); Spacer(); Text(timer.clock).monospacedDigit() }.font(.caption)
                     }
                 } else if !c.augments.isEmpty {
                     AugmentsCard(augments: c.augments)
@@ -344,7 +373,9 @@ private struct CompanionBoard: View {
             roster("Opponents", players: snapshot.enemies)
             VStack(alignment: .leading, spacing: 8) {
                 if let lead = c.goldLead { GoldLeadCard(lead: lead) }
-                if let jungler = c.jungleIndicator { JunglerRow(status: jungler) }
+                if let jungler = c.jungleIndicator {
+                    HStack { portrait(JunglerTracker.enemyJungler(in:snapshot)?.championID,size:22); JunglerRow(status: jungler) }
+                }
                 if let plan = c.teamPlan, !plan.equipment.isEmpty {
                     EquipmentCard(plan: plan)
                 } else if let plan = c.teamPlan {
@@ -355,6 +386,9 @@ private struct CompanionBoard: View {
                         Text("Purchase queue").leagueLabel(color: LeagueTheme.gold)
                         ForEach(Array(c.itemQueue.prefix(3)), id: \.id) { item in
                             HStack {
+                                if c.settings.artEnabled {
+                                    ItemIcon(url:model.itemIconURL(item.id),size:18,itemName:c.displayItem(item))
+                                }
                                 Text(c.displayItem(item)).lineLimit(1)
                                 Spacer()
                                 Text(c.itemOptions.contains(item) ? "\(item.cost)g" : "Currently unavailable").monospacedDigit().foregroundStyle(LeagueTheme.gold)
@@ -375,12 +409,13 @@ private struct CompanionBoard: View {
 
     private func roster(_ title: String, players: [Player]) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).leagueLabel(color: LeagueTheme.gold, size: 12)
+            Text(LocalizedStringKey(title)).leagueLabel(color: LeagueTheme.gold, size: 12)
             if players.isEmpty { Text("Waiting for players").foregroundStyle(LeagueTheme.muted) }
             ForEach(Array(players.prefix(5).enumerated()), id: \.offset) { _, player in
                 let row = MatchRow(player)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 5) {
+                        portrait(player.championID)
                         Text(row.champion).fontWeight(.semibold)
                             .foregroundStyle(row.dead ? LeagueTheme.muted : LeagueTheme.text)
                         Text(row.role).foregroundStyle(LeagueTheme.muted)
@@ -391,14 +426,22 @@ private struct CompanionBoard: View {
                         if let cs = row.cs { Text("\(cs) CS").foregroundStyle(LeagueTheme.gold) }
                     }
                     HStack(spacing: 5) {
+                        if c.settings.artEnabled, let icons = model.icons {
+                            ForEach(Array(player.spellKeys.prefix(2).enumerated()),id:\.offset) { _, key in
+                                if let url = icons.spellURL(name:key) { ItemIcon(url:url,size:14) }
+                            }
+                        }
                         Text(row.spells.isEmpty ? "—" : row.spells).foregroundStyle(LeagueTheme.teal)
                         Spacer(minLength: 0)
+                        if c.settings.artEnabled, let id = player.runes?.keystone?.id, let url = model.icons?.runeURL(id:id) {
+                            ItemIcon(url:url,size:14)
+                        }
                         if let name = player.runes?.keystone?.displayName {
                             Text(name).foregroundStyle(LeagueTheme.muted)
                         }
                     }
                     HStack(spacing: 4) {
-                        ForEach(Array(row.items.enumerated()), id: \.offset) { _, id in
+                        ForEach(Array((c.settings.artEnabled ? row.items : []).enumerated()), id: \.offset) { _, id in
                             ItemIcon(url: model.itemIconURL(id), size: 23, frameColor: LeagueTheme.bronze,
                                      itemName: c.localItemNames[id] ?? c.itemCatalog?.item(id)?.name ?? String(id))
                         }
@@ -434,13 +477,14 @@ private struct CompanionBoard: View {
                     PracticeEditor(model: model)
                     ClientSection(model: model)
                 } else if let snapshot = c.snapshot, c.liveStatus == .connected {
+                    if let analysis = c.roleAnalysis(snapshot) { analysisBar(analysis,snapshot) }
                     live(snapshot)
                     if let timeline = c.paceTimeline {
                         PaceChart(timeline: timeline).padding(12).leaguePanel()
                     }
                     MatchDashboard(model: model, snapshot: snapshot)
                 } else {
-                    Text(c.waitingForPlayer ? "Waiting for your champion" : "Waiting for live game data")
+                    GameLabel(c.waitingForPlayer ? "Waiting for your champion" : "Waiting for live game data")
                     if let plan = c.loadingPlan { Text(plan) }
                 }
             }
@@ -455,8 +499,8 @@ private struct CompanionBoard: View {
         }
         DraftControls(model: model)
         if let build = model.shownBuild {
-            Text(build.champion).font(.largeTitle.bold())
-            Text(build.source == .template ? "Built-in build" : "OP.GG build").leagueLabel(color: LeagueTheme.gold)
+            HStack { portrait(build.champion,size:30); Text(build.champion).font(.largeTitle.bold()) }
+            GameLabel(build.source == .template ? "Built-in build" : "OP.GG build").leagueLabel(color: LeagueTheme.gold)
             items(build.starter, title: "Start")
             items(build.core, title: "Core")
         } else {
@@ -472,7 +516,7 @@ private struct CompanionBoard: View {
 
     @ViewBuilder private func items(_ ids: [Int], title: String) -> some View {
         if !ids.isEmpty {
-            Text(title).leagueLabel()
+            Text(LocalizedStringKey(title)).leagueLabel()
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), alignment: .leading)], spacing: 8) {
                 ForEach(Array(ids.enumerated()), id: \.offset) { _, id in
                     HStack {
@@ -521,7 +565,9 @@ private struct CompanionBoard: View {
                     DamageMix(adShare: threat.adShare)
                     if threat.heavyCC { Text("Enemy team has heavy crowd control").foregroundStyle(LeagueTheme.gold) }
                 }
-                if let jungler = c.jungleIndicator { JunglerRow(status: jungler) }
+                if let jungler = c.jungleIndicator {
+                    HStack { portrait(JunglerTracker.enemyJungler(in:snapshot)?.championID,size:22); JunglerRow(status: jungler) }
+                }
                 if let spike = c.spikeAlerts.first { SpikeRow(alert: spike) }
                 if !c.augments.isEmpty { AugmentsCard(augments: c.augments) }
                 if let tip = c.advisor.matchup?.tip { Text(tip) }
