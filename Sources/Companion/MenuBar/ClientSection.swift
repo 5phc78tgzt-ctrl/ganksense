@@ -13,6 +13,35 @@ struct ClientSection: View {
                     .transition(.opacity)
             }
 
+            if let note = coordinator.draftReminder {
+                GlassSection {
+                    VStack(alignment: .leading, spacing: 4) {
+                        CardTitle("Your note")
+                        Text(verbatim: note).font(.callout).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+
+            if !coordinator.lobby.picks.isEmpty {
+                GlassSection {
+                    VStack(alignment: .leading, spacing: 6) {
+                        CardTitle("Swiftplay")
+                        ForEach(coordinator.lobby.picks) { pick in
+                            if let champion = coordinator.championCatalog?.champion(key: pick.championKey) {
+                                HStack {
+                                    Text("\(champion.name) · \(pick.role.rawValue.uppercased())")
+                                    Spacer()
+                                    Button("Prepare runes") { coordinator.prepareLobbyRunes(for: pick) }
+                                        .disabled(coordinator.lobby.busy)
+                                }
+                            }
+                        }
+                        Text(coordinator.lobby.message ?? "Each pick uses a separate ganksense page.")
+                            .foregroundStyle(Palette.secondaryText).font(.caption)
+                    }.popoverRow()
+                }
+            }
+
             if model.inChampSelect, model.bannerDismissed {
                 GlassSection { ChampSelectRow(model: model) }
             }
@@ -151,6 +180,19 @@ struct GoalPicker: View {
                     .font(.callout)
                     .popoverRow()
                     .transition(.opacity)
+                }
+                if let suggestion = PersonalPace.target(goal: goal, records: coordinator.records),
+                   Self.range(goal.preset).contains(suggestion.target) {
+                    HStack {
+                        Text("Your average is " + Format.target(suggestion.average, goal.preset))
+                            .foregroundStyle(Palette.secondaryText)
+                        Spacer()
+                        Button("Try " + Format.target(suggestion.target, goal.preset)) {
+                            targetBinding(goal).wrappedValue = suggestion.target
+                        }
+                    }
+                    .font(.caption)
+                    .help("Based on \(suggestion.games) games as \(suggestion.scope)")
                 }
             } else {
                 Text("Pick one thing to focus on.")

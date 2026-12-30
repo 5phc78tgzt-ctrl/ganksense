@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 public actor DataDragon {
     public enum DDError: Error { case noVersion, badStatus(Int) }
@@ -27,6 +30,13 @@ public actor DataDragon {
     public func items(version: String) async throws -> ItemCatalog {
         let data = try await load(version: version, file: "item.json")
         return try ItemCatalog.decode(data, version: version)
+    }
+
+    func names(version: String, language: String) async throws -> [Int:String] {
+        guard language.wholeMatch(of: /[a-z]{2}_[A-Z]{2}/) != nil,
+              version.wholeMatch(of: /[0-9]+\.[0-9]+\.[0-9]+/) != nil else { return [:] }
+        let data = try await load(version: version, file: "item.json", language: language)
+        return try ItemCatalog.decode(data, version: version).items.mapValues(\.name)
     }
 
     public func champions(version: String) async throws -> ChampionCatalog {
@@ -62,18 +72,19 @@ public actor DataDragon {
     }
 
 
-    private func load(version: String, file: String) async throws -> Data {
-        let local = cacheDir.appendingPathComponent(version).appendingPathComponent(file)
+    private func load(version: String, file: String, language: String = "en_US") async throws -> Data {
+        let folder = cacheDir.appendingPathComponent(version)
+        let local = (language == "en_US" ? folder : folder.appendingPathComponent(language)).appendingPathComponent(file)
         if let d = try? Data(contentsOf: local) { return d }
-        let data = try await fetch(URL(string: "\(Self.base)/cdn/\(version)/data/en_US/\(file)")!)
+        let generation = DownloadCache.shared.generation
+        let data = try await fetch(URL(string: "\(Self.base)/cdn/\(version)/data/\(language)/\(file)")!)
         // validate before caching so a bad payload never poisons the cache.
         switch file {
         case "item.json": _ = try ItemCatalog.decode(data, version: version)
         case "champion.json": _ = try ChampionCatalog.decode(data, version: version)
         default: _ = try JSONSerialization.jsonObject(with: data)
         }
-        try? FileManager.default.createDirectory(at: local.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: local, options: .atomic)
+        DownloadCache.shared.write(data, to: local, generation: generation)
         return data
     }
 

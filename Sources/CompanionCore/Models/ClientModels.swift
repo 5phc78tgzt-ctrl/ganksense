@@ -20,12 +20,29 @@ public struct ChampSelectInfo: Sendable, Equatable {
     /// the locked enemy picks, only when the client gives no enemy positions (normal draft): the advisor
     /// guesses the lane opponent from these.
     public var enemyPicks: [Int]
+    public var revealedEnemies: [Int] = []
     /// banned or locked champions (both teams).
     public var unavailable: Set<Int>
     /// my teammates' picks or hovers (champion keys), without me.
     public var allies: [Int]
+    public var lanePartner: Int?
     /// ranked or normal draft: an assigned role and no aram bench.
     public var isDraft: Bool
+    public var gameID: Int?
+    public var step = DraftStep.finish
+    public var mapID = 11
+    public var bench: [Int] = []
+    public var isARAM: Bool { mapID == 12 }
+    public var isBlind: Bool { mapID == 11 && !isDraft }
+    public var spells: SpellPair?
+
+    /// A hover can have the same champion key as a previous lock.
+    public func sameLockedPick(as other: ChampSelectInfo) -> Bool {
+        step == .finish && other.step == .finish && (championKey ?? 0) > 0 &&
+            championKey == other.championKey && role == other.role && mapID == other.mapID &&
+            gameID == other.gameID && isDraft == other.isDraft
+    }
+
     public init(championKey: Int?, role: Role?, enemyLaner: Int? = nil, enemyPicks: [Int] = [], unavailable: Set<Int> = [],
                 allies: [Int] = [], isDraft: Bool = false) {
         self.championKey = championKey
@@ -46,6 +63,13 @@ public struct MatchSummary: Codable, Sendable, Equatable {
     public var win: Bool
     public var championKey: Int
     public var remake: Bool
+
+    // Only used to form an anonymous role sample during scouting. Excluded from Codable.
+    var sampleRole: Role?
+    var sampleScore: Scoreline?
+    private enum CodingKeys: String, CodingKey {
+        case gameId, start, durationSec, queueId, win, championKey, remake
+    }
 
     public init(gameId: Int, start: Date, durationSec: Int, queueId: Int, win: Bool, championKey: Int, remake: Bool) {
         self.gameId = gameId

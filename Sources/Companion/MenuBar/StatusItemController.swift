@@ -42,7 +42,7 @@ final class StatusItemController: NSObject {
         }
         trackIcon()
         trackQueueClock()
-        observePulseConditions()
+        observeAnimationConditions()
         playLaunchAnimation()
     }
 
@@ -59,8 +59,6 @@ final class StatusItemController: NSObject {
     private var currentState: MenuBarIcon.State = .asleep
     /// the eye as drawn: 0 shut (asleep image), 1 open (client or in game image).
     private var openness: CGFloat = 0
-    /// which open eye image to show at openness 1: the in game one carries the ring cut out around the dot.
-    private var openState: MenuBarIcon.State = .client
     private var transition: Transition?
     private var transitionTimer: Timer?
     private var queueTimer: Timer?
@@ -91,14 +89,8 @@ final class StatusItemController: NSObject {
         let state = currentState
         button.setAccessibilityLabel(state.accessibilityLabel)
         let target: CGFloat = state == .asleep ? 0 : 1
-        if state == .inGame || state == .queue || state == .matchFound {
-            openState = state
-            if state != .inGame { setDot(visible: false, animated: true) }
-        } else {
-            setDot(visible: false, animated: true)
-            if state == .asleep { openState = .client }
-        }
         if transition != nil || abs(openness - target) > 0.001 {
+            if state != .inGame { setDot(visible: false, animated: true) }
             let distance = abs(target - openness)
             run(to: target, duration: max(MenuBarIcon.transitionDuration * distance, 0.15)) { [weak self] in
                 guard let self else { return }
@@ -113,11 +105,20 @@ final class StatusItemController: NSObject {
         updateQueueLook()
     }
 
-    /// queue: the squinted eye looks side to side (30 fps image swaps; stopped in every other state).
+    private var iconAnimation: MenuBarState.Animation? {
+        guard !launching, transition == nil else { return nil }
+        let visible = statusItem.button?.window?.occlusionState.contains(.visible) ?? true
+        return currentState.animation(visible: visible, screensAsleep: screensAsleep, reduceMotion: reduceMotion)
+    }
+
+    /// The queue eye and the clock are independent. Only the eye needs animation.
     private func updateQueueLook() {
-        queueTimer?.invalidate()
-        queueTimer = nil
-        guard currentState == .queue, openState == .queue, transition == nil, !reduceMotion else { return }
+        guard iconAnimation == .queueLook else {
+            queueTimer?.invalidate()
+            queueTimer = nil
+            return
+        }
+        guard queueTimer == nil else { return }
         let frames = MenuBarIcon.queueFrames()
         let start = CACurrentMediaTime()
         // one tick per frame (26 frames over 2.6 s): a faster timer only woke up to find the same frame.
@@ -160,7 +161,7 @@ final class StatusItemController: NSObject {
     private func show(_ openness: CGFloat) {
         let image: NSImage
         if openness >= 1 {
-            image = MenuBarIcon.image(for: openState)
+            image = MenuBarIcon.image(for: launching ? .client : currentState)
         } else {
             let frames = MenuBarIcon.transitionFrames()
             image = frames[Int((openness * CGFloat(frames.count - 1)).rounded())]
@@ -175,12 +176,10 @@ final class StatusItemController: NSObject {
         transitionTimer = nil
         transition = nil
         openness = state == .asleep ? 0 : 1
-        openState = [.inGame, .queue, .matchFound].contains(state) ? state : .client
+        updateQueueLook()
         let image = MenuBarIcon.image(for: state)
-        if button.image !== image {
-            button.image = image
-            button.setAccessibilityLabel(state.accessibilityLabel)
-        }
+        if button.image !== image { button.image = image }
+        button.setAccessibilityLabel(state.accessibilityLabel)
         setDot(visible: state == .inGame, animated: false)
     }
 
@@ -194,7 +193,7 @@ final class StatusItemController: NSObject {
         queueClock?.invalidate()
         queueClock = nil
         guard let start else { setClock(nil); return }
-        let tick = { [weak self] in self?.setClock(Self.clock(Date().timeIntervalSince(start))) }
+        let tick: @MainActor @Sendable () -> Void = { [weak self] in self?.setClock(Self.clock(Date().timeIntervalSince(start))) }
         tick()
         let timer = Timer(timeInterval: 0.5, repeats: true) { _ in MainActor.assumeIsolated { tick() } }
         timer.tolerance = 0.1
@@ -245,7 +244,7 @@ final class StatusItemController: NSObject {
     private var dotWanted = false
     private var screensAsleep = false
     private var occlusionObserver: NSObjectProtocol?
-    private var pulseObservers: [NSObjectProtocol] = []
+    private var animationObservers: [NSObjectProtocol] = []
     private static let pulseKey = "pulse"
 
     private func setDot(visible: Bool, animated: Bool) {
@@ -255,11 +254,9 @@ final class StatusItemController: NSObject {
         if !visible {
             let finish = { [weak self] in
                 guard let self, !self.dotWanted else { return }
-                self.openState = .client
                 self.dotLayer?.removeAllAnimations()
                 self.dotView?.removeFromSuperview()
                 self.dotView = nil
-                if self.transition == nil { self.show(self.openness) }
             }
             if animated, let layer = dotView?.layer, layer.opacity != 0 {
                 fade(layer, to: 0, completion: finish)
@@ -335,8 +332,7 @@ final class StatusItemController: NSObject {
 
     private func updatePulse() {
         guard let layer = dotLayer else { return }
-        let visible = statusItem.button?.window?.occlusionState.contains(.visible) ?? true
-        let shouldPulse = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion && visible && !screensAsleep
+        let shouldPulse = iconAnimation == .gamePulse
         let running = layer.animation(forKey: Self.pulseKey) != nil
         if shouldPulse, !running {
             layer.add(Self.makePulseAnimation(), forKey: Self.pulseKey)
@@ -362,7 +358,7 @@ final class StatusItemController: NSObject {
         return group
     }
 
-    private func observePulseConditions() {
+    private func observeAnimationConditions() {
         let workspace = NSWorkspace.shared.notificationCenter
         let handler: @Sendable (Notification) -> Void = { [weak self] note in
             let name = note.name
@@ -371,12 +367,18 @@ final class StatusItemController: NSObject {
                 switch name {
                 case NSWorkspace.screensDidSleepNotification: self.screensAsleep = true
                 case NSWorkspace.screensDidWakeNotification: self.screensAsleep = false
+                case NSWorkspace.accessibilityDisplayOptionsDidChangeNotification where self.reduceMotion:
+                    // Stop any launch or transition in progress and draw the current phase immediately.
+                    self.launching = false
+                    self.applyIcon(self.currentState)
+                    return
                 default: break
                 }
+                self.updateQueueLook()
                 self.updatePulse()
             }
         }
-        pulseObservers = [
+        animationObservers = [
             workspace.addObserver(forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil,
                                   queue: .main, using: handler),
             workspace.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main,
@@ -403,6 +405,9 @@ final class StatusItemController: NSObject {
     private func showMenu() {
         if isShown { close() }
         let menu = NSMenu()
+        let tft = NSMenuItem(title: "Teamfight Tactics…", action: #selector(openTFTFromMenu), keyEquivalent: "")
+        tft.target = self
+        menu.addItem(tft)
         let settings = NSMenuItem(title: "Settings…", action: #selector(openSettingsFromMenu), keyEquivalent: ",")
         settings.target = self
         menu.addItem(settings)
@@ -415,6 +420,7 @@ final class StatusItemController: NSObject {
         statusItem.menu = nil
     }
 
+    @objc private func openTFTFromMenu() { model.openTFT?() }
     @objc private func openSettingsFromMenu() { model.openSettings?() }
 
     func toggle() {
@@ -428,6 +434,7 @@ final class StatusItemController: NSObject {
     }
 
     func show() {
+        model.popoverOpen = true
         let panel = panel ?? makePanel()
         position(panel)
         // a non-activating panel becomes key without activating the app (no focus steal from the game or client,
@@ -441,6 +448,7 @@ final class StatusItemController: NSObject {
     func close() {
         guard let panel, panel.isVisible else { return }
         panel.orderOut(nil)
+        model.popoverOpen = false
         statusItem.button?.highlight(false)
         if let outsideClickMonitor { NSEvent.removeMonitor(outsideClickMonitor) }
         outsideClickMonitor = nil
@@ -451,7 +459,13 @@ final class StatusItemController: NSObject {
         host.sizingOptions = [.preferredContentSize]
         let glass = NSGlassEffectView()
         glass.cornerRadius = 18
-        glass.contentView = host.view
+        let scroll = NSScrollView()
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.scrollerStyle = .overlay
+        scroll.documentView = host.view
+        glass.contentView = scroll
 
         let panel = PopoverPanel(contentRect: NSRect(x: 0, y: 0, width: Self.width, height: 300),
                                  styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -496,12 +510,15 @@ final class StatusItemController: NSObject {
     private func position(_ panel: NSPanel) {
         guard let host else { return }
         let fit = host.sizeThatFits(in: NSSize(width: Self.width, height: Self.maxPanelHeight))
-        let size = NSSize(width: Self.width, height: max(ceil(fit.height), Self.minPanelHeight))
+        let height = max(ceil(fit.height), Self.minPanelHeight)
+        host.view.setFrameSize(NSSize(width: Self.width, height: height))
 
         guard let button = statusItem.button, let buttonWindow = button.window else { return }
         let anchor = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
         let screen = buttonWindow.screen ?? NSScreen.main
         let visible = screen?.visibleFrame ?? anchor
+        let available = min(anchor.minY, visible.maxY) - Self.gap - visible.minY - Self.screenMargin
+        let size = NSSize(width: Self.width, height: min(height, max(1, available)))
         var x = anchor.midX - size.width / 2
         x = min(max(x, visible.minX + Self.screenMargin), visible.maxX - Self.screenMargin - size.width)
         let top = min(anchor.minY, visible.maxY) - Self.gap

@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 /// asks ganksense.app which version is current. the request carries nothing about the user, and the app never
 /// replaces itself: a newer version only shows a notice with the install command.

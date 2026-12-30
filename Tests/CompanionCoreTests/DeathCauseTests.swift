@@ -50,6 +50,38 @@ private func analyse(_ events: [GameContext.LoggedEvent], spikes: [GameContext.S
         #expect(a[0].evidence.contains("2 other champions"))
     }
 
+    @Test func minionsAreACauseUnlessSomethingStrongerFits() {
+        #expect(analyse([kill(1, 1_000, GameContext.minionMarker, me)])[0].primary == .minions)
+        #expect(analyse([kill(1, 1_000, GameContext.minionMarker, me, ["Lee Sin"])])[0].primary == .junglerGank)
+    }
+
+    @Test func matchupNeedsTheLaneOpponentAndThreeDeathsSoFar() {
+        let lane = analyse([kill(1, 300, "Draven", me), kill(2, 600, "Draven", me), kill(3, 900, "Draven", me)])
+        #expect(lane.map(\.primary) == [.soloKill, .soloKill, .matchup])
+        // the enemy support shares the lane, the mid laner does not.
+        let support = analyse([kill(1, 300, "Leona", me), kill(2, 600, "Leona", me), kill(3, 900, "Leona", me)])
+        #expect(support[2].primary == .matchup)
+        let mid = analyse([kill(1, 300, "Zed", me), kill(2, 600, "Zed", me), kill(3, 900, "Zed", me)])
+        #expect(mid.allSatisfy { $0.primary == .soloKill })
+    }
+
+    @Test func sameChampionOnBothTeamsIsStillAnEnemyKill() {
+        let players: [GameContext.Participant] = [
+            .init(champion: me, isMe: true, isAlly: true, position: "MIDDLE"),
+            .init(champion: me, isAlly: false, position: "MIDDLE"),
+        ]
+        let a = DeathAnalyzer.analyze(deaths: [DeathEvent(id: 1, time: 500, killer: me)],
+                                      context: GameContext(participants: players, events: [kill(1, 500, me, me)]))
+        #expect(a[0].primary == .soloKill)
+    }
+
+    @Test func remakesAreNotCounted() {
+        var record = sampleRecord()
+        #expect(!HistoryStats(records: [record]).deathCauses.isEmpty)
+        record.isVoid = true
+        #expect(HistoryStats(records: [record]).deathCauses.isEmpty)
+    }
+
     @Test func unclearWhenNothingStandsOut() {
         let a = DeathAnalyzer.analyze(deaths: [DeathEvent(id: 1, time: 1_000, killer: nil)],
                                       context: GameContext(participants: roster(), events: []))
