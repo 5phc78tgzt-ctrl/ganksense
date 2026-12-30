@@ -145,7 +145,7 @@ public enum ScoutFlag: Sendable, Equatable {
 /// flags from rank and recent games. pure: no lookups.
 public enum ScoutFlags {
     /// summoner's rift queues: draft, solo/duo, blind, flex, quickplay, swiftplay, clash.
-    static let riftQueues: Set<Int> = [400, 420, 430, 440, 480, 490, 700]
+    static let riftQueues: Set<Int> = LeagueQueue.rift
 
     public static func compute(board: ScoutBoard, histories: [String: [MatchSummary]]) -> ScoutBoard {
         var out = board

@@ -12,33 +12,60 @@ final class AppModel {
 
     /// shows the overlay with demo data for a few seconds (settings › overlay). set by the overlay controller;
     /// nil until one exists, which disables the button.
+    let overlayDiagnostics = OverlayDiagnostics()
+    var unavailableHUDShortcut: HUDMenuShortcut?
+    @ObservationIgnored var clearOverlayPin: (() -> Void)?
+    @ObservationIgnored var previewTFTPin: (() -> Void)?
     var showOverlayPreview: (() -> Void)?
+    var previewLayout: ((Bool, OverlayMoment) -> Void)?
     /// the settings overlay preview closes at this time (nil: not running).
     var overlayPreviewEndsAt: Date?
+
+    let tftReference: TFTReference
+    @ObservationIgnored var openTFT: (() -> Void)?
 
     /// opens the settings window (set by app delegate). the popover is hosted by appkit, outside any swiftui
     /// scene, so the open settings environment action is only the fallback (the popover preview).
     @ObservationIgnored var openSettings: (() -> Void)?
 
+    /// A filtered foreground-game hold shared by the HUD and both companion windows.
+    var companionTabHeld = false
+    var lastTab: Date?
+    var unregisteredKeys = [String]()
+    var lastControl = ""
+    var controlExpires = Date.distantPast
+    var editingHUD = false
+    var uiLocale: Locale { Locale(identifier:coordinator.uiLanguage) }
+    func feedback(_ key:String) {
+        lastControl = key
+        controlExpires = Date().addingTimeInterval(3)
+    }
+    var popoverOpen = false
+    var manualCompanionOpen = false
+    @ObservationIgnored var openCompanion: (() -> Void)?
+    @ObservationIgnored var openHistory: (() -> Void)?
+    @ObservationIgnored var openGameReview: ((GameRecord) -> Void)?
     @ObservationIgnored var reopenReview: (() -> Void)?
     @ObservationIgnored var closeReview: (() -> Void)?
 
-    /// result of the last Apply click, tied to the page it wrote (a new champion's page shows no stale result).
-    struct RuneApplyStatus: Equatable {
-        enum State: Equatable { case applying, applied, noFreeSlot, failed }
-        var page: RunePage
-        var state: State
+    /// Keep a receipt for the last explicit click, scoped to the selection and recommendations it wrote.
+    private struct DraftApplyStatus: Equatable {
+        let selection: ChampSelectInfo?
+        let page: RunePage?
+        let build: BaseBuild?
+        var feedback: LoadoutFeedback
     }
-    private(set) var runeApply: RuneApplyStatus?
+    private var draftApply: DraftApplyStatus?
 
-    /// a newer version listed on ganksense.app; nil when up to date, unchecked or switched off.
+    /// a newer version listed on the fork’s GitHub Releases page; nil when up to date, unchecked or switched off.
     private(set) var availableUpdate: String?
     @ObservationIgnored private var updateTask: Task<Void, Never>?
     private static let notifiedUpdateKey = "notifiedUpdateVersion"
 
     /// nil outside an app bundle, where there is nothing to compare against.
     static var appVersion: String? {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        (Bundle.main.object(forInfoDictionaryKey: "GankSenseReleaseVersion") as? String)
+            ?? (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
     }
 
     /// debug (--update-preview): shows the update notice without asking the site.
@@ -89,10 +116,14 @@ final class AppModel {
     /// the champ select banner with sample data (settings demo, or --popover-preview champselect).
     var champSelectPreview = false
 
-    /// settings: shows the banner with sample data until it's closed or a real champ select starts.
+    var canPreviewOverlays: Bool {
+        OverlayVisibility.canPreview(phase: coordinator.phase, tftActive: coordinator.tft.active)
+    }
+
+    /// Keep sample advice out of real drafts and games.
     func startBannerDemo() {
-        guard !champSelectPreview, coordinator.phase != .client(.champSelect) else { return }
-        runeApply = nil
+        guard !champSelectPreview, canPreviewOverlays else { return }
+        draftApply = nil
         bannerDismissed = false
         bannerExpanded = false
         preferMatchupRunes = true
@@ -107,7 +138,7 @@ final class AppModel {
         guard champSelectPreview else { return }
         champSelectPreview = false
         personalRecordPreview = nil
-        runeApply = nil
+        draftApply = nil
         bannerDismissed = false
         bannerExpanded = false
         coordinator.advisor.endPreview()
@@ -115,21 +146,17 @@ final class AppModel {
 
     var inChampSelect: Bool { champSelectPreview || coordinator.phase == .client(.champSelect) }
 
-    /// the page matched to my lane opponent, when op.gg has enough games on it and it differs from the standard one.
-    var matchupRunes: RunePage? {
-        let advisor = coordinator.advisor
-        guard let page = advisor.matchup?.runes, page.perkIDs != advisor.advice?.runes?.perkIDs else { return nil }
-        return page
-    }
-
     /// false: the standard page even when a matchup page exists. back to the matchup page each champ select.
     var preferMatchupRunes = true
 
     /// the page the banner shows and Apply writes.
-    var shownRunes: RunePage? {
-        if preferMatchupRunes, let page = matchupRunes { return page }
-        return coordinator.advisor.advice?.runes
+    var runeChoice: DraftRuneChoice {
+        let advisor = coordinator.advisor
+        return DraftRuneChoice(standard: advisor.advice?.runes, matchup: advisor.matchup?.runes,
+                               preferMatchup: preferMatchupRunes)
     }
+
+    var shownRunes: RunePage? { runeChoice.page }
 
     /// debug preview: fixed record instead of the stored games.
     var personalRecordPreview: PersonalRecord?
@@ -137,29 +164,81 @@ final class AppModel {
     /// my games on the champion I hold, and into the lane opponent.
     var personalRecord: PersonalRecord? {
         if let personalRecordPreview { return personalRecordPreview }
-        guard let id = coordinator.advisor.myChampionID else { return nil }
+        guard !coordinator.advisor.isARAM, let id = coordinator.advisor.myChampionID else { return nil }
+        let key = coordinator.chosenOpponent ?? coordinator.champSelectInfo?.enemyLaner
+        let opponent = key.flatMap { coordinator.championCatalog?.champion(key: $0)?.id }
         let record = PersonalRecord.compute(records: coordinator.records, championID: id,
-                                            opponent: coordinator.advisor.enemyName)
+                                            opponent: opponent ?? coordinator.advisor.enemyName)
         return record.champion.games > 0 ? record : nil
     }
 
-    /// writes the shown rune page into our own "ganksense" page. only ever from the Apply button.
-    func applyRunes() {
-        if champSelectPreview, let page = shownRunes {
-            // demo: nothing is written to the client.
-            runeApply = RuneApplyStatus(page: page, state: .applied)
+    var draftStep: DraftStep {
+        champSelectPreview ? .finish : coordinator.champSelectInfo?.step ?? .finish
+    }
+
+    var draftPatch: String? { shownBuild?.patch ?? coordinator.itemCatalog?.version }
+
+    var draftSource: String {
+        guard let info = coordinator.champSelectInfo else { return "Waiting for draft" }
+        guard let key = info.championKey else { return "Select a champion to preview" }
+        let name = coordinator.championCatalog?.champion(key: key)?.name ?? "Champion \(key)"
+        let advisor = coordinator.advisor
+        guard coordinator.settings.useOPGG else { return "\(name) · Built-in · OP.GG off" }
+        guard advisor.advice != nil || advisor.matchup?.runes != nil else {
+            if advisor.adviceChampion != nil { return "\(name) · OP.GG advice unavailable" }
+            return "\(name) · Waiting for OP.GG"
+        }
+        let enemy = advisor.enemyName ?? "opponent"
+        if runeChoice.usesMatchup { return "\(name) · OP.GG runes vs \(enemy)" }
+        return "\(name) · OP.GG " + (shownRunes == nil ? "advice" : "standard runes")
+    }
+
+    var draftBans: [CounterPick] {
+        guard let info = coordinator.champSelectInfo else { return [] }
+        return DraftStep.bans(coordinator.advisor.advice?.counters ?? [], info: info)
+    }
+
+    var applyingDraft: Bool { draftApply?.feedback.applying == true }
+
+    var shownFeedback: LoadoutFeedback? {
+        guard let status = draftApply, status.build == shownBuild,
+              status.feedback.itemsOnly || status.page == shownRunes else { return nil }
+        if champSelectPreview { return status.feedback == .preview ? .preview : nil }
+        guard let current = coordinator.champSelectInfo, let selection = status.selection,
+              current.sameLockedPick(as: selection) else { return nil }
+        return status.feedback
+    }
+
+    var shownBuild: BaseBuild? {
+        coordinator.draftBuild(matchup: runeChoice.usesMatchup)
+    }
+
+    func applyItems() {
+        guard !champSelectPreview, !applyingDraft, let lcu, let build = shownBuild,
+              let request = coordinator.itemsForClick(matchup: runeChoice.usesMatchup) else { return }
+        let status = DraftApplyStatus(selection: coordinator.champSelectInfo, page: nil, build: build, feedback: .applyingItems)
+        draftApply = status
+        Task {
+            let result = await lcu.applyItems(request)
+            guard draftApply == status else { return }
+            draftApply?.feedback = .items(result)
+        }
+    }
+
+    func applyLoadout() {
+        guard let page = shownRunes, !applyingDraft else { return }
+        if champSelectPreview {
+            draftApply = DraftApplyStatus(selection: nil, page: page, build: shownBuild, feedback: .preview)
             return
         }
-        guard let page = shownRunes, let lcu, runeApply?.state != .applying else { return }
-        runeApply = RuneApplyStatus(page: page, state: .applying)
+        guard let lcu, let request = coordinator.loadoutForClick(page: page, matchup: runeChoice.usesMatchup)
+        else { return }
+        let status = DraftApplyStatus(selection: coordinator.champSelectInfo, page: page, build: shownBuild, feedback: .applyingLoadout)
+        draftApply = status
         Task {
-            let outcome = await lcu.applyRunePage(page)
-            let state: RuneApplyStatus.State = switch outcome {
-            case .applied: .applied
-            case .noFreeSlot: .noFreeSlot
-            case .invalidPage, .failed: .failed
-            }
-            runeApply = RuneApplyStatus(page: page, state: state)
+            let result = await lcu.applyLoadout(request)
+            guard draftApply == status else { return }
+            draftApply?.feedback = .loadout(result)
         }
     }
 
@@ -181,6 +260,7 @@ final class AppModel {
             ?? FileManager.default.temporaryDirectory).appendingPathComponent(AppInfo.name, isDirectory: true)
         dataDragon = DataDragon(cacheDir: caches.appendingPathComponent("ddragon", isDirectory: true))
         isDemo = arguments.contains("--demo")
+        tftReference = TFTReference(cacheDirectory: isDemo ? nil : caches)
         availableUpdate = Self.previewUpdate(arguments)
         notifier = Notifier(enabled: !isDemo)
 
@@ -188,7 +268,7 @@ final class AppModel {
             // throwaway store: the demo game is recorded like a real one. stores left by killed demo runs go too.
             let tmp = FileManager.default.temporaryDirectory
             let prefix = "\(AppInfo.name)-demo-"
-            for old in (try? FileManager.default.contentsOfDirectory(atPath: tmp.path)) ?? [] where old.hasPrefix(prefix) {
+            for old in (try? FileManager.default.contentsOfDirectory(atPath: tmp.path)) ?? [] where AppCleanup.isDemoStore(old) {
                 try? FileManager.default.removeItem(at: tmp.appendingPathComponent(old))
             }
             let dir = tmp.appendingPathComponent(prefix + UUID().uuidString, isDirectory: true)
@@ -198,7 +278,17 @@ final class AppModel {
             lcu = nil
         } else {
             demoDirectory = nil
-            let lcu = LCUConnection()
+            Task.detached(priority: .background) {
+                PatchCache.prune(caches.appendingPathComponent("ddragon", isDirectory: true))
+                PatchCache.prune(caches.appendingPathComponent("opgg", isDirectory: true))
+                // written by 0.2.1 and older while the patch wasn't known yet; never read again.
+                try? FileManager.default.removeItem(at: caches.appendingPathComponent("opgg/unknown", isDirectory: true))
+            }
+            let lcu = LCUConnection {
+                await Task.detached(priority: .utility) {
+                    LCUCredentials.discover().map { LCUClient(credentials: $0) }
+                }.value
+            }
             let patchRef = PatchRef()
             let watcher = LeagueProcessWatcher()
             self.lcu = lcu
@@ -222,6 +312,7 @@ final class AppModel {
             ?? FileManager.default.temporaryDirectory).appendingPathComponent(AppInfo.name, isDirectory: true)
         dataDragon = DataDragon(cacheDir: caches.appendingPathComponent("ddragon", isDirectory: true))
         isDemo = false
+        tftReference = TFTReference()
         availableUpdate = Self.previewUpdate(ProcessInfo.processInfo.arguments)
         notifier = Notifier(enabled: false)
         coordinator = previewCoordinator
@@ -229,6 +320,8 @@ final class AppModel {
         lcu = nil
         demoDirectory = directory
     }
+
+    @ObservationIgnored private var startTask: Task<Void, Never>?
 
     func start() {
         guard !started else { return }
@@ -248,11 +341,20 @@ final class AppModel {
             AppLog.app.notice("Howling Abyss game detected, game mode \(mode, privacy: .public)")
         }
         coordinator.start()
-        watcher.start { [weak self] client, game in
+        startTask = Task { [weak self] in
             guard let self else { return }
-            if !client, let lcu = self.lcu { Task { await lcu.reset() } }
-            self.coordinator.leagueProcessChanged(clientRunning: client, gameRunning: game)
-            if client || game { self.clearLaunchState() }
+            await coordinator.waitForSettings()
+            guard !Task.isCancelled else { return }
+            if !isDemo && demoDirectory == nil {
+                if !FileManager.default.fileExists(atPath: dataFolder.appendingPathComponent("settings.json").path) {
+                    var first = coordinator.settings
+                    first.setupComplete = false
+                    first.useOPGG = false
+                    coordinator.updateSettings(first)
+                }
+                if !coordinator.settings.setupComplete { openSettings?() }
+            }
+            startWatcher()
         }
         logPhaseChanges()
         if !isDemo, availableUpdate == nil, let current = Self.appVersion {
@@ -262,6 +364,15 @@ final class AppModel {
             }
         }
         if isDemo { demoExitWhenFinished() }
+    }
+
+    private func startWatcher() {
+        watcher.start { [weak self] client, game in
+            guard let self else { return }
+            if !client, let lcu = self.lcu { Task { await lcu.reset() } }
+            self.coordinator.leagueProcessChanged(clientRunning: client, gameRunning: game)
+            if client || game { self.clearLaunchState() }
+        }
     }
 
     private func demoExitWhenFinished() {
@@ -274,15 +385,23 @@ final class AppModel {
 
     var dataFolder: URL { isDemo ? (demoDirectory ?? Store.defaultDirectory) : Store.defaultDirectory }
 
-    func deleteAllData() {
+    func deleteAllData() async -> Bool {
         closeReview?()
+        tftReference.book.erase()
+        tftReference.forgetDownloads()
         coordinator.purgeHistory()
-        let fm = FileManager.default
-        if let caches = fm.urls(for: .cachesDirectory, in: .userDomainMask).first?
-            .appendingPathComponent(AppInfo.name, isDirectory: true) {
-            try? fm.removeItem(at: caches)
+        await coordinator.flushPersistence()
+        if demoDirectory == nil {
+            do {
+                try AppCleanup.removeDownloads()
+            } catch {
+                AppLog.app.error("Could not remove all download caches")
+                return false
+            }
         }
+        guard !tftReference.book.historyError, !coordinator.storageIssues.contains(.purge) else { return false }
         AppLog.app.notice("Deleted game history and caches")
+        return true
     }
 
     private func logPhaseChanges() {
@@ -294,6 +413,7 @@ final class AppModel {
 
     func stop() {
         updateTask?.cancel()
+        startTask?.cancel()
         watcher.stop()
         coordinator.stop()
         if let demoDirectory { try? FileManager.default.removeItem(at: demoDirectory) }
@@ -341,7 +461,7 @@ final class AppModel {
     @ObservationIgnored private var iconsTask: Task<Void, Never>?
 
     func loadIcons() {
-        guard iconsTask == nil, icons == nil else { return }
+        guard iconsTask == nil, icons == nil || coordinator.championCatalog?.version != icons?.version else { return }
         let dragon = dataDragon
         let known = coordinator.championCatalog?.version
         iconsTask = Task {
