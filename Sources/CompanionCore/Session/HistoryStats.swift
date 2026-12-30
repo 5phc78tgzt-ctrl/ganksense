@@ -13,7 +13,7 @@ struct HistoryStats {
         let played = newest.filter { !$0.isVoid }
         goalStreak = Self.goalStreak(newestPlayed: played)
         lastSession = Self.lastSession(newestPlayed: played)
-        deathCauses = Self.deathCauses(newest.prefix(Self.deathCauseWindow))
+        deathCauses = Self.deathCauses(played.prefix(Self.deathCauseWindow))
     }
 
     private static func goalStreak(newestPlayed: [GameRecord]) -> Int {
