@@ -71,3 +71,45 @@ import Testing
     #expect(sample.sampleSize == 7 && sample.playerCount == 2 && sample.tier == "PLATINUM")
     #expect(!jsonString(sample).contains("puuid"))
 }
+
+@Test func staleComparisonAfterPromotionIsNotTheNextTier() throws {
+    var record = sampleRecord()
+    record.role = .support
+    record.queueID = 420
+    record.durationSec = 1200
+    record.score = Scoreline(kills: 1, deaths: 1, assists: 5, cs: 22, goldEarned: 6000, ccSeconds: 10, vision: 14)
+    record.rank = RankedResult(tier: "GOLD", division: "IV", points: 2, change: 20)
+    record.tierPace = TierPace(queue: 420, role: .support, tier: "GOLD", cs: 3, gold: 420, cc: 1, vision: 1.1)
+    let report = try #require(Performance.review(record, history: []))
+    #expect(report.rows.allSatisfy { $0.target == nil })
+}
+
+@Test func prioritiesUseThreeRealGapsAndSeparateThePersonalTrend() throws {
+    var record = sampleRecord()
+    record.queueID = 420
+    record.durationSec = 1200
+    record.score = Scoreline(kills: 1, deaths: 1, assists: 5, cs: 120, goldEarned: 6000, ccSeconds: 10, vision: 16)
+    record.tierPace = TierPace(queue: 420, role: .adc, tier: "GOLD", cs: 8, gold: 400, cc: 1, vision: 1)
+    let history = (1...5).map { i in
+        var old = record
+        old.id = "prior-\(i)"
+        old.date = record.date.addingTimeInterval(-Double(i) * 3600)
+        old.score?.vision = 30
+        old.score?.ccSeconds = 8
+        return old
+    }
+    let report = try #require(Performance.review(record, history: history))
+    #expect(report.priorities.map(\.metric) == ["CC seconds","CS","Gold"])
+    #expect(report.priorities.first?.prior == "0.40")
+    #expect(report.priorities.first?.tier == "Gold")
+    #expect(report.priorities.first?.games == 5)
+    record.role = .support
+    record.tierPace = TierPace(queue: 420, role: .support, tier: "GOLD", cs: 9, gold: nil, cc: 0.4, vision: nil)
+    #expect(Performance.review(record, history: history)?.priorities.isEmpty == true)
+    record.role = .adc
+    record.tierPace = nil
+    let fallback = try #require(Performance.review(record, history: history))
+    #expect(fallback.priorities.map(\.metric) == ["Vision"])
+    #expect(fallback.priorities.first?.tier == nil)
+    #expect(Performance.review(record, history: Array(history.prefix(4)))?.priorities.isEmpty == true)
+}

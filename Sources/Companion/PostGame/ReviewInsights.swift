@@ -5,6 +5,7 @@ import CompanionCore
 struct ReviewInsights: View {
     let record: GameRecord
     let coordinator: Coordinator?
+    let performance: Performance?
 
     var body: some View {
         let history = coordinator?.records ?? []
@@ -37,7 +38,7 @@ struct ReviewInsights: View {
                 }
             }
         }
-        if let report = Performance.review(record, history: history) {
+        if let report = performance {
             VStack(alignment: .leading, spacing: 7) {
                 Text("Pace per minute").leagueLabel()
                 Text(report.reference).font(LeagueTheme.body(12)).foregroundStyle(LeagueTheme.gold)
@@ -58,10 +59,6 @@ struct ReviewInsights: View {
                     }
                 }
                 .font(LeagueTheme.body(13, .medium)).monospacedDigit()
-                if let tip = report.tip {
-                    Text(tip).font(LeagueTheme.body(13)).foregroundStyle(LeagueTheme.teal)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
             }
         }
         if let timeline = record.timeline {
@@ -188,5 +185,37 @@ private struct DeathMap: View {
                 }
             }
         }
+    }
+}
+
+struct ImprovementList: View {
+    let report: Performance
+    let german: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text(german ? "Nächstes Spiel · pro Minute" : "Next game · per minute").leagueLabel()
+            ForEach(report.priorities, id: \.metric) { priority in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(summary(priority))
+                        .font(LeagueTheme.body(13, .semibold)).monospacedDigit().foregroundStyle(LeagueTheme.gold)
+                    Text(german ? priority.germanAction : priority.action)
+                        .font(LeagueTheme.body(13)).foregroundStyle(LeagueTheme.text)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func summary(_ p: Performance.Priority) -> String {
+        let metric = german ? (["CC seconds": "CC-Sekunden", "Vision": "Sichtpunkte"][p.metric] ?? p.metric) : p.metric
+        let history = (german ? "Eigener Schnitt" : "Your average") + " (n=\(p.games))"
+        var parts = [metric + "  " + p.actual]
+        if let tier = p.tier {
+            let source = p.sample.map { tier + (german ? " Stichprobe" : " sample") + " (n=\($0))" } ?? tier
+            parts.append(source + "  " + p.target)
+        }
+        if let prior = p.prior { parts.append(history + "  " + prior) }
+        return parts.joined(separator: "  ·  ")
     }
 }

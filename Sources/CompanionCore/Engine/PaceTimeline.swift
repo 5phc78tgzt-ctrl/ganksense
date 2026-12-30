@@ -115,7 +115,7 @@ public struct PaceTimeline: Equatable, Sendable {
             sample.gold = checkpoint.gold ?? sample.gold
             minutes[minute] = sample
         }
-        return make(minutes: minutes, role: record.role, queue: record.queueID, tier: record.tierPace,
+        return make(minutes: minutes, role: record.role, queue: record.queueID, tier: record.reviewTier,
                     history: history.filter { $0.date < record.date && $0.id != record.id })
     }
 

@@ -30,10 +30,14 @@ struct DeathReviewView: View {
             LeagueScrollView {
                 VStack(alignment: .leading, spacing: Self.gap) {
                     goalSection
+                    let performance = Performance.review(record, history: coordinator?.records ?? [])
+                    if let performance, !performance.priorities.isEmpty {
+                        ImprovementList(report: performance, german: coordinator?.uiLanguage == "de")
+                    }
                     LeagueRule()
                     deathsSection
                     if !record.isVoid {
-                        ReviewInsights(record: record, coordinator: coordinator)
+                        ReviewInsights(record: record, coordinator: coordinator, performance: performance)
                     }
                 }
             }

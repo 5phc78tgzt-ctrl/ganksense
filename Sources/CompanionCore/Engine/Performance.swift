@@ -59,7 +59,31 @@ public struct TierPace: Equatable, Codable, Sendable {
     }
 }
 
+extension GameRecord {
+    /// Rank can change between the loading screen and the final scoreboard.
+    var reviewTier: TierPace? {
+        guard let pace = tierPace, pace.role == role, pace.queue == queueID,
+              LeagueQueue.ranked.contains(pace.queue) else { return nil }
+        if let rank = rank?.tier, TierPace.above(rank) != pace.tier { return nil }
+        return pace
+    }
+}
+
 public struct Performance: Equatable, Sendable {
+    package struct Priority: Equatable, Sendable {
+        package let metric: String
+        package let actual: String
+        package let target: String
+        package let tier: String?
+        package let sample: Int?
+        package let prior: String?
+        package let games: Int
+        package let action: String
+        package let germanAction: String
+        fileprivate let deficit: Double
+        fileprivate let perTen: Int
+    }
+    package let priorities: [Priority]
     public struct Row: Equatable, Sendable {
         public let name: String
         public let current: String
@@ -74,24 +98,24 @@ public struct Performance: Equatable, Sendable {
     public static func review(_ record: GameRecord, history: [GameRecord]) -> Self? {
         guard !record.isVoid, let score = record.score, record.durationSec >= 300 else { return nil }
         let minutes = record.durationSec / 60
-        let tier = record.tierPace.flatMap {
-            $0.role == record.role && $0.queue == record.queueID ? $0 : nil
-        }
-        let prior = history.filter { $0.date < record.date && $0.id != record.id && $0.durationSec >= 300 }
+        let tier = record.reviewTier
+        let prior = PaceTimeline.recent(history.filter {
+            $0.date < record.date && $0.id != record.id && $0.durationSec >= 300 && $0.durationSec.isFinite
+        }, role: record.role, queue: record.queueID)
         var rows = [Row]()
         var personalMetrics = [String]()
         var hasTier = false
-        var tips = [(Double, String)]()
-        func add(_ name: String, _ amount: Int?, _ rate: Double?, _ key: (Scoreline) -> Int?, _ action: String) {
+        var tips = [Priority]()
+        func add(_ name: String, _ amount: Int?, _ rate: Double?, _ key: (Scoreline) -> Int?, _ action: String, _ de: String) {
             guard let amount, (0...1_000_000).contains(amount) else { return }
             let actual = Double(amount) / minutes
-            var target = rate
-            if rate == nil {
-                target = PersonalPace.baseline(prior, champion: record.champion, role: record.role) { game in
-                    guard let score = game.score, let amount = key(score), (0...1_000_000).contains(amount),
-                          record.queueID == nil || game.queueID == record.queueID else { return nil }
-                    return Double(amount) * 60 / game.durationSec
-                }?.average
+            let baseline = PersonalPace.baseline(prior, champion: record.champion, role: record.role) { game in
+                guard let score = game.score, let amount = key(score), (0...1_000_000).contains(amount) else { return nil }
+                return Double(amount) * 60 / game.durationSec
+            }
+            let valid = rate.flatMap { $0.isFinite && $0 > 0 && $0 <= 5000 ? $0 : nil }
+            let target = valid ?? baseline?.average
+            if valid == nil {
                 if target != nil { personalMetrics.append(name) }
             } else {
                 hasTier = true
@@ -102,14 +126,21 @@ public struct Performance: Equatable, Sendable {
             if let target, target > actual, target.isFinite, target <= 5000,
                display(target) != display(actual), !(record.role == .support && name == "CS") {
                 let more = max(1, Int(((target - actual) * 10 - 0.00001).rounded(.up)))
-                tips.append(((target - actual) / target, "Gap per 10 min · \(more) \(name). \(action)"))
+                tips.append(Priority(metric: name, actual: display(actual), target: display(target),
+                    tier: valid == nil ? nil : tier?.tier.capitalized, sample: valid == nil ? nil : tier?.sampleSize,
+                    prior: baseline.map { display($0.average) }, games: baseline?.count ?? 0,
+                    action: action, germanAction: de, deficit: (target - actual) / target, perTen: more))
             }
         }
         add("CS", score.cs, tier?.cs, { $0.cs }, record.role == .jungle
-            ? "Review idle time between camps." : "Check the waves you missed on recalls.")
-        add("Gold", score.goldEarned, tier?.gold, { $0.goldEarned }, "Review missed income before your first two purchases.")
-        add("CC seconds", score.ccSeconds, tier?.cc, { $0.ccSeconds }, "Check whether your disables overlapped with allied CC.")
-        add("Vision", score.vision, tier?.vision, { $0.vision }, "Review ward uptime around objectives.")
+            ? "Review idle time between camps." : "Check the waves you missed on recalls.",
+            record.role == .jungle ? "Prüfe Leerlauf zwischen Camps." : "Prüfe verlorene Wellen bei Rückrufen.")
+        add("Gold", score.goldEarned, tier?.gold, { $0.goldEarned }, "Review missed income before your first two purchases.",
+            "Prüfe entgangenes Gold vor den ersten zwei Einkäufen.")
+        add("CC seconds", score.ccSeconds, tier?.cc, { $0.ccSeconds }, "Check whether your disables overlapped with allied CC.",
+            "Prüfe, ob sich eure Kontrollfähigkeiten überschnitten haben.")
+        add("Vision", score.vision, tier?.vision, { $0.vision }, "Review ward uptime around objectives.",
+            "Prüfe, wie lange deine Wards an Zielen aktiv waren.")
         var reference = "No comparison data yet"
         if hasTier, let tier {
             reference = (tier.sampleSize == nil ? "League client · " : "Solo sample · ") + tier.label
@@ -119,8 +150,13 @@ public struct Performance: Equatable, Sendable {
         } else if !personalMetrics.isEmpty {
             reference = "Your prior games in this role"
         }
-        let tip = tips.max { $0.0 < $1.0 }?.1
-        return Self(reference: reference, rows: rows, tip: tip)
+        // Preserve metric order for ties. Never rank a fallback above a real tier comparison.
+        let top = tips.sorted { a, b in
+            if (a.tier == nil) != (b.tier == nil) { return a.tier != nil }
+            return a.deficit > b.deficit
+        }.prefix(3)
+        let tip = top.first.map { "Gap per 10 min · \($0.perTen) \($0.metric). \($0.action)" }
+        return Self(priorities: Array(top), reference: reference, rows: rows, tip: tip)
     }
 
     /// The live API has spendable gold, not gold earned or CC time. Never compare the wallet
