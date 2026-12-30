@@ -25,6 +25,31 @@ public struct OPGGParser {
     private static let maxDepth = 256
 
     public static func parse(_ text: String) throws -> (headers: [String: [String]], root: OPGGValue) {
+        // A provider can also return ordinary JSON. Convert keyed objects to the same
+        // representation as the compact class payload, retaining each row's own keys.
+        if text.first(where: { !$0.isWhitespace }) == "{",
+           let json = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] {
+            var fields: [String: [String]] = [:]
+            func convert(_ item: Any, depth: Int) throws -> OPGGValue {
+                guard depth < maxDepth else { throw OPGGParseError(message: "nested JSON", offset: 0) }
+                if let object = item as? [String: Any] {
+                    let name = "row\(fields.count)"
+                    let ordered = object.sorted { $0.key < $1.key }
+                    fields[name] = ordered.map(\.key)
+                    return .object(name: name, args: try ordered.map { try convert($0.value, depth: depth + 1) })
+                }
+                if let list = item as? [Any] {
+                    return .array(try list.map { try convert($0, depth: depth + 1) })
+                }
+                if let value = item as? String { return .string(value) }
+                if let value = item as? NSNumber {
+                    return String(cString: value.objCType) == "c" ? .bool(value.boolValue) : .number(value.doubleValue)
+                }
+                return .null
+            }
+            let root = try convert(json, depth: 0)
+            return (fields, root)
+        }
         var headers: [String: [String]] = [:]
         var body: [Substring] = []
         var inBody = false

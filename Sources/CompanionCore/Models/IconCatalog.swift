@@ -35,8 +35,9 @@ public struct IconCatalog: Sendable {
         }
         var files: [String: String] = [:]
         // event variants ("_Jade") share a name with the standard spell: keep the plain file.
-        for spell in try JSONDecoder().decode(SpellFile.self, from: spells).data.values where !spell.image.full.contains("_") {
+        for (id, spell) in try JSONDecoder().decode(SpellFile.self, from: spells).data where !spell.image.full.contains("_") {
             files[spell.name.lowercased()] = spell.image.full
+            files[id.lowercased()] = spell.image.full
         }
         return IconCatalog(version: version, runePaths: paths, spellFiles: files)
     }
